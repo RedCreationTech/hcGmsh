@@ -247,6 +247,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 209 | [E05S 复测](p0-e05s/verification.md) · [独立双实体](../tests/fixtures/cae/mixed-pressure.msh) · [00:00.00～00:36.85](p0-e05s/index.html#E05S-01) | 双端各建独立二阶曲体和一阶方体，禁用几何非线性，固定两个底面。两个顶面共用总力 100 N。核对半载和满载支座合力约 44.11788、88.23576 N。记录选面、增量、反力提取方式和偏差。 |
 | 210 | [E05T 复测](p0-e05t/verification.md) · [非共节点样件](../tests/fixtures/cae/tied-pressure.msh) · [00:00.00～01:00.20](p0-e05t/index.html#E05T-01) | 两端各建一个一阶下体与两个二阶单元的上体，保留独立节点。依次选 Upper、Lower，再交换。用面到面绑定，固定底面，在顶面施加总力 100 N。记录菜单、颜色、取消和主从方向，核对末帧竖向支座反力约 78.9481 N。另记节点到面与初始间隙处理的差异。 |
 | 211 | [E05U 复测](p0-e05u/verification.md) · [间隙样件](../tests/fixtures/cae/gap-pressure.msh) · [00:00.00～01:16.05](p0-e05u/index.html#E05U-01) | 沿用 210，将 Upper 的 13 个节点抬高 0.04。面到面先用默认容差，再指定 0.02 和 0.04。记录超限提示、未绑定节点与提交差异。分别关闭和启用初始调整，检查两端坐标、初始反力、满载反力与变形。 |
+| 212 | [E05V 复测](p0-e05v/verification.md) · [外伸样件](../tests/fixtures/cae/partial-pressure.msh) · [00:00.00～01:12.70](p0-e05v/index.html#E05V-01) | 沿用 210，将下体宽度缩至 0.5。面到面先指定容差 0.25，再恢复默认。记录两端对超出主面边缘节点的处理。对照 Abaqus 内部集和 GMP 区域检查的 8 个绑定及 5 个未绑定节点。核对外伸端自由变形、满载反力与力矩。 |
 
 ## 3　交付记录
 
@@ -254,4 +255,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～211 逐行复制 | | | | 待验 |
+| 01～212 逐行复制 | | | | 待验 |

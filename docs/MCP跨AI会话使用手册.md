@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05U · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05V · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -461,6 +461,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认项目，再用 cae_model_read 读取 Constraints。找到 Bond，列出 primary、secondary、tie_method、tolerance、adjust 和 diagnostics。未指定 tolerance 时报告使用计算默认值。不要把缺省值当成零。查看本次作业和结果是否对应当前版本，只读核对。
 
 [间隙样件](p0-e05u/verification.md) 中 tolerance 为 0.04，adjust 为 true。工具读回的是模型定义。是否真的移动 13 个节点要对比原网格与结果场坐标。该批未新增写接口。
+
+**部分覆盖时核对原始区域（E05V）**
+
+> 先用 cae_session_get 确认工程，再用 cae_model_read 分别检查 Constraints、Loads 和 Jobs。核对 Bond 使用面到面、主面 Lower、从面 Upper，位置容差使用计算默认值。只读报告作业及版本。若能访问本次生成的 model.i，检查三个分量是否均使用覆盖区域 gmp_covered。
+
+[外伸样件](p0-e05v/verification.md) 的原从面有 13 个节点，覆盖区 8 个，外伸区 5 个。MCP 读取的是原始面定义。仅凭 Upper 这个名称无法判断全部节点是否受约束。两组编号可在[区域检查](p0-e05v/index.html#E05V-09)核对，传力应按独立脚本复核。
+
 
 
 

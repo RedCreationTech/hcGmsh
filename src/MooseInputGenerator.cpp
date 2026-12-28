@@ -1289,15 +1289,29 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                                "FileMeshGenerator\n    file = %1\n  []\n")
                            .arg(quote(input.mesh_path))
                      : out.mesh.left(out.mesh.lastIndexOf("[]"));
+  QString meshInput = "file";
+  QStringList selected = tie;
+  if (!tie.isEmpty() && !layout.tie_free.isEmpty()) {
+    // Exclude uncovered facets from the multiplier space. Leaving them in
+    // and relying on mortar search can release nodes on the shared edge.
+    if (layout.sides.contains("gmp_covered"))
+      return "绑定边界名称冲突 gmp_covered";
+    mesh += QString("  [gmp_covered]\n    type = ParsedGenerateSideset\n"
+                    "    input = file\n    included_boundaries = %1\n"
+                    "    new_sideset_name = gmp_covered\n"
+                    "    combinatorial_geometry = '%2'\n    enable_jit = false\n  []\n")
+                .arg(quote(tie.last()), layout.tie_selector);
+    selected.last() = meshInput = "gmp_covered";
+  }
   // Keep the coordinate transform deterministic across solver hosts. With
   // JIT active the tested HC build lost even untouched support coordinates.
   if (adjustTie)
     mesh += "  [gmp_adjust]\n    type = ParsedNodeTransformGenerator\n"
-            "    enable_jit = false\n    input = file\n" +
+            "    enable_jit = false\n    input = " + meshInput + "\n" +
             layout.tie_transform.join('\n') + "\n  []\n";
   mesh += QString("  [gmp_geometry]\n    type = ElementOrderConversionGenerator\n    "
                   "input = %1\n    conversion_type = SECOND_ORDER_NONFULL\n  []\n")
-              .arg(adjustTie ? "gmp_adjust" : "file");
+              .arg(adjustTie ? QString("gmp_adjust") : meshInput);
   QString previous = "gmp_geometry";
   QMap<QString, QString> boundaries;
   QString variables = "[Variables]\n", auxiliary = "[AuxVariables]\n", sums;
@@ -1402,7 +1416,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
       mesh += QString("  [%1]\n    type = LowerDBlockFromSidesetGenerator\n"
                       "    input = %2\n    new_block_name = %1\n    sidesets = "
                       "%3\n  []\n")
-                  .arg(lower[i], previous, quote(tie[i]));
+                  .arg(lower[i], previous, quote(selected[i]));
       previous = lower[i];
     }
     for (auto axis : axes) {
@@ -1417,7 +1431,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
                   "  variable = gmp_lm_%1\n  secondary_variable = disp_%1\n"
                   "  primary_variable = disp_%1_f\n  use_displaced_mesh = "
                   "false\n[]\n")
-              .arg(axis, quote(tie.first()), quote(tie.last()));
+              .arg(axis, quote(selected.first()), quote(selected.last()));
     }
   }
   for (auto it = partials.cbegin(); it != partials.cend(); ++it)

@@ -2,17 +2,23 @@
 #include "PressureArea.h"
 #include "gmp/MooseInputGenerator.h"
 #include <Eigen/Geometry>
+#include <limits>
 #include <set>
 
 namespace gmp::mortar {
 using Point = Eigen::Vector3d;
 using Edge = std::pair<size_t, size_t>;
 
+struct Facet {
+  std::vector<size_t> corners, nodes;
+};
+
 // Compare the actual perimeters in both directions. A long main edge may
 // correspond to multiple short secondary edges. Equal areas alone cannot
 // distinguish a complete interface from a translated or perforated one.
 struct Patch {
   std::map<Edge, int> edges;
+  std::vector<Facet> faces;
   std::vector<size_t> first;
   double lengthSum = 0;
   size_t facets = 0;
@@ -32,6 +38,7 @@ struct Patch {
           return false;
         for (size_t j = 0; j < nodes[i].size(); j += n * order) {
           auto v = nodes[i].data() + j;
+          faces.push_back({{v, v + n}, {v, v + n * order}});
           if (order == 1) {
             auto length = [&](int a, int b) {
               return (xyz.at(v[a]) - xyz.at(v[b])).norm();
@@ -93,6 +100,164 @@ struct Patch {
   }
 };
 
+using Polygon = std::vector<Point>;
+inline double polygonArea(const Polygon &p) {
+  Point sum = Point::Zero();
+  for (size_t i = 2; i < p.size(); ++i)
+    sum += (p[i - 1] - p[0]).cross(p[i] - p[0]);
+  return .5 * sum.norm();
+}
+
+// Planar TRI/QUAD facets must be convex. Clip the entire footprint, not
+// just its corners, so holes and concave patch boundaries remain visible.
+inline Polygon polygon(const Facet &f, const std::map<size_t, Point> &xyz,
+                       const Point &normal, double eps) {
+  Polygon p;
+  for (auto id : f.corners)
+    p.push_back(xyz.at(id));
+  if ((p[1] - p[0]).cross(p[2] - p[0]).dot(normal) < 0)
+    std::reverse(p.begin(), p.end());
+  for (size_t i = 0; i < p.size(); ++i) {
+    const auto &a = p[i], &b = p[(i + 1) % p.size()],
+               &c = p[(i + 2) % p.size()];
+    if ((b - a).cross(c - b).dot(normal) <= eps * (b - a).norm())
+      return {};
+  }
+  return p;
+}
+
+inline double overlap(Polygon p, const Polygon &clip, const Point &normal,
+                      double eps) {
+  for (size_t i = 0; i < clip.size() && !p.empty(); ++i) {
+    const auto &a = clip[i], &b = clip[(i + 1) % clip.size()];
+    const Point inward = normal.cross(b - a).normalized();
+    auto side = [&](const Point &v) {
+      double d = inward.dot(v - a);
+      return std::abs(d) < eps ? 0. : d;
+    };
+    Polygon out;
+    Point prev = p.back();
+    double d = side(prev);
+    for (auto &v : p) {
+      double t = side(v);
+      if ((d < 0) != (t < 0))
+        out.push_back(prev + (v - prev) * (d / (d - t)));
+      if (t >= 0)
+        out.push_back(v);
+      prev = v;
+      d = t;
+    }
+    p.swap(out);
+  }
+  return polygonArea(p);
+}
+
+struct Sample {
+  Point point;
+  bool active;
+};
+// ParsedGenerateSideset tests the vertex average. Build a spatial decision
+// tree from classified centroids, or from nodes for the initial adjustment.
+// Never branch between points that the expression evaluator could confuse.
+inline QString selector(std::vector<Sample> &samples, size_t begin, size_t end,
+                        double eps) {
+  Point lo = samples[begin].point, hi = lo;
+  bool same = true;
+  for (size_t i = begin + 1; i < end; ++i) {
+    same &= samples[begin].active == samples[i].active;
+    lo = lo.cwiseMin(samples[i].point);
+    hi = hi.cwiseMax(samples[i].point);
+  }
+  if (same)
+    return samples[begin].active ? "1" : "0";
+  int axis = 0;
+  (hi - lo).maxCoeff(&axis);
+  auto x = [&](size_t i) { return samples[i].point[axis]; };
+  std::sort(samples.begin() + begin, samples.begin() + end,
+            [axis](const Sample &a, const Sample &b) {
+              return a.point[axis] < b.point[axis];
+            });
+  size_t mid = begin, half = begin + (end - begin) / 2;
+  for (size_t i = begin + 1; i < end; ++i)
+    if (x(i) - x(i - 1) > 4 * eps &&
+        (mid == begin || i <= half || (mid < half && i - half < half - mid)))
+      mid = i;
+  if (mid == begin)
+    return {};
+  double cut = x(mid - 1) + (x(mid) - x(mid - 1)) * .5;
+  QString test = QString("%1<(%2)").arg(QString("xyz").mid(axis, 1),
+                                        QString::number(cut, 'g', 17));
+  auto left = selector(samples, begin, mid, eps),
+       right = selector(samples, mid, end, eps);
+  if (left.isEmpty() || right.isEmpty())
+    return {};
+  return QString("if(%1,%2,%3)").arg(test, left, right);
+}
+
+inline bool classify(const Patch &main, const Patch &secondary,
+                     const Point &normal, const std::map<size_t, Point> &xyz,
+                     double eps, double gap, std::set<size_t> &moved,
+                     MooseInputGenerator::Input::MixedOrder &layout) {
+  std::vector<Polygon> faces;
+  for (const auto &f : main.faces) {
+    auto p = polygon(f, xyz, normal, eps);
+    if (p.empty())
+      return false;
+    faces.push_back(std::move(p));
+  }
+  std::vector<Sample> samples;
+  std::set<size_t> bound;
+  for (const auto &f : secondary.faces) {
+    auto p = polygon(f, xyz, normal, eps);
+    if (p.empty())
+      return false;
+    const double area = polygonArea(p);
+    double common = 0;
+    for (const auto &other : faces)
+      common += overlap(p, other, normal, eps);
+    const bool active = std::abs(common - area) <= area * 1e-9;
+    if (!active && common > area * 1e-9) {
+      layout.error = "主面轮廓穿过从面单元内部，请沿交界线切分从面并重新划网";
+      return false;
+    }
+    if (active)
+      bound.insert(f.nodes.begin(), f.nodes.end());
+    Point center = Point::Zero();
+    for (auto &v : p)
+      center += v;
+    samples.push_back({center / double(p.size()) + gap * normal, active});
+  }
+  if (bound.empty()) {
+    layout.error = "主从面没有可绑定的投影区域";
+    return false;
+  }
+  if (bound.size() == moved.size() &&
+      std::all_of(samples.begin(), samples.end(),
+                  [](const auto &s) { return s.active; }))
+    return true;
+  layout.tie_selector = selector(samples, 0, samples.size(), eps);
+  if (layout.tie_selector.isEmpty())
+    return false;
+  double nearest = std::numeric_limits<double>::infinity();
+  for (auto id : moved) {
+    if (bound.count(id))
+      continue;
+    layout.tie_free.insert(id);
+    const Point &node = xyz.at(id);
+    for (const auto &[e, count] : main.edges) {
+      const Point &a = xyz.at(e.first);
+      const Point d = xyz.at(e.second) - a;
+      const double t = std::clamp((node - a).dot(d) / d.squaredNorm(), 0., 1.);
+      nearest = std::min(nearest, (node - a - d * t).norm());
+    }
+  }
+  if (layout.tie_free.empty())
+    return false;
+  layout.tie_nearest_free = std::hypot(nearest, gap);
+  moved.swap(bound);
+  return true;
+}
+
 inline bool matchPlanes(int mainTag, int secondaryTag, double area,
                         const std::map<size_t, int> &owner,
                         MooseInputGenerator::Input::MixedOrder &layout) {
@@ -148,9 +313,16 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area,
   const Point shift = gap * normal;
   for (auto id : moved)
     xyz.at(id) -= shift;
-  if (!sign || !main.coveredBy(secondary, xyz, eps) ||
-      !secondary.coveredBy(main, xyz, eps))
+  if (!sign)
     return false;
+  if ((!main.coveredBy(secondary, xyz, eps) ||
+       !secondary.coveredBy(main, xyz, eps)) &&
+      !classify(main, secondary, normal, xyz, eps, gap, moved, layout))
+    return false;
+  for (auto id : moved)
+    layout.tie_bound.insert(id);
+  for (auto id : layout.tie_free)
+    xyz.at(id) += shift;
   layout.tie_default_tolerance = .1 * main.lengthSum / main.facets;
   layout.tie_gap = std::abs(gap);
   layout.tie_nodes = int(moved.size());
@@ -160,7 +332,8 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area,
   // MOOSE applies the expression to the whole file mesh, before adding
   // midpoints. Prove that the selection slab contains only secondary nodes.
   for (const auto &[id, p] : xyz)
-    if (!moved.count(id) && !(std::abs(normal.dot(p - second)) > 4 * eps)) {
+    if (!moved.count(id) && !layout.tie_free.contains(id) &&
+        !(std::abs(normal.dot(p - second)) > 4 * eps)) {
       layout.tie_adjust_error = "从面附近存在其他节点，无法单独调整初始位置";
       return true;
     }
@@ -171,12 +344,25 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area,
     if (normal[i] != 0)
       terms << QString("(%1-(%2))*(%3)")
                    .arg(axes.mid(i, 1), num(second[i]), num(normal[i]));
+  QString condition = QString("abs(%1)<%2").arg(terms.join('+'), num(2 * eps));
+  if (!layout.tie_free.isEmpty()) {
+    std::vector<Sample> nodes;
+    for (auto id : moved)
+      nodes.push_back({xyz.at(id) + shift, true});
+    for (auto id : layout.tie_free)
+      nodes.push_back({xyz.at(id), false});
+    QString subset = selector(nodes, 0, nodes.size(), eps);
+    if (subset.isEmpty()) {
+      layout.tie_adjust_error = "无法区分绑定与未绑定的从面节点";
+      return true;
+    }
+    condition = "(" + condition + ") & (" + subset + ")";
+  }
   for (int i = 0; i < 3; ++i)
     if (shift[i] != 0)
-      layout.tie_transform
-          << QString("    %1_function = 'if(abs(%2)<%3,%1-(%4),%1)'")
-                 .arg(axes.mid(i, 1), terms.join('+'), num(2 * eps),
-                      num(shift[i]));
+      layout.tie_transform << QString("    %1_function = 'if(%2,%1-(%3),%1)'")
+                                  .arg(axes.mid(i, 1), condition,
+                                       num(shift[i]));
 
   namespace m = gmsh::model::mesh;
   gmsh::vectorpair faces;

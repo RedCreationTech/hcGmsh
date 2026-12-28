@@ -140,6 +140,7 @@
 | A134 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 两个独立实体共用压力和固定面，提交后检查各区与合计反力。 | [E05S](p0-e05s/verification.md) 独立 HEX20 与 HEX8 合并实算通过，相连实体与双端待验 |
 | A135 | P1 [绑定约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelptied.htm) | 创建绑定，依次选主从面，交换并切换离散化方法。检查位置容差与调整，重开验证。 | [E05T](p0-e05t/verification.md) 非共节点重合平面传力通过，节点到面、间隙调整与双端待验 |
 | A136 | P1 [绑定容差与初始位置](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对有间隙的平行面，切换默认与指定容差，开关初始调整并重开，核对求解几何与传力。 | [E05U](p0-e05u/verification.md) 单对同轮廓平行面通过，曲面、部分覆盖和双端待验 |
+| A137 | P1 [绑定与未绑定节点](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 一阶主面覆盖二阶从面的一半，检查边缘处及外侧节点的归属，验证界面传力和自由变形。 | [E05V](p0-e05v/verification.md) 已验沿从面单元边缘覆盖。跨单元边缘、结果内部集与双端待验 |
 
 ## 后续核验范围
 

@@ -181,7 +181,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "curved_pressure",
                               "mixed_balance",
                               "tied_balance",
-                              "gap_balance"}[scenario],
+                              "gap_balance",
+                              "partial_balance"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -213,7 +214,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 112   ? "E05U"
+      qInfo().noquote() << (scenario == 113   ? "E05V"
+                            : scenario == 112 ? "E05U"
                             : scenario == 111 ? "E05T"
                             : scenario == 110 ? "E05S"
                             : scenario == 109 ? "E05R"
@@ -376,9 +378,60 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
   const bool gapped = scenario == 112;
-  const bool tied = scenario == 111 || gapped;
+  const bool partialTie = scenario == 113;
+  const bool tied = scenario == 111 || gapped || partialTie;
   const bool mixed = scenario == 110 || tied;
-  if (gapped) {
+  if (partialTie) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "partial-pressure.msh", mesh), "partial fixture");
+    auto examine = [&](QString path) {
+      PhysicalGroupManifest probe;
+      check(SpecimenMeshBuilder::parse_msh2_manifest(path, &probe),
+            "partial manifest");
+      probe.mesh_path = path;
+      return mixedOrderMesh(probe, {"Lower", "Upper"});
+    };
+    auto half = examine(mesh);
+    check(half.error.isEmpty() &&
+              half.tie_bound == QSet<quint64>{1, 2, 3, 4, 9, 10, 12, 14} &&
+              half.tie_free == QSet<quint64>{21, 22, 25, 26, 28} &&
+              std::abs(half.tie_nearest_free - .25) < 1e-12 &&
+              !half.tie_selector.isEmpty(),
+          "partial node sets " + half.error);
+    QFile original(mesh);
+    check(original.open(QIODevice::ReadOnly), "read half");
+    auto bytes = original.readAll();
+    auto variant = [&](QString name, QByteArray right, QByteArray left = "0") {
+      auto data = bytes;
+      for (int id : {34, 35, 38, 39}) {
+        auto prefix = "\n" + QByteArray::number(id) + " ";
+        data.replace(prefix + "0.5 ", prefix + right + " ");
+      }
+      for (int id : {33, 36, 37, 40}) {
+        auto prefix = "\n" + QByteArray::number(id) + " ";
+        data.replace(prefix + "0 ", prefix + left + " ");
+      }
+      QFile file(dir + "/" + name + ".msh");
+      check(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
+            "write " + name);
+      file.close();
+      return examine(file.fileName());
+    };
+    check(variant("cut", "0.375").error.contains("轮廓"),
+          "cut through secondary facet");
+    check(variant("apart", "2", "1.5").error.contains("没有可绑定"),
+          "reject disjoint faces");
+    auto right = variant("offset", "1.5", "0.5");
+    check(right.error.isEmpty() && right.tie_nodes == 8 &&
+              right.tie_free == QSet<quint64>{1, 4, 9, 10, 14},
+          "equal area shift covers only right facet");
+    auto larger = variant("wide", "1.5");
+    check(larger.error.isEmpty() && larger.tie_nodes == 13 &&
+              larger.tie_free.isEmpty(),
+          "larger primary");
+    qInfo("E05V PASS covered 1,2,3,4,9,10,12,14 free 21,22,25,26,28; reject "
+          "cut and disjoint; shifted covers right; wider primary covers all");
+  } else if (gapped) {
     mesh = dir + "/bar.msh";
     check(QFile::copy(src + "gap-pressure.msh", mesh), "copy gap mesh");
     PhysicalGroupManifest probe;
@@ -416,12 +469,12 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
               shifted.open(QIODevice::WriteOnly),
           "shift fixture");
     auto content = original.readAll();
-    // Translate only the lower block by half a metre along the common plane.
+    // Translate by 0.375 so the main boundary crosses a secondary facet.
     for (int node = 33; node <= 40; ++node) {
       auto prefix = "\n" + QByteArray::number(node) + " ";
       auto x =
           (node == 34 || node == 35 || node == 38 || node == 39) ? "1" : "0";
-      content.replace(prefix + x + " ", prefix + x + ".5 ");
+      content.replace(prefix + x + " ", prefix + x + ".375 ");
     }
     check(shifted.write(content) == content.size(), "write shifted fixture");
     shifted.close();
@@ -19829,10 +19882,12 @@ $EndElements
       button(key);
     };
     if (scenario == 108 || mixed) {
-      const auto solver = qEnvironmentVariable(gapped  ? "GMP_E05_GAP_SOLVER"
-                                               : tied  ? "GMP_E05_TIE_SOLVER"
-                                               : mixed ? "GMP_E05_MIXED_SOLVER"
-                                                       : "GMP_E05_SOLVER");
+      const auto solver =
+          qEnvironmentVariable(partialTie ? "GMP_E05_PARTIAL_SOLVER"
+                               : gapped   ? "GMP_E05_GAP_SOLVER"
+                               : tied     ? "GMP_E05_TIE_SOLVER"
+                               : mixed    ? "GMP_E05_MIXED_SOLVER"
+                                          : "GMP_E05_SOLVER");
       check(QFileInfo(solver).isExecutable(), "missing test solver");
       set_active_app_profile("hc_moose-opt", false);
       const auto project = dir + "/Balance.gmp.yaml";
@@ -19914,10 +19969,11 @@ $EndElements
           wait(1300);
           mark("交换主从面，让较粗的一阶面作主面");
           button("caeSwap");
-          check(gapped ? message().contains("0.141421") &&
-                             message().contains("0.04") &&
-                             message().contains("13 个")
-                       : message().contains("重合面已匹配"),
+          check(partialTie ? message().contains("绑定 8，未绑定 5")
+                : gapped   ? message().contains("0.141421") &&
+                                 message().contains("0.04") &&
+                                 message().contains("13 个")
+                           : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
           mark("节点到面只能保存定义，求解前需改选");
@@ -19927,6 +19983,33 @@ $EndElements
           mark(gapped ? "面到面，查看默认位置容差"
                       : "改选面到面，保留默认位置容差");
           select("caeTieMethod", 2);
+          if (partialTie) {
+            wait(1200);
+            mark("容差扩大至边缘外节点，检查提示");
+            select("caeToleranceMode", 1);
+            input("caeTolerance", "0.25");
+            check(message().contains("边缘外"), message());
+            wait(1000);
+            mark("恢复计算默认值，打开区域检查");
+            select("caeToleranceMode", 0);
+            auto tab =
+                qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
+            click(tab, tab->tabRect(1).center());
+            auto report = qobject_cast<QLabel *>(get("caeGap"));
+            auto info = [report] { return report->text(); };
+            mark("绿色显示八个绑定节点");
+            button("caeTiedNodes");
+            check(info().contains("1、2、3、4、9、10、12、14"),
+                  "bound points " + info());
+            wait(1400);
+            mark("黄色显示五个未绑定节点");
+            button("caeUntiedNodes");
+            check(info().contains("21、22、25、26、28"),
+                  "free points " + info());
+            wait(1450);
+            click(tab, tab->tabRect(0).center());
+            check(info().isEmpty(), "clear tie group report");
+          }
           if (gapped) {
             wait(1200);
             mark("指定容差 0.02，间隙超限");
@@ -20031,6 +20114,12 @@ $EndElements
           }
         }
         auto deck = preview_input();
+        if (partialTie)
+          check(deck.text.count("secondary_boundary = gmp_covered") == 3 &&
+                    deck.text.contains("sidesets = gmp_covered") &&
+                    deck.text.contains("included_boundaries = Upper") &&
+                    !deck.text.contains("gmp_adjust"),
+                "partial deck " + deck.errors.join(","));
         if (gapped)
           check(deck.text.count("type = ParsedNodeTransformGenerator") == 1 &&
                     deck.text.contains("input = gmp_adjust"),
@@ -20152,6 +20241,11 @@ $EndElements
         mark(tied ? "确认面到面绑定和直接求解设置"
                   : "仅补几何中点，位移仍按原阶次求解");
         check(get("caeMixedOrder")->isVisible(), "mixed order guidance");
+        if (partialTie)
+          check(qobject_cast<QLabel *>(get("caeMixedOrder"))
+                    ->text()
+                    .contains("绑定 8，未绑定 5"),
+                "job coverage");
         if (gapped)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
@@ -20208,8 +20302,12 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - a - b) < 1e-15,
                     "mixed Z displacement");
             }
-            check(std::abs(peakQ - frame * 3.059263e-9) < 1e-14 &&
-                      std::abs(peakF - frame * 1.2649455e-9) < 1e-14,
+            check(std::abs(peakQ - frame * (partialTie ? 1.48289341523e-8
+                                                       : 3.059263e-9)) <
+                          1e-14 &&
+                      std::abs(peakF - frame * (partialTie ? 5.33561982107e-9
+                                                           : 1.2649455e-9)) <
+                          1e-14,
                   QString("mixed amplitude %1 %2 %3")
                       .arg(frame)
                       .arg(peakQ)
@@ -20217,7 +20315,9 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                gapped ? "E05U" : "E05T");
+                partialTie ? "E05V"
+                : gapped   ? "E05U"
+                           : "E05T");
         }
         auto plot = [&](QString title, QString name) {
           mark(title);
@@ -20257,6 +20357,13 @@ $EndElements
           check(bond["primary"] == "Lower" && bond["secondary"] == "Upper" &&
                     bond["tie_method"] == "surface" && bond["adjust"].toBool(),
                 "MCP tie data");
+          if (partialTie) {
+            check(!bond.contains("tolerance"), "MCP default tolerance");
+            qInfo("E05V PASS matched subset, GUI node lists, reload and MCP "
+                  "original boundary");
+            qInfo("cae_ui_e05_partial_balance PASS");
+            return;
+          }
           if (gapped) {
             check(bond["tolerance"].toVariant().toDouble() == .04,
                   "MCP gap tolerance");

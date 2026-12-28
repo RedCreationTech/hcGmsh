@@ -945,6 +945,31 @@ int main(int argc, char** argv) {
           fields["tolerance"] = "-1";
           CHECK(!InputWorkflow::preview(gap, {}, {}).errors.empty());
         }
+        {
+          auto subset = tied;
+          auto &layout = subset.mixed_order;
+          layout.tie_nodes = 8;
+          layout.tie_free = {21, 22, 25, 26, 28};
+          layout.tie_nearest_free = .25;
+          layout.tie_default_tolerance = .1118;
+          layout.tie_selector = "if(x<(0.5),1,0)";
+          auto partial = InputWorkflow::preview(subset, {}, {});
+          CHECK(partial.errors.empty() &&
+                partial.text.count("secondary_boundary = gmp_covered") == 3 &&
+                partial.text.contains("included_boundaries = Upper") &&
+                partial.text.contains("sidesets = gmp_covered"));
+          CHECK(!InputWorkflow::preview(tied, partial.text, {})
+                     .text.contains("gmp_covered"));
+          auto &fields = subset.entries.last().params;
+          fields["tolerance"] = ".25";
+          CHECK(InputWorkflow::preview(subset, {}, {})
+                    .errors.join("")
+                    .contains("边缘外"));
+          fields["tolerance"] = ".24";
+          CHECK(InputWorkflow::preview(subset, {}, {}).errors.empty());
+          layout.tie_selector.clear();
+          CHECK(!InputWorkflow::preview(subset, {}, {}).errors.empty());
+        }
         auto run = InputWorkflow::preview(tied, {}, {});
         if (!run.errors.empty())
           qWarning() << run.errors;

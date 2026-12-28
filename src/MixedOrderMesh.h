@@ -29,9 +29,8 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {}) {
       const auto areas =
           pressure::exteriorAreas(mesh, {tie.first(), tie.last()});
       area = areas.value(tie.first());
-      if (!(area > 0.) ||
-          std::abs(areas.value(tie.last()) - area) > area * 1e-10)
-        return reject("绑定面必须为等面积的完整实体外表面");
+      if (!(area > 0.) || !(areas.value(tie.last()) > 0.))
+        return reject("绑定面必须为完整实体外表面");
     }
     ScopedGmshFileModel file(mesh.mesh_path);
     std::vector<int> types;
@@ -141,8 +140,11 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {}) {
           layout.sides.value(tie.last()) != QSet<int>{2})
         return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
       if (!mortar::matchPlanes(tags.value(tie.first()), tags.value(tie.last()),
-                              area, owner, layout))
-        return reject("绑定需两侧实体分离，平行面投影轮廓完全重合且边中点居中");
+                               area, owner, layout))
+        return reject(layout.error.isEmpty()
+                          ? QString("绑定需两侧实体分离、平行面投影轮廓沿从面单"
+                                    "元边界且边中点居中")
+                          : layout.error);
       layout.tie = tie;
     }
     return layout;

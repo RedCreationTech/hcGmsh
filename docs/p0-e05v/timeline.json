@@ -1,0 +1,297 @@
+{
+  "movie": "E05V.mp4",
+  "sha256": "7f24371d0cbfac9dc8ba869b96c69ed486980e5dd82c68e4d2fb8fd73a71ace6",
+  "groups": [
+    {
+      "id": "partial_balance",
+      "title": "部分覆盖绑定与未绑定节点检查",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05V-01",
+      "group": "partial_balance",
+      "title": "相互作用模块，新建绑定约束 Bond",
+      "start": 0.0,
+      "end": 4.0
+    },
+    {
+      "id": "E05V-02",
+      "group": "partial_balance",
+      "title": "先选上部实体的底面作为主面",
+      "start": 4.0,
+      "end": 6.4
+    },
+    {
+      "id": "E05V-03",
+      "group": "partial_balance",
+      "title": "再选下部实体的顶面作为从面",
+      "start": 6.4,
+      "end": 9.1
+    },
+    {
+      "id": "E05V-04",
+      "group": "partial_balance",
+      "title": "交换主从面，让较粗的一阶面作主面",
+      "start": 9.1,
+      "end": 11.5
+    },
+    {
+      "id": "E05V-05",
+      "group": "partial_balance",
+      "title": "节点到面只能保存定义，求解前需改选",
+      "start": 11.5,
+      "end": 13.9
+    },
+    {
+      "id": "E05V-06",
+      "group": "partial_balance",
+      "title": "改选面到面，保留默认位置容差",
+      "start": 13.9,
+      "end": 16.3
+    },
+    {
+      "id": "E05V-07",
+      "group": "partial_balance",
+      "title": "容差扩大至边缘外节点，检查提示",
+      "start": 16.3,
+      "end": 18.7
+    },
+    {
+      "id": "E05V-08",
+      "group": "partial_balance",
+      "title": "恢复计算默认值，打开区域检查",
+      "start": 18.7,
+      "end": 21.1
+    },
+    {
+      "id": "E05V-09",
+      "group": "partial_balance",
+      "title": "绿色显示八个绑定节点",
+      "start": 21.1,
+      "end": 23.5
+    },
+    {
+      "id": "E05V-10",
+      "group": "partial_balance",
+      "title": "黄色显示五个未绑定节点",
+      "start": 23.5,
+      "end": 28.75
+    },
+    {
+      "id": "E05V-11",
+      "group": "partial_balance",
+      "title": "在二阶实体曲面上创建压力",
+      "start": 28.75,
+      "end": 32.35
+    },
+    {
+      "id": "E05V-12",
+      "group": "partial_balance",
+      "title": "选择顶部受压面 Roof",
+      "start": 32.35,
+      "end": 34.75
+    },
+    {
+      "id": "E05V-13",
+      "group": "partial_balance",
+      "title": "总力设为一百牛，按初始面积换算",
+      "start": 34.75,
+      "end": 38.8
+    },
+    {
+      "id": "E05V-14",
+      "group": "partial_balance",
+      "title": "保存重开，检查绑定与载荷",
+      "start": 38.8,
+      "end": 42.05
+    },
+    {
+      "id": "E05V-15",
+      "group": "partial_balance",
+      "title": "复查主面与从面，取消临时交换",
+      "start": 42.05,
+      "end": 44.7
+    },
+    {
+      "id": "E05V-16",
+      "group": "partial_balance",
+      "title": "创建完整分析作业，指定求解程序",
+      "start": 44.7,
+      "end": 47.1
+    },
+    {
+      "id": "E05V-17",
+      "group": "partial_balance",
+      "title": "确认面到面绑定和直接求解设置",
+      "start": 47.1,
+      "end": 49.5
+    },
+    {
+      "id": "E05V-18",
+      "group": "partial_balance",
+      "title": "提交混阶作业，监控两秒加载过程",
+      "start": 49.5,
+      "end": 52.75
+    },
+    {
+      "id": "E05V-19",
+      "group": "partial_balance",
+      "title": "查看初始帧和两个加载增量",
+      "start": 52.75,
+      "end": 58.8
+    },
+    {
+      "id": "E05V-20",
+      "group": "partial_balance",
+      "title": "下部支座反力约七十九牛",
+      "start": 58.8,
+      "end": 61.2
+    },
+    {
+      "id": "E05V-21",
+      "group": "partial_balance",
+      "title": "检查横向合力接近零",
+      "start": 61.2,
+      "end": 63.6
+    },
+    {
+      "id": "E05V-22",
+      "group": "partial_balance",
+      "title": "回到竖向反力，核对半载和满载",
+      "start": 63.6,
+      "end": 67.6
+    },
+    {
+      "id": "E05V-23",
+      "group": "partial_balance",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 67.6,
+      "end": 72.7
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "1cbb24fa9f6b83f47d71e5f6b7739ebd095da7bd5c32cbb09dcb9b39cf2f21ec",
+    "cues": [
+      [
+        0.1,
+        1.54,
+        "新建绑定约束"
+      ],
+      [
+        4.1,
+        5.5,
+        "先选上部底面"
+      ],
+      [
+        6.5,
+        7.84,
+        "再选下部顶面"
+      ],
+      [
+        9.2,
+        10.41,
+        "交换主从面"
+      ],
+      [
+        11.6,
+        13.58,
+        "节点到面暂不能求解"
+      ],
+      [
+        14.0,
+        15.22,
+        "改选面到面"
+      ],
+      [
+        16.4,
+        17.82,
+        "检查边缘容差"
+      ],
+      [
+        18.8,
+        20.04,
+        "恢复默认值"
+      ],
+      [
+        21.2,
+        22.79,
+        "绿色为绑定节点"
+      ],
+      [
+        23.6,
+        25.29,
+        "黄色为未绑定节点"
+      ],
+      [
+        28.85,
+        29.95,
+        "新建压力"
+      ],
+      [
+        32.45,
+        33.81,
+        "选择顶部曲面"
+      ],
+      [
+        34.85,
+        37.01,
+        "输入一百牛，按面积换算"
+      ],
+      [
+        38.9,
+        40.0,
+        "保存重开"
+      ],
+      [
+        42.15,
+        44.15,
+        "检查绑定，取消交换"
+      ],
+      [
+        44.8,
+        46.51,
+        "创建完整分析作业"
+      ],
+      [
+        47.2,
+        48.53,
+        "确认绑定数量"
+      ],
+      [
+        49.6,
+        51.56,
+        "提交作业，监控求解"
+      ],
+      [
+        52.85,
+        54.26,
+        "查看三帧结果"
+      ],
+      [
+        58.9,
+        60.71,
+        "支座反力约七十九牛"
+      ],
+      [
+        61.3,
+        62.92,
+        "横向合力接近零"
+      ],
+      [
+        63.7,
+        65.59,
+        "核对半载和满载反力"
+      ],
+      [
+        67.7,
+        69.96,
+        "独立进程核对工程和作业"
+      ]
+    ],
+    "supporting": {}
+  }
+}

@@ -42,6 +42,9 @@ class MooseInputGenerator {
       QStringList tie;
       double tie_gap = 0, tie_default_tolerance = 0;
       int tie_nodes = 0;
+      QSet<quint64> tie_bound, tie_free;
+      double tie_nearest_free = 0;
+      QString tie_selector; // Select covered secondary facets before adjustment.
       QStringList tie_transform;
       QString tie_adjust_error;
       QSet<QString> tie_adjacent;

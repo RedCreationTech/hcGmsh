@@ -26,6 +26,19 @@ struct TiePosition {
                   .arg(limit);
       return;
     }
+    if (!layout.tie_free.isEmpty()) {
+      if (layout.tie_selector.isEmpty() ||
+          !std::isfinite(layout.tie_nearest_free) ||
+          layout.tie_nearest_free <= limit) {
+        error = QString("位置容差包含主面边缘外的从面节点（最近距离 "
+                        "%1），请减小容差或沿边界切分")
+                    .arg(layout.tie_nearest_free);
+        return;
+      }
+      summary += QString(" · 绑定 %1，未绑定 %2")
+                     .arg(layout.tie_nodes)
+                     .arg(layout.tie_free.size());
+    }
     move = gap > 0 && params.value("adjust", true).toBool();
     if (move) {
       error = layout.tie_adjust_error;
@@ -35,7 +48,7 @@ struct TiePosition {
       summary += QString(" · 调整 %1 个从面节点").arg(layout.tie_nodes);
     } else if (gap > 0)
       summary += " · 保留间隙";
-    else
+    else if (layout.tie_free.isEmpty())
       summary += " · 重合面已匹配，无需调整初始位置";
   }
 };

@@ -3078,6 +3078,17 @@ class CaeWorkspace : public QObject {
     report->setWordWrap(true);
     report->setObjectName("caeGap");
     searchForm->addRow(report);
+    auto tieSets = new QWidget;
+    auto tieRow = new QHBoxLayout(tieSets);
+    tieRow->setContentsMargins(0, 0, 0, 0);
+    auto boundNodes = new QPushButton("绑定节点");
+    auto freeNodes = new QPushButton("未绑定节点");
+    boundNodes->setObjectName("caeTiedNodes");
+    freeNodes->setObjectName("caeUntiedNodes");
+    tieRow->addWidget(boundNodes);
+    tieRow->addWidget(freeNodes);
+    searchForm->addRow(tieSets);
+    tieSets->hide();
     auto pairNeeded = [=] {
       return !general() || domain->currentIndex() || exclude->isChecked();
     };
@@ -3111,7 +3122,52 @@ class CaeWorkspace : public QObject {
       MooseInputGenerator::Input::MixedOrder layout;
     };
     auto cache = std::make_shared<TieCache>();
+    auto displayTieSet = [=](bool bound) {
+      clearExteriorNodes();
+      auto mesh = v->mesh_grid_;
+      auto tags = mesh ? mesh->GetPointData()->GetArray("node_tag") : nullptr;
+      const auto &ids = bound ? cache->layout.tie_bound : cache->layout.tie_free;
+      if (!tags || ids.isEmpty()) {
+        report->setText("请加载匹配的网格");
+        return;
+      }
+      vtkNew<vtkUnstructuredGrid> points;
+      points->SetPoints(mesh->GetPoints());
+      points->Allocate();
+      auto sorted = ids.values();
+      std::sort(sorted.begin(),sorted.end());
+      QStringList labels;
+      for (auto tag : sorted.mid(0, 12))
+        labels << QString::number(tag);
+      if (ids.size()>12)
+        labels << "…";
+      for (vtkIdType i=0; i<mesh->GetNumberOfPoints(); ++i)
+        if (ids.contains(quint64(tags->GetTuple1(i))))
+          points->InsertNextCell(VTK_VERTEX,1,&i);
+      if (points->GetNumberOfCells()!=ids.size()) {
+        report->setText("从面节点与视口网格不一致，请重新加载");
+        return;
+      }
+      vtkNew<vtkDataSetMapper> mapper;
+      mapper->SetInputData(points);
+      exteriorNodes = vtkSmartPointer<vtkActor>::New();
+      exteriorNodes->SetMapper(mapper);
+      exteriorNodes->PickableOff();
+      exteriorNodes->GetProperty()->SetPointSize(14);
+      exteriorNodes->GetProperty()->SetColor(bound ? .15 : 1.,bound ? .95 : .75,bound ? .4 : 0.);
+      v->renderer_->AddActor(exteriorNodes);
+      v->render_window_->Render();
+      report->setText(QString("%1 %2 个 · %3").arg(bound ? "绑定节点（绿色）" : "未绑定节点（黄色）")
+                        .arg(ids.size()).arg(labels.join("、")));
+    };
+    connect(boundNodes,&QPushButton::clicked,box,[=]{displayTieSet(true);});
+    connect(freeNodes,&QPushButton::clicked,box,[=]{displayTieSet(false);});
     auto tieHint = [=] {
+      tieSets->hide();
+      if (constraint && !embedded()) {
+        clearExteriorNodes();
+        report->clear();
+      }
       if (!constraint || embedded() || !tabs->isVisible() || a->currentText()==b->currentText())
         return;
       if (method->currentIndex()!=0 && method->currentIndex()!=2) {
@@ -3120,7 +3176,7 @@ class CaeWorkspace : public QObject {
       }
       if (!w->mesh_snapshot_.has_second_order_elements ||
           w->application_profile_.value("id")!="hc_moose-opt") {
-        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及投影轮廓重合的平行面。");
+        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及沿单元边界覆盖的平行面。");
         return;
       }
       const QStringList names{a->currentText(), b->currentText()};
@@ -3138,9 +3194,21 @@ class CaeWorkspace : public QObject {
         if (tolMode->currentIndex())
           options["tolerance"] = tolerance->text();
         const TiePosition position(pair, options);
+        if (position.error.isEmpty() && !pair.tie_bound.isEmpty()) {
+          boundNodes->setText(QString("绑定节点 (%1)").arg(pair.tie_nodes));
+          freeNodes->setText(QString("未绑定节点 (%1)").arg(pair.tie_free.size()));
+          freeNodes->setEnabled(!pair.tie_free.isEmpty());
+          tieSets->show();
+        }
         notice(position.error.isEmpty() ? position.summary : position.error);
       }
     };
+    connect(tabs, &QTabWidget::currentChanged, box, [=](int index) {
+      if (constraint && !embedded() && index == 0) {
+        clearExteriorNodes();
+        report->clear();
+      }
+    });
     connect(method, &QComboBox::currentIndexChanged, box, tieHint);
     connect(tolMode, &QComboBox::currentIndexChanged, box, tieHint);
     connect(tolerance, &QLineEdit::textChanged, box, tieHint);
@@ -3260,6 +3328,7 @@ class CaeWorkspace : public QObject {
         show();
         return;
       }
+      clearExteriorNodes();
       bool valid;
       double limit = gap->text().toDouble(&valid);
       if (!valid || !std::isfinite(limit) || limit < 0) {

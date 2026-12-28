@@ -11,7 +11,7 @@ from verify_curved_pressure import quad8_forces
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def verify(doc, fixture, offset=0., label="E05T"):
+def verify(doc, fixture, offset=0., label="E05T", partial=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
@@ -35,9 +35,20 @@ def verify(doc, fixture, offset=0., label="E05T"):
         base = lower[:4]
         if len(secondary) != 13 or np.intersect1d(primary, secondary).size:
             raise ValueError("Expected separate 4 and 13 node traces")
-        # Bilinear weights of the main face at every secondary corner and
+        if partial:
+            # The flat support ends at x=.5. Split by geometry independently of
+            # GMP's preflight lists, MOOSE's numbering and the generated filter.
+            np.testing.assert_allclose(xyz[primary], [[0,0,0],[.5,0,0],[.5,1,0],[0,1,0]], atol=1e-12)
+            free = secondary[xyz[secondary, 0] > .5]
+            secondary = secondary[xyz[secondary, 0] <= .5]
+            if len(secondary) != 8 or len(free) != 5:
+                raise ValueError("Expected eight covered nodes and five free nodes")
+            max_free_force = 0.
+        # Bilinear weights of the main face at every covered secondary corner and
         # midside node, including the internal edge between the two HEX20s.
         x, y, z = xyz[secondary].T
+        if partial:
+            x = x / .5
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
         np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset], xyz[secondary], atol=1e-12)
         max_gap = 0.
@@ -53,6 +64,15 @@ def verify(doc, fixture, offset=0., label="E05T"):
                 np.testing.assert_allclose([upper_r, lower_r], 0, atol=1e-6)
             p = pressure*frame/2
             np.testing.assert_allclose(lower_u[base], 0, atol=1e-15)
+            if partial:
+                np.testing.assert_allclose(upper_r[free], 0., atol=1e-6)
+                max_free_force = max(max_free_force, abs(upper_r[free]).max())
+                xf, yf, _ = xyz[free].T
+                xf = xf / .5
+                extended = np.column_stack([(1-xf)*(1-yf), xf*(1-yf), xf*yf, (1-xf)*yf])
+                separation = abs(upper_u[free] - extended @ lower_u[primary]).max(axis=1)
+                if frame and np.min(separation) < 1.e-10:
+                    raise ValueError("Free nodes follow the extrapolated primary surface")
             gap = upper_u[secondary] - weights @ lower_u[primary]
             max_gap = max(max_gap, abs(gap).max())
             np.testing.assert_allclose(gap, 0, atol=1e-15)
@@ -72,7 +92,10 @@ def verify(doc, fixture, offset=0., label="E05T"):
             moment = (np.cross(xyz, external).sum(axis=0) +
                       np.cross(xyz[base], lower_r[base]).sum(axis=0))
             np.testing.assert_allclose(moment, 0, atol=1e-6)
-    print(f"{label} PASS 3 frames, 4 to 13 nodes, max displacement jump {max_gap:.5g} m, "
+    if partial:
+        print(f"{label} PASS 5 free nodes, max free force {max_free_force:.5g} N, "
+              f"min full-load departure from extension {min(separation):.5g} m")
+    print(f"{label} PASS 3 frames, 4 to {len(secondary)} nodes, max displacement jump {max_gap:.5g} m, "
           f"projected interface forces and moments, Rz {reaction[2]:.12g} N")
 
 

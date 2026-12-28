@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05u/E05U.mp4">E05U　绑定面初始间隙与位置容差</a><small><a href="p0-e05u/index.html" aria-label="E05U 分章播放">分章播放</a></small></span><span><a href="p0-e05t/E05T.mp4">E05T　混阶非共节点面到面绑定</a><small><a href="p0-e05t/index.html" aria-label="E05T 分章播放">分章播放</a></small></span><span><a href="p0-e05s/E05S.mp4">E05S　混阶实体压力与支座反力</a><small><a href="p0-e05s/index.html" aria-label="E05S 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05v/E05V.mp4">E05V　部分覆盖绑定与未绑定节点检查</a><small><a href="p0-e05v/index.html" aria-label="E05V 分章播放">分章播放</a></small></span><span><a href="p0-e05u/E05U.mp4">E05U　绑定面初始间隙与位置容差</a><small><a href="p0-e05u/index.html" aria-label="E05U 分章播放">分章播放</a></small></span><span><a href="p0-e05t/E05T.mp4">E05T　混阶非共节点面到面绑定</a><small><a href="p0-e05t/index.html" aria-label="E05T 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1106,6 +1106,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05u/verification.md">E05U 复测</a> · <a href="../tests/fixtures/cae/gap-pressure.msh">间隙样件</a> · <a href="p0-e05u/index.html#E05U-01">00:00.00～01:16.05</a></td>
 <td>沿用 210，将 Upper 的 13 个节点抬高 0.04。面到面先用默认容差，再指定 0.02 和 0.04。记录超限提示、未绑定节点与提交差异。分别关闭和启用初始调整，检查两端坐标、初始反力、满载反力与变形。</td>
 </tr>
+<tr>
+<td>212</td>
+<td><a href="p0-e05v/verification.md">E05V 复测</a> · <a href="../tests/fixtures/cae/partial-pressure.msh">外伸样件</a> · <a href="p0-e05v/index.html#E05V-01">00:00.00～01:12.70</a></td>
+<td>沿用 210，将下体宽度缩至 0.5。面到面先指定容差 0.25，再恢复默认。记录两端对超出主面边缘节点的处理。对照 Abaqus 内部集和 GMP 区域检查的 8 个绑定及 5 个未绑定节点。核对外伸端自由变形、满载反力与力矩。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1122,7 +1127,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～211 逐行复制</td>
+<td>01～212 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1792,7 +1797,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05t/E05T.mp4">整片播放</a>　<a href="p0-e05t/timeline.json">时间索引</a></small></article><article><span>E05U</span><h2>绑定面初始间隙与位置容差</h2>
         <small>1 章　·　23 段　·　约 01:16</small>
         <p>比较调整与保留间隙，复核从面节点、超限提示、重开、传力与 MCP。</p><a href="p0-e05u/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05u/E05U.mp4">整片播放</a>　<a href="p0-e05u/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05u/E05U.mp4">整片播放</a>　<a href="p0-e05u/timeline.json">时间索引</a></small></article><article><span>E05V</span><h2>部分覆盖绑定与未绑定节点检查</h2>
+        <small>1 章　·　23 段　·　约 01:13</small>
+        <p>检查覆盖范围和边缘容差，定位两组节点，核对自由变形、传力及 MCP。</p><a href="p0-e05v/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05v/E05V.mp4">整片播放</a>　<a href="p0-e05v/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3000,6 +3008,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05u/index.html">E05U 实录</a> · <a href="p0-e05u/verification.md">复测</a> · <a href="p0-e05u/history.csv">调整</a> · <a href="p0-e05u/keep/history.csv">保留</a></td>
 <td>138 节点分别求解间隙 0.04 的两种初始位置。超限预检、临界值、重开和 MCP 通过。只调整 13 个从面节点，三帧位移连续，反力与力矩平衡。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05v/index.html">E05V 实录</a> · <a href="p0-e05v/verification.md">复测</a> · <a href="p0-e05v/history.csv">时程</a></td>
+<td>主面覆盖从面一半。分组高亮和 138 求解通过，核对 8 个绑定节点位移与传力、5 个自由节点的变形和零界面力，以及原始面 MCP 回读。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3063,7 +3076,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、共节点混阶过渡、曲面、部分覆盖与多对绑定、节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、共节点混阶过渡、曲面、跨单元部分覆盖与多对绑定、节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -3905,6 +3918,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">绑定容差与初始位置</a></td>
 <td>对有间隙的平行面，切换默认与指定容差，开关初始调整并重开，核对求解几何与传力。</td>
 <td><a href="p0-e05u/verification.md">E05U</a> 单对同轮廓平行面通过，曲面、部分覆盖和双端待验</td>
+</tr>
+<tr>
+<td>A137</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">绑定与未绑定节点</a></td>
+<td>一阶主面覆盖二阶从面的一半，检查边缘处及外侧节点的归属，验证界面传力和自由变形。</td>
+<td><a href="p0-e05v/verification.md">E05V</a> 已验沿从面单元边缘覆盖。跨单元边缘、结果内部集与双端待验</td>
 </tr>
 </tbody>
 </table>
