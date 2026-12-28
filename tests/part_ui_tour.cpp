@@ -97,19 +97,21 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
   const bool properties = batchB == 13 || shellNormal;
+  const bool conePoles = batchB == 52;
+  const bool trimPoles = batchB == 53;
   const bool shellDatum = batchB == 50;
   const bool pieceDatum = batchB == 51;
   const bool polarAxes = batchB == 49;
   const bool datumPick = batchB == 48;
   const bool solidAxes = batchB == 47;
-  const bool shellCone = batchB == 46 || shellDatum;
-  const bool shellCurved = batchB == 45 || pieceDatum;
+  const bool shellCone = batchB == 46 || shellDatum || conePoles;
+  const bool shellCurved = batchB == 45 || pieceDatum || trimPoles;
   const bool shellFrame = batchB == 43 || shellCurved;
   const bool shellSupport = batchB == 42 || shellFrame;
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -295,7 +297,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8572,20 +8574,22 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         QApplication::sendEvent(input, &enter);
         wait(680);
       };
-      auto shellCsys = [&](int kind) {
+      auto shellCsys = [&](int kind, QString name = {}, QStringList coordinates = {}) {
         model_tree_->setCurrentItem(part());
         module_tabs_->setCurrentIndex(1);
         wait(700);
-        QString name = QStringList{"Local", "Bore", "Ball"}.at(kind);
-        mark("工具 → 基准，三点定义 " + name + "，极轴沿部件 Y");
+        if (name.isEmpty()) {
+          name = QStringList{"Local", "Bore", "Ball"}.at(kind);
+          mark("工具 → 基准，三点定义 " + name + "，极轴沿部件 Y");
+          coordinates = {"0,0,60", "1,0,60", "0,0,59"};
+        }
         tools("createDatum");
         choice("datumKind", 4);
         qobject_cast<QLineEdit *>(formChild("datumName"))->setText(name);
         choice("datumSystem", kind);
         button("datumCreate");
-        enterPoint("0,0,60");
-        enterPoint("1,0,60");
-        enterPoint("0,0,59");
+        for (const auto &point : coordinates)
+          enterPoint(point);
         auto rows = find_root_item("Datums");
         for (int i = 0; i < rows->childCount(); ++i)
           if (rows->child(i)->text(0) == name)
@@ -8618,7 +8622,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(1700);
         button("directionConfirm");
       };
-      auto verifyDatum = [&](QString label, QString id, int kind, int count) {
+      auto verifyDatum = [&](QString label, QString id, int kind, int count,
+                             int expectedHits = -1) {
         mark("保存重开，对照输入文件与 MCP 逐点方向");
         reload(label);
         auto state = native_model_rpc("cae_session_get", {});
@@ -8627,17 +8632,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
              {"part_id", key(part())}});
         auto system = QStringList{"RECTANGULAR", "CYLINDRICAL", "SPHERICAL"}.at(kind);
         QJsonArray output;
+        int hitCount = 0;
         for (auto item : result["faces"].toArray()) {
-          auto face = item.toObject();
+          const auto face = item.toObject();
           if (!face.contains("shell_group"))
             continue;
           check(face["material_datum_id"] == id && face["material_coordinate_system"] == system &&
                     !face.contains("material_frame_feature_id") &&
                     face.contains("material_axis") == (kind == 0) &&
-                    face["material_samples"].toArray().size() == 5,
+                    face["material_samples"].toArray().size() == (label == "Center" ? 4 : 5),
                 "shell datum " + QString::fromUtf8(QJsonDocument(face).toJson()).left(460));
+          if (expectedHits >= 0) {
+            check(face["material_pole_contacts"].isArray() && !face.contains("material_error"),
+                  "missing contact result");
+            hitCount += face["material_pole_contacts"].toArray().size();
+          }
           output.append(face);
         }
+        if (expectedHits >= 0)
+          check(hitCount == expectedHits, "wrong contact count " + QString::number(hitCount));
         check(output.size() == count, "wrong face count");
         QFile json(dir + "/" + label + ".json"), inp(dir + "/" + label + ".inp");
         check(json.open(QIODevice::WriteOnly) && inp.open(QIODevice::WriteOnly), "save evidence");
@@ -8651,8 +8664,49 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   (!kind || text.count("SYSTEM=" + system) == count), text);
         wait(1750);
         button("previewClose");
-        qInfo("E07BJ PASS %s %d faces, five triads per face, INP and MCP after reload",
-              qPrintable(system), count);
+        if (expectedHits >= 0)
+          qInfo("E07BK PASS %s %d faces, %d contacts, INP and MCP after reload",
+                qPrintable(label), count, hitCount);
+        else
+          qInfo("E07BJ PASS %s %d faces, five triads per face, INP and MCP after reload",
+                qPrintable(system), count);
+      };
+      auto testPole = [&](QString name, QStringList coordinates, int expected,
+                          const std::function<void()> &select) {
+        int kind = name == "Center" ? 2 : 1;
+        auto id = shellCsys(kind, name, coordinates);
+        model_tree_->setCurrentItem(part());
+        module_tabs_->setCurrentIndex(2);
+        wait(750);
+        mark(trimPoles ? "整组选中四个壳片，指定偏心基准"
+                       : "选锥壳，指定基准和局部法向轴");
+        button("materialOrientation");
+        view();
+        viewer_->renderer_->GetActiveCamera()->Zoom(1.5);
+        viewer_->render_window_->Render();
+        wait(650);
+        select();
+        auto box = qobject_cast<QComboBox *>(formChild("materialCsys"));
+        check(box->findData(id) > 0, "no pole datum");
+        choice("materialCsys", box->findData(id));
+        button(name == "Generator" ? "materialNormal1" : "materialNormal3");
+        number("materialAngle", 30);
+        wait(800);
+        const auto version = model_session_.revision();
+        button("directionOk");
+        mark(!expected ? "观察切槽空隙，没有极轴警告"
+             : expected == 4 ? "四处重合线段分别标记，避开三个槽口"
+                             : "检查折叠标记，其余三轴保留");
+        wait(2100);
+        auto window = formChild("directionConfirm")->window();
+        auto warning = window->findChild<QLabel *>("materialPoleWarning");
+        const auto text = warning && warning->isVisible() ? warning->text() : QString();
+        check(version == model_session_.revision() &&
+                  (!expected ? text.isEmpty() : text.contains(expected == 4
+                      ? "极轴奇点 0 处，重合 4 段" : "极轴奇点 1 处，重合 0 段")),
+              "unexpected pole preview " + text + hint());
+        button("directionConfirm");
+        verifyDatum(name, id, kind, trimPoles ? 4 : 1, expected);
       };
       if (polarAxes || datumPick || solidAxes) {
         auto field = [&](QString name, QString value) {
@@ -9244,6 +9298,17 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 ->setCurrentText("Skin");
             button("assignOk");
             view();
+            if (conePoles) {
+              mark("建立偏心柱面系，让极轴穿过采样网格之间");
+              testPole("Pierce", {"11.7,.37,60", "12.7,.37,60", "11.7,1.37,60"}, 1, chooseCone);
+              mark("在锥壳中心采样点建立球面系");
+              testPole("Center", {"12.72792206135786,0,72.72792206135786",
+                                  "13.72792206135786,0,72.72792206135786",
+                                  "12.72792206135786,0,71.72792206135786"}, 1, chooseCone);
+              mcpCheck();
+              qInfo("part_ui_e07_cone_poles PASS");
+              return;
+            }
             for (int a : {1, 2, 3}) {
               if (shellDatum)
                 mark(QString("选择锥壳，指派%1基准").arg(
@@ -9970,7 +10035,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         check(
                             text.count("▶ ") == 4 &&
                                 (directions
-                                     ? pieceDatum
+                                     ? pieceDatum || trimPoles
                                            ? text.count("CYLINDRICAL") == 4 &&
                                                  text.count("5 点") == 4
                                            : text.count("SYSTEM") == 2 &&
@@ -9998,6 +10063,30 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                               directions ? "material" : "section",
                               moved ? "side" : "top");
                       };
+                      if (trimPoles) {
+                        auto selectPieces = [&] {
+                          choice("shellPickScope", 1);
+                          wait(650);
+                          pick(r, 3.2, 60. + r);
+                          check(hint().contains("已选 4"), "trimmed shell " + hint());
+                          doneTool();
+                        };
+                        mark("极轴通过第二条槽，交点已被切除");
+                        testPole("Slot", {"11.7,1.737,60", "12.7,1.737,60",
+                                          "11.7,2.737,60"}, 0, selectPieces);
+                        mark("沿负 Y 移动半毫米，极轴落在保留的薄壳上");
+                        testPole("Web", {"11.7,1.237,60", "12.7,1.237,60",
+                                         "11.7,2.237,60"}, 1, selectPieces);
+                        mark("改用沿柱壳母线的坐标系");
+                        testPole("Generator", {"10.8,0,74.4", "11.8,0,74.4",
+                                               "10.8,0,73.4"}, 4, selectPieces);
+                        vertical_split_->setSizes({height() - 210, 176});
+                        queryCurved(false, true);
+                        check(console_->toPlainText().count("重合 1 段") >= 4, "query pole summary");
+                        mcpCheck();
+                        qInfo("part_ui_e07_trim_poles PASS");
+                        return;
+                      }
                       if (pieceDatum) {
                         auto id = shellCsys(1);
                         module_tabs_->setCurrentIndex(2);

@@ -483,6 +483,7 @@ class PartOperations final : public QWidget {
   bool load(bool forReplay = false, Row *explicitPart = nullptr,
             bool meshProperty = false, bool present = true) {
     siteCache.clear();
+    poleCache.clear();
     solidSiteCache.clear();
     orphan = false;
     auto active = explicitPart ? explicitPart : w->active_part_item();
@@ -830,6 +831,9 @@ class PartOperations final : public QWidget {
     if (phase == CsysPoint)
       drawCsys(p, referenceCsys(), csysType, csysName, true, used, labels);
 
+    drawCsysLabels(p, used, labels);
+  }
+  void drawCsysLabels(QPainter &p, QRegion &used, const QList<CsysLabel> &labels) const {
     // Place names after all shafts so a nearby system cannot obscure text.
     p.save();
     for (auto it = labels.crbegin(); it != labels.crend(); ++it) {
@@ -855,6 +859,25 @@ class PartOperations final : public QWidget {
       p.drawText(box, Qt::AlignCenter, it->text);
     }
     p.restore();
+  }
+  struct ShellOverlay {
+    QRegion used;
+    QList<QLineF> marks;
+    QList<CsysLabel> labels;
+  };
+  void drawPoleMarks(QPainter &p, ShellOverlay &overlay) const {
+    p.save();
+    for (const auto &line : overlay.marks) {
+      const auto at = line.center();
+      for (const auto &pen : {QPen(QColor("#fff4d9"), 4), QPen(QColor("#a7230d"), 2)}) {
+        p.setPen(pen);
+        p.drawLine(line);
+        p.drawLine(at - QPointF(4, 4), at + QPointF(4, 4));
+        p.drawLine(at - QPointF(4, -4), at + QPointF(4, -4));
+      }
+    }
+    p.restore();
+    drawCsysLabels(p, overlay.used, overlay.labels);
   }
   void paintEvent(QPaintEvent *) override {
     const bool markFailure =
@@ -1155,6 +1178,7 @@ class PartOperations final : public QWidget {
         TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID,
                                       parents);
         auto cam = v->renderer_->GetActiveCamera()->GetPosition();
+        ShellOverlay overlay;
         for (int i = 1; i <= regionCount(); ++i) {
           auto names = assignments(groups.value(i - 1));
           QColor color = names.isEmpty()    ? QColor(118, 185, 233, 85)
@@ -1182,7 +1206,7 @@ class PartOperations final : public QWidget {
           }
           if (regionDim == 2) {
             p.drawPath(outline(TopoDS::Face(regions(i))));
-            drawAxes(p, i);
+            drawAxes(p, i, &overlay);
             continue;
           }
           for (TopExp_Explorer it(solids(i), TopAbs_FACE); it.More();
@@ -1196,6 +1220,8 @@ class PartOperations final : public QWidget {
               p.drawPath(outline(f));
           }
         }
+        if (!overlay.marks.isEmpty())
+          drawPoleMarks(p, overlay);
         // Paint after all visible faces so a later cell cannot cover a triad.
         if (regionDim == 3 &&
             (!previewAxes.empty() || dataOf(part()).contains("solid_orientations")))
@@ -3495,7 +3521,19 @@ class PartOperations final : public QWidget {
                                                        gp_Vec(coords(axis)), true);
                   }
                   if (number)
-                    checkNormal(field, points.first());
+                    checkNormal(field, referenceSite(points, field));
+                  if (field.varying()) {
+                    QJsonArray contacts;
+                    for (const auto &hit : shellPoles(TopoDS::Face(faces(i)), field)) {
+                      QJsonObject contact{{"type", hit.segment() ? "segment" : "point"},
+                                          {"point", jsonXYZ(hit.start)},
+                                          {"material_error", "极轴处周向不唯一"}};
+                      if (hit.segment())
+                        contact["end"] = jsonXYZ(hit.end);
+                      contacts.append(contact);
+                    }
+                    item["material_pole_contacts"] = contacts;
+                  }
                   auto samples = sampleDirections(points, field);
                   if (item["type"] == "plane" && !field.varying()) {
                     const auto site = samples.first().toObject();
@@ -7229,13 +7267,99 @@ class PartOperations final : public QWidget {
 
   QMap<QString, SpatialFrame> previewShellFrames;
 
-  static MaterialFrame localAt(const SpatialFrame &field, const gp_Pnt &point) {
-    auto frame = field.at(point);
-    require(frame.has_value(), "采样点位于极轴或球心，请更换基准坐标系");
-    return *frame;
+  // Check the actual trimmed face, independently of the display samples.
+  // An axis may pierce the interior between two UV samples, or coincide
+  // with a generator over several disjoint portions of a cut shell.
+  struct PoleContact {
+    gp_Pnt start, end;
+    bool segment() const { return start.Distance(end) > 1.e-7; }
+  };
+  static QList<PoleContact> shellPoles(const TopoDS_Face &face,
+                                       const SpatialFrame &field) {
+    QList<PoleContact> hits;
+    if (!field.varying())
+      return hits;
+    const gp_Vec axis = field.basis.direction(3);
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(face, bounds, false, false);
+    const auto lo = bounds.CornerMin(), hi = bounds.CornerMax();
+    const auto center = gp_Pnt((lo.XYZ() + hi.XYZ()) * .5);
+    const gp_Lin line(field.origin, gp_Dir(axis));
+    const double radius = lo.Distance(hi) * .5 + 1.e-5;
+    if (line.Distance(center) > radius)
+      return hits;
+    const double t = gp_Vec(field.origin, center).Dot(axis);
+    const auto along = [&](double x) { return field.origin.Translated(axis * x); };
+    const auto edge = BRepBuilderAPI_MakeEdge(along(t - radius), along(t + radius)).Edge();
+    BRepAlgoAPI_Common overlap;
+    overlap.SetNonDestructive(true);
+    TopTools_ListOfShape arguments, tools;
+    arguments.Append(edge);
+    tools.Append(face);
+    overlap.SetArguments(arguments);
+    overlap.SetTools(tools);
+    // Swept B-splines can deviate from the nominal generator within
+    // the trim tolerance. Limit the allowance to this overlap operation.
+    double tolerance = BRep_Tool::Tolerance(face);
+    for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next())
+      tolerance = std::max(tolerance, BRep_Tool::Tolerance(TopoDS::Edge(it.Current())));
+    overlap.SetFuzzyValue(std::min(tolerance, 5.e-6));
+    overlap.Build();
+    require(overlap.IsDone() && !overlap.HasErrors(), "无法检查极轴与壳面的重合区间");
+    for (TopExp_Explorer it(overlap.Shape(), TopAbs_EDGE); it.More(); it.Next()) {
+      BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
+      hits.append({curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())});
+    }
+    IntCurvesFace_ShapeIntersector cut;
+    cut.Load(face, 1.e-7);
+    cut.Perform(line, t - radius, t + radius);
+    require(cut.IsDone(), "无法检查极轴与壳面的交点");
+    for (int j = 1; j <= cut.NbPnt(); ++j) {
+      if (cut.State(j) != TopAbs_IN && cut.State(j) != TopAbs_ON)
+        continue;
+      auto point = cut.Pnt(j);
+      bool covered = false;
+      for (const auto &hit : hits)
+        if (point.Distance(hit.start) + point.Distance(hit.end)
+            <= hit.start.Distance(hit.end) + 2.e-7) {
+          covered = true;
+          break;
+        }
+      if (!covered)
+        hits.append({point, point});
+    }
+    return hits;
+  }
+  struct CachedPoles {
+    gp_Pnt origin;
+    gp_Vec axis;
+    QList<PoleContact> hits;
+  };
+  mutable QMap<int, CachedPoles> poleCache;
+  const QList<PoleContact> &poles(int i, const SpatialFrame &field) const {
+    const auto axis = field.basis.direction(3);
+    auto old = poleCache.constFind(i);
+    if (old == poleCache.cend() || old->origin.Distance(field.origin) > 1.e-9 ||
+        (old->axis - axis).Magnitude() > 1.e-12) {
+      poleCache.insert(i, {field.origin, axis, shellPoles(TopoDS::Face(regions(i)), field)});
+    }
+    return poleCache.constFind(i)->hits;
+  }
+  static QString poleSummary(const QList<PoleContact> &hits) {
+    int points = 0, segments = 0;
+    for (const auto &hit : hits)
+      hit.segment() ? ++segments : ++points;
+    return QString("极轴奇点 %1 处，重合 %2 段").arg(points).arg(segments);
+  }
+  static SurfaceSite referenceSite(const QList<SurfaceSite> &points,
+                                   const SpatialFrame &field) {
+    for (const auto &site : points)
+      if (field.at(site.point))
+        return site;
+    throw std::runtime_error("采样点均在极轴上，无法确定参考方向");
   }
   static void checkNormal(const SpatialFrame &field, const SurfaceSite &site) {
-    const auto local = localAt(field, site.point);
+    const auto local = field.at(site.point).value();
     require(std::abs(site.normal.Dot(local.direction(local.normalAxis))) > 1.e-7,
             "所选法向轴与参考点法向垂直，请改选法向方向");
   }
@@ -7243,14 +7367,16 @@ class PartOperations final : public QWidget {
                                      const SpatialFrame &field) {
     QJsonArray samples;
     for (const auto &site : points) {
-      auto local = localAt(field, site.point);
-      auto first = local.projected(site.normal, field.angle);
+      const auto local = field.at(site.point);
+      if (!local)
+        continue; // Report poles separately, never fabricate a unit axis.
+      auto first = local->projected(site.normal, field.angle);
       QJsonObject sample{{"point", jsonXYZ(site.point)},
                          {"normal", jsonXYZ(site.normal)},
                          {"direction_1", jsonXYZ(first)},
                          {"direction_2", jsonXYZ(site.normal.Crossed(first))}};
       if (field.varying())
-        sample["reference_axis"] = jsonXYZ(local.reference());
+        sample["reference_axis"] = jsonXYZ(local->reference());
       samples.append(sample);
     }
     return samples;
@@ -7288,7 +7414,7 @@ class PartOperations final : public QWidget {
       frame.basis = assignedFrame(
           part(), pieces.parent.value(region, region),
           orientationValue("material_frames", region).toString(), number);
-    checkNormal(frame, sites(i, frame.varying()).first());
+    checkNormal(frame, referenceSite(sites(i, frame.varying()), frame));
     return frame;
   }
   void checkShellField(int i, const SpatialFrame &field) const {
@@ -7309,7 +7435,8 @@ class PartOperations final : public QWidget {
         surface.D1(u, v, point, du, dv);
         auto n = du.Crossed(dv);
         require(n.Magnitude() > 1.e-12, "壳面法向不确定，请先切分奇异区域");
-        localAt(field, point).projected(n.Normalized(), field.angle);
+        if (auto frame = field.at(point))
+          frame->projected(n.Normalized(), field.angle);
       }
     }
     sampleDirections(sites(i, true), field);
@@ -7458,6 +7585,8 @@ class PartOperations final : public QWidget {
           if (selected.contains(i)) {
             try {
               const auto frame = savedMaterialFrame(i, group, axis);
+              if (frame.varying() && !poles(i, frame).isEmpty())
+                value += " · " + poleSummary(poles(i, frame));
               auto samples = sampleDirections(sites(i, frame.varying()), frame);
               auto first = samples.at(0).toObject()["direction_1"].toArray();
               value += QString(" · %1 点 · 参考点方向 1 (%2, %3, %4)")
@@ -7725,19 +7854,23 @@ class PartOperations final : public QWidget {
           }
           QVariantMap axes, angles, preview;
           QMap<QString, SpatialFrame> fields;
+          QList<PoleContact> contacts;
           QString sample;
           for (int i : selected) {
             auto ref = n;
             if (plane) {
               angles[groups[i - 1]] = angle->value();
-              const auto site = sites(i, spatial && spatial->varying()).first();
-              auto frame = spatial ? localAt(*spatial, site.point)
+              const auto &points = sites(i, spatial && spatial->varying());
+              const auto site = spatial ? referenceSite(points, *spatial) : points.first();
+              auto frame = spatial ? spatial->at(site.point).value()
                            : number ? coordinateFrame(basis, number) : materialFrame(i, n);
               const auto normal = site.normal;
               const auto field = spatial.value_or(SpatialFrame{frame, angle->value(), {}});
               if (number)
                 checkNormal(field, site);
               checkShellField(i, field);
+              if (field.varying())
+                contacts.append(poles(i, field));
               fields.insert(groups[i - 1], field);
               ref = frame.rotated(angle->value());
               if (number && selected.size() == 1) {
@@ -7762,6 +7895,13 @@ class PartOperations final : public QWidget {
           update();
           auto confirm = form(plane ? "确认材料方向" : "确认梁截面方向");
           confirm->addRow(new QLabel("请核对局部 1、2 轴方向"));
+          if (!contacts.isEmpty()) {
+            auto warning = new QLabel(poleSummary(contacts) + "\n标记处方向无法确定，请复核基准或网格。");
+            warning->setObjectName("materialPoleWarning");
+            warning->setWordWrap(true);
+            warning->setMinimumWidth(248);
+            confirm->addRow(warning);
+          }
           if (!sample.isEmpty()) {
             auto label = new QLabel(sample);
             label->setObjectName("materialProjection");
@@ -7827,7 +7967,7 @@ class PartOperations final : public QWidget {
     return axis.Normalized().Rotated(gp_Ax1(gp_Pnt(), gp_Dir(t)),
                                      angle * std::acos(-1.) / 180.);
   }
-  void drawAxes(QPainter &p, int i) {
+  void drawAxes(QPainter &p, int i, ShellOverlay *overlay = nullptr) {
     if (propertyQuery != PropertyQuery::Inactive &&
         (propertyQuery != PropertyQuery::Materials || !selected.contains(i)))
       return;
@@ -7879,6 +8019,17 @@ class PartOperations final : public QWidget {
           locations.append({point, direction});
         }
       }
+      if (overlay && shell && shell->varying()) {
+        for (const auto &hit : poles(i, *shell)) {
+          const QLineF line(project(hit.start), project(hit.end));
+          overlay->marks.append(line);
+          const auto anchor = line.center().toPoint();
+          overlay->used += QRect(anchor - QPoint(9, 9), QSize(19, 19));
+          overlay->labels.append({anchor, hit.segment() ? "极轴重合" : "极轴",
+                                  QColor("#ffdb9e")});
+        }
+      }
+      QRegion drawn;
       for (const auto &location : locations) {
         const auto &pt = location.point;
         const auto &t = location.normal;
@@ -7920,8 +8071,20 @@ class PartOperations final : public QWidget {
           continue;
         }
         if (regionDim == 2) {
-          auto first = shell ? localAt(*shell, pt).projected(t, shell->angle)
+          auto local = shell ? shell->at(pt) : std::optional<MaterialFrame>{};
+          if (shell && !local)
+            continue;
+          auto first = local ? local->projected(t, shell->angle)
                              : vectorFrame(t, gp_Vec(coords(value)), false).first;
+          if (overlay && shell && shell->varying()) {
+            // Keep at least one triad per face. Zooming exposes more sites
+            // without changing the samples returned by the Query tool.
+            const auto at = project(pt).toPoint();
+            if (drawn.contains(at))
+              continue;
+            drawn += QRect(at - QPoint(26, 26), QSize(53, 53));
+            overlay->used += QRect(at - QPoint(44, 44), QSize(89, 89));
+          }
           draw(first, "1", QColor("#ff6347"));
           draw(t.Crossed(first), "2", QColor("#7cfc64"));
           draw(t, "3", QColor("#46c6ff"));
@@ -8313,6 +8476,7 @@ class PartOperations final : public QWidget {
     if (!mixed() || regionDim == dim)
       return;
     siteCache.clear();
+    poleCache.clear();
     regions.Clear();
     if (dim == 2)
       for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More();

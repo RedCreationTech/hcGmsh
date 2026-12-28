@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -265,6 +265,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 用 `cae_part_faces` 查询当前版本的面。按 `shell_region` 区分各片，`material_datum_id` 对应本部件 Datums 中基准的稳定编号。`material_coordinate_system` 为 RECTANGULAR、CYLINDRICAL 或 SPHERICAL。绑定草图的壳片另用 `material_frame_feature_id`，两种来源互斥。
 - 直角基准可读取统一的 `material_axis`。柱面或球面基准下，Parts 中的 material_axes 只记录定义时的基向量。要获得实际参考方向，请查每条 `material_samples` 的 `reference_axis`。它是旋转前的参考轴。`direction_1` 和 `direction_2` 已完成旋转与投影，无需再加一次 `material_angle`。平面使用变化基准也返回逐点数据。实体专用的 `material_probe` 不用于壳面。
 - [锥壳示例](p0-e07bj/index.html#E07BJ-13)使用柱面系，法向轴 1，附加 30°。在部件坐标约 (12.728,0,72.728) 处，投影后的方向 1 约为 (0.8436,0.2673,−0.4657)。[四片壳对照](p0-e07bj/index.html#E07BJ-22)和[复验方法](p0-e07bj/verification.md)用于核对改绑范围。当前通过桌面指派，MCP 可查。
+
+**检查壳面材料方向的极轴奇点（E07BK）**
+
+> 请只读检查当前部件的壳面，按壳片列出柱面或球面基准、有效方向数、极轴交点和连续重合段。给出每个交点或两端的部件坐标，不跨槽拼接，单独列出无法计算的片。不要据此判定网格或作业通过。
+
+1. 核对会话和版本，分页调用 `cae_part_faces`。按 `shell_region` 分片。面级 `material_error` 表示该片有异常，请先排查引用和几何。有柱面或球面基准时读取 `material_pole_contacts`，缺字段表示没有这项检测结果，空数组表示当前片未检出极轴相交或重合。
+2. `type=point` 读取 `point`，`type=segment` 读取 `point` 和 `end`。每项有自己的 `material_error`。在这些位置周向不唯一，不要补零或插值。另查 `material_samples` 的有效三轴。采样点正好落在极轴上时，该点从样本中省略，交点单列。
+3. [锥壳的球心](p0-e07bk/index.html#E07BK-11)有 1 处交点、4 组有效方向。[切槽对照](p0-e07bk/index.html#E07BK-16)将极轴沿负 Y 移动 0.5 mm 后，仅一片出现交点。[母线重合](p0-e07bk/index.html#E07BK-24)四片各有 1 段和 5 组有效方向。参见[几何复算](p0-e07bk/verification.md)。
+
 
 
 **查询实体材料方向（E07BG）**
