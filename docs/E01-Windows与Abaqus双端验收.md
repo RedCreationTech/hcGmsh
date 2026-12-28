@@ -218,6 +218,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 180 | 按 [E07BG 实体方向](p0-e07bg/verification.md) 核对三点定义、全局与局部轴 1～3 旋转、取消、查询及失效提示。参见 [00:00.00～01:32.85](p0-e07bg/index.html#E07BG-01)。 | Windows 两个巡览与脚本核对四套三轴和属性片段。Abaqus 记录选点、选体、坐标系列表、旋转轴、确认及消息差异。 |
 | 181 | 按 [E07BH 复测说明](p0-e07bh/verification.md) 核对三类基准系的屏幕拾取、逐点输入、两种空回车、重名和共线重试、Esc 及重开。参见 [00:00.00～02:50.65](p0-e07bh/index.html#E07BH-01)。 | Windows 跑两例和两个复核脚本。Abaqus 选独立基准，记录提示区、原点复用、竖直径向默认轴和材料方向。 |
 | 182 | 按 [E07BI 复测说明](p0-e07bi/verification.md) 核对柱面与球面局部旋转、极轴诊断、属性关键字和 MCP。参见 [00:00.00～02:12.75](p0-e07bi/index.html#E07BI-01)。 | Windows 跑两例及脚本。Abaqus 复核坐标系选择、同位置三轴、极轴与附加角定义。 |
+| 183 | 按 [E07BJ 复测说明](p0-e07bj/verification.md) 核对锥壳三种部件基准与四片壳逐片查询。参见 [00:00.00～02:32.70](p0-e07bj/index.html#E07BJ-01)。 | Windows 跑两例及复算脚本。Abaqus 核对法向、附加旋转、投影与单片改绑。 |
 
 ## 3　交付记录
 
@@ -225,4 +226,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～182 逐行复制 | | | | 待验 |
+| 01～183 逐行复制 | | | | 待验 |

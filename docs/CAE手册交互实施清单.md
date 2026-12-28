@@ -111,6 +111,7 @@
 | A105 | P1 [三点坐标系](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-dtmtoolcsys.htm)与[材料方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 原点、X 轴点和 XY 平面点建立坐标基。选体、选系、旋转后核对三轴与查询。 | [E07BG 实录与复测](p0-e07bg/verification.md) · 已验坐标输入和列表选择，点拾取见 A106，双端待核 |
 | A106 | P1 [三点坐标系的视口操作](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-dtmcsys3points.htm) | 选部件原点、X 或 R 轴点与平面点，核对拾取、坐标输入、回车默认与临时预览。 | [E07BH 实录与复测](p0-e07bh/verification.md) · 三种独立基准已验，关联、装配和双端待核 |
 | A107 | P1 [柱面与球面材料方向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm)与[关键字](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEKEYRefMap/simakey-r-orientation.htm) | 选择实体和基准系，绕局部轴附加旋转，逐点核对方向与极轴定义。 | [E07BI 实录与复测](p0-e07bi/verification.md) · 实体几何与定点 MCP 已验，空间角度场、逐单元求解及双端待核 |
+| A108 | P1 [壳面方向投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEMODRefMap/simamod-c-orientation.htm)与[指派流程](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignmatorient.htm) | 选择壳片和部件坐标系，指定法向轴与附加角，核对三轴并查询各片。 | [E07BJ 实录与复测](p0-e07bj/verification.md) · 锥壳和四片切分壳已验，任意裁剪面、逐单元求解及双端待核 |
 
 ## 后续核验范围
 

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BI · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -237,8 +237,8 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 > 请只读核对三槽部件。列出各独立壳片的面积、生效截面、参考向量、角度和来源特征。检查下方薄壳的全局方向是否保持，上方厚壳的方向是否跟随草图换面。不要修改或提交。
 
-1. `cae_part_faces` 的独立壳面项有方向时返回 `material_axis` 和 `material_angle`。前者是部件坐标系中的单位参考向量，尚未施加附加旋转。后者以度为单位。无方向的壳片省略这些字段。旧客户端或旧服务缺字段时先核对版本与工具说明。
-2. 绑定草图时另有 `material_frame_feature_id`。用 `cae_model_read` 确认该 ID 对应生成壳面的特征，按 `shell_region` 对照部件的 `material_frames`、`material_axes`、`material_angles`。没有绑定的已指派方向按部件坐标解释。不能把参考向量当作求解器输出的单元材料轴。
+1. `cae_part_faces` 的独立壳面项使用固定参考轴时返回 `material_axis` 和 `material_angle`。前者是部件坐标系中的单位参考向量，尚未施加附加旋转。后者以度为单位。无方向的壳片省略这些字段。旧客户端或旧服务缺字段时先核对版本与工具说明。
+2. 绑定草图时另有 `material_frame_feature_id`。用 `cae_model_read` 确认该 ID 对应生成壳面的特征，按 `shell_region` 对照部件的 `material_frames`、`material_axes`、`material_angles`。部件的 material_datums 记录部件基准绑定。两类绑定都没有的已指派方向按部件坐标解释。不能把参考向量当作求解器输出的单元材料轴。
 3. [换面实录](p0-e07bd/index.html#E07BD-01)中局部 X 变为部件负 Z。因此输入同为 (3,4,0)，全局参考向量仍为 (0.6,0.8,0)，绑定草图的方向变为 (0,0.8,−0.6)。本轮提供回读，指派和支承面修复仍在桌面完成。见[逐片验收表](p0-e07bd/verification.md)。
 
 **纯壳与法向轴选择（E07BE）**
@@ -246,7 +246,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 在当前工程只读核对水平壳和斜壳，列出面组、生效截面、法向轴编号、附加角，以及部件坐标中的两条面内方向。对每个面核对正交性和右手系。缺失的值标明原因，不创建或提交作业。
 
 1. 核对 `cae_session_get` 后按 `part_id` 分页调用 `cae_part_faces`。有几何和已恢复面域的纯壳部件也可查询。纯壳的 `cell_groups` 为空，不能交给实体面加工接口。用 `shell_region` 匹配部件的 `material_normal_axes` 和 `material_angles`。
-2. 按坐标系轴定义方向时，`material_normal_axis` 为 1、2 或 3，`material_axis` 分别对应旋转前的轴 2、3 或 1。用 `material_angle` 的度数绕所选轴旋转，再投影到平面得到 `material_direction_1`。平面单位法向 `normal` 与它的叉积为 `material_direction_2`。三者以部件坐标表示。
+2. 按全局、草图或直角基准轴定义方向时，`material_normal_axis` 为 1、2 或 3，`material_axis` 分别对应旋转前的轴 2、3 或 1。用 `material_angle` 的度数绕所选轴旋转，再投影到平面得到 `material_direction_1`。平面单位法向 `normal` 与它的叉积为 `material_direction_2`。三者以部件坐标表示。
 3. 在这种定义下只为平面返回面级的两条投影方向。曲面各点法向不同，手工指定参考向量也没有法向轴编号。区分省略字段和零角度。详见[斜壳实录](p0-e07be/index.html#E07BE-06)和[核对数值](p0-e07be/verification.md)。
 
 **查询旋转壳的材料方向（E07BF）**
@@ -255,8 +255,17 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 1. 用 `cae_session_get` 确认路径、模型与版本，使用 `cae_part_faces` 读完同版分页，按 `shell_group` 和 `shell_region` 归类。核对 `effective_section_id`。不要把旧版的面编号用于重建后的查询。
 2. 有材料方向的曲面返回 `material_samples`，每片最多五个内部点，每项均含 `point`、`normal`、`direction_1`、`direction_2`。全部用部件坐标表示。检查三个方向的长度为 1、两两点积为 0，第一方向叉乘第二方向应等于法向。消息区给出的参考点方向对应第一项，保留四位小数。这些是几何采样结果，不能当作求解器积分点输出。
-3. 有 `material_error` 时保留其他面记录，将该片列为待修复。无 `material_axis` 时核对是否未指派。已有参考向量但未返回样本时先核对平面类型与工具版本，不能把缺项填成零。手工向量模式可以有曲面采样但没有法向轴编号。
+3. 有 `material_error` 时保留其他面记录，将该片列为待修复。柱面、球面基准不返回统一的 `material_axis`，请检查 `material_datum_id` 和逐点参考轴。已有参考向量但未返回样本时先核对平面类型与工具版本，不能把缺项填成零。手工向量模式可以有曲面采样但没有法向轴编号。
 4. 桌面对照可用属性模块的工具 → 查询 → 材料方向，点选区域后中键完成。参见[换面前查询](p0-e07bf/index.html#E07BF-22)、[换面后查询](p0-e07bf/index.html#E07BF-35)与[独立复核方法](p0-e07bf/verification.md)。
+
+**在壳面查询部件基准（E07BJ）**
+
+> 请用 MCP 只读检查当前工程。旋转壳的四个壳片中，哪一片绑定了草图，哪三片仍使用柱面坐标系 Bore？逐片列出截面、角度、参考点和投影后的材料第一方向。找不到对应基准时请列出失效项，不要自行补成全局方向。
+
+- 用 `cae_part_faces` 查询当前版本的面。按 `shell_region` 区分各片，`material_datum_id` 对应本部件 Datums 中基准的稳定编号。`material_coordinate_system` 为 RECTANGULAR、CYLINDRICAL 或 SPHERICAL。绑定草图的壳片另用 `material_frame_feature_id`，两种来源互斥。
+- 直角基准可读取统一的 `material_axis`。柱面或球面基准下，Parts 中的 material_axes 只记录定义时的基向量。要获得实际参考方向，请查每条 `material_samples` 的 `reference_axis`。它是旋转前的参考轴。`direction_1` 和 `direction_2` 已完成旋转与投影，无需再加一次 `material_angle`。平面使用变化基准也返回逐点数据。实体专用的 `material_probe` 不用于壳面。
+- [锥壳示例](p0-e07bj/index.html#E07BJ-13)使用柱面系，法向轴 1，附加 30°。在部件坐标约 (12.728,0,72.728) 处，投影后的方向 1 约为 (0.8436,0.2673,−0.4657)。[四片壳对照](p0-e07bj/index.html#E07BJ-22)和[复验方法](p0-e07bj/verification.md)用于核对改绑范围。当前通过桌面指派，MCP 可查。
+
 
 **查询实体材料方向（E07BG）**
 

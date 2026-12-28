@@ -97,17 +97,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
   const bool properties = batchB == 13 || shellNormal;
+  const bool shellDatum = batchB == 50;
+  const bool pieceDatum = batchB == 51;
   const bool polarAxes = batchB == 49;
   const bool datumPick = batchB == 48;
   const bool solidAxes = batchB == 47;
-  const bool shellCone = batchB == 46;
-  const bool shellCurved = batchB == 45;
+  const bool shellCone = batchB == 46 || shellDatum;
+  const bool shellCurved = batchB == 45 || pieceDatum;
   const bool shellFrame = batchB == 43 || shellCurved;
   const bool shellSupport = batchB == 42 || shellFrame;
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -293,7 +295,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8551,29 +8553,112 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
+      auto tools = [&](QString name) {
+        auto menu = findChild<QMenu *>("toolsMenu");
+        auto action = findChild<QAction *>(name);
+        check(action && action->isEnabled() && action->isVisible(), name);
+        menu->popup(mapToGlobal(QPoint(160, 40)));
+        menu->setActiveAction(action);
+        wait(760);
+        click(menu, menu->actionGeometry(action).center());
+        wait(700);
+      };
+      auto enterPoint = [&](QString text) {
+        auto input = qobject_cast<QLineEdit *>(formChild("csysCoordinates"));
+        input->setFocus();
+        input->setText(text);
+        wait(650);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(input, &enter);
+        wait(680);
+      };
+      auto shellCsys = [&](int kind) {
+        model_tree_->setCurrentItem(part());
+        module_tabs_->setCurrentIndex(1);
+        wait(700);
+        QString name = QStringList{"Local", "Bore", "Ball"}.at(kind);
+        mark("工具 → 基准，三点定义 " + name + "，极轴沿部件 Y");
+        tools("createDatum");
+        choice("datumKind", 4);
+        qobject_cast<QLineEdit *>(formChild("datumName"))->setText(name);
+        choice("datumSystem", kind);
+        button("datumCreate");
+        enterPoint("0,0,60");
+        enterPoint("1,0,60");
+        enterPoint("0,0,59");
+        auto rows = find_root_item("Datums");
+        for (int i = 0; i < rows->childCount(); ++i)
+          if (rows->child(i)->text(0) == name)
+            return key(rows->child(i));
+        check(false, "missing datum " + name + hint());
+        return QString();
+      };
+      auto assignDatum = [&](const QString &id, int kind) {
+        auto box = qobject_cast<QComboBox *>(formChild("materialCsys"));
+        const int index = box->findData(id);
+        check(index > 0, "no datum entry " + hint());
+        choice("materialCsys", index);
+        check(!formChild("materialDefinition")->isEnabled(), "inconsistent mode");
+        if (kind == 1) {
+          mark("尝试切向的轴二，核对提示及模型版本");
+          const auto revision = model_session_.revision();
+          button("materialNormal2");
+          button("directionOk");
+          wait(1200);
+          check(hint().contains("法向") && model_session_.revision() == revision,
+                "tangent axis " + hint());
+        }
+        mark(kind == 0 ? "绕轴三正转三十度，核对壳面三轴"
+             : kind == 1 ? "绕径向轴正转三十度，查看各点投影"
+                         : "绕球面径向轴负转三十度，确认方向");
+        button(kind == 0 ? "materialNormal3" : "materialNormal1");
+        number("materialAngle", kind == 2 ? -30 : 30);
+        wait(850);
+        button("directionOk");
+        wait(1700);
+        button("directionConfirm");
+      };
+      auto verifyDatum = [&](QString label, QString id, int kind, int count) {
+        mark("保存重开，对照输入文件与 MCP 逐点方向");
+        reload(label);
+        auto state = native_model_rpc("cae_session_get", {});
+        auto result = native_model_rpc("cae_part_faces",
+            {{"session_id", state["session_id"]}, {"project_uuid", state["project_uuid"]},
+             {"part_id", key(part())}});
+        auto system = QStringList{"RECTANGULAR", "CYLINDRICAL", "SPHERICAL"}.at(kind);
+        QJsonArray output;
+        for (auto item : result["faces"].toArray()) {
+          auto face = item.toObject();
+          if (!face.contains("shell_group"))
+            continue;
+          check(face["material_datum_id"] == id && face["material_coordinate_system"] == system &&
+                    !face.contains("material_frame_feature_id") &&
+                    face.contains("material_axis") == (kind == 0) &&
+                    face["material_samples"].toArray().size() == 5,
+                "shell datum " + QString::fromUtf8(QJsonDocument(face).toJson()).left(460));
+          output.append(face);
+        }
+        check(output.size() == count, "wrong face count");
+        QFile json(dir + "/" + label + ".json"), inp(dir + "/" + label + ".inp");
+        check(json.open(QIODevice::WriteOnly) && inp.open(QIODevice::WriteOnly), "save evidence");
+        json.write(QJsonDocument(output).toJson());
+        module_tabs_->setCurrentIndex(2);
+        wait(800);
+        button("previewInput");
+        auto text = qobject_cast<QPlainTextEdit *>(formChild("propertyInput"))->toPlainText();
+        inp.write(text.toUtf8());
+        check(text.count("*ORIENTATION, NAME=Ori_") == count &&
+                  (!kind || text.count("SYSTEM=" + system) == count), text);
+        wait(1750);
+        button("previewClose");
+        qInfo("E07BJ PASS %s %d faces, five triads per face, INP and MCP after reload",
+              qPrintable(system), count);
+      };
       if (polarAxes || datumPick || solidAxes) {
         auto field = [&](QString name, QString value) {
           qobject_cast<QLineEdit *>(formChild(name))->setText(value);
         };
-        auto tools = [&](QString name) {
-          auto menu = findChild<QMenu *>("toolsMenu");
-          auto action = findChild<QAction *>(name);
-          check(action && action->isEnabled() && action->isVisible(), name);
-          menu->popup(mapToGlobal(QPoint(160, 40)));
-          menu->setActiveAction(action);
-          wait(760);
-          click(menu, menu->actionGeometry(action).center());
-          wait(700);
-        };
-        auto enterPoint = [&](QString text) {
-          auto input = qobject_cast<QLineEdit *>(formChild("csysCoordinates"));
-          input->setFocus();
-          input->setText(text);
-          wait(650);
-          QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-          QApplication::sendEvent(input, &enter);
-          wait(680);
-        };
+
         if (datumPick) {
           view();
           auto count = [&] { return find_root_item("Datums")->childCount(); };
@@ -9118,6 +9203,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           };
           if (shellCone) {
             retained(54 * M_PI * std::sqrt(2.));
+            QStringList systems;
+            if (shellDatum)
+              for (int k = 0; k < 3; ++k)
+                systems << shellCsys(k);
             mark("创建钢材和均质壳截面，厚度一毫米");
             model_tree_->setCurrentItem(part());
             module_tabs_->setCurrentIndex(2);
@@ -9156,7 +9245,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             button("assignOk");
             view();
             for (int a : {1, 2, 3}) {
-              mark(QString("选择旋转壳草图坐标系，法向轴 %1").arg(a));
+              if (shellDatum)
+                mark(QString("选择锥壳，指派%1基准").arg(
+                    QStringList{"直角", "柱面", "球面"}.at(a - 1)));
+              else
+                mark(QString("选择旋转壳草图坐标系，法向轴 %1").arg(a));
               model_tree_->setCurrentItem(part());
               module_tabs_->setCurrentIndex(2);
               wait(550);
@@ -9165,6 +9258,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               viewer_->renderer_->GetActiveCamera()->Zoom(1.5);
               viewer_->render_window_->Render();
               chooseCone();
+              if (shellDatum) {
+                if (a > 1)
+                  check(qobject_cast<QComboBox *>(formChild("materialCsys"))->currentData() ==
+                            systems.at(a - 2), "lost saved datum");
+                assignDatum(systems.at(a - 1), a - 1);
+                verifyDatum("cone" + QString::number(a), systems.at(a - 1), a - 1, 1);
+                continue;
+              }
               choice("materialCsys", 1);
               button("materialNormal" + QString::number(a));
               number("materialAngle", a == 2 ? -30 : 30);
@@ -9209,7 +9310,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       broken.open(QIODevice::WriteOnly),
                   "test copy");
             auto bytes = original.readAll();
-            const auto link = (group + ": " + key(feature(1))).toUtf8();
+            const auto link = (group + ": " + (shellDatum ? systems.last() : key(feature(1)))).toUtf8();
             check(bytes.count(link) == 1, "missing source binding");
             bytes.replace(link, (group + ": missing-feature").toUtf8());
             check(broken.write(bytes) == bytes.size(), "stale copy");
@@ -9242,6 +9343,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             model_tree_->setCurrentItem(part());
             module_tabs_->setCurrentIndex(2);
             wait(1300);
+            if (shellDatum) {
+              qInfo("E07BJ PASS stale datum isolated from six solid faces and source restored");
+              mcpCheck();
+              qInfo("part_ui_e07_shell_datum PASS");
+              return;
+            }
             qInfo("E07BF PASS broken copy one material_error, six intact solid "
                   "faces, restored source");
             mcpCheck();
@@ -9863,7 +9970,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         check(
                             text.count("▶ ") == 4 &&
                                 (directions
-                                     ? text.count("SYSTEM") == 2 &&
+                                     ? pieceDatum
+                                           ? text.count("CYLINDRICAL") == 4 &&
+                                                 text.count("5 点") == 4
+                                           : text.count("SYSTEM") == 2 &&
                                            text.count("VECTOR") == 1 &&
                                            text.count("未指派材料方向") == 1 &&
                                            text.count("5 点") == 3 &&
@@ -9888,6 +9998,63 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                               directions ? "material" : "section",
                               moved ? "side" : "top");
                       };
+                      if (pieceDatum) {
+                        auto id = shellCsys(1);
+                        module_tabs_->setCurrentIndex(2);
+                        wait(850);
+                        mark("切换整组选择，拾取四个独立壳片");
+                        button("materialOrientation");
+                        choice("shellPickScope", 1);
+                        view();
+                        viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                        viewer_->render_window_->Render();
+                        wait(650);
+                        pick(r, 3.2, 60. + r);
+                        check(hint().contains("已选 4"), "piece selection " + hint());
+                        doneTool();
+                        assignDatum(id, 1);
+                        verifyDatum("pieces", id, 1, 4);
+                        vertical_split_->setSizes({height() - 185, 150});
+                        queryCurved(false, true);
+                        mark("上片改用草图坐标系，核对其余三片仍绑定柱面系");
+                        button("materialOrientation");
+                        choice("shellPickScope", 0);
+                        view();
+                        viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                        viewer_->render_window_->Render();
+                        wait(600);
+                        pick(r, 3.2, 60. + r);
+                        doneTool();
+                        auto box = qobject_cast<QComboBox *>(formChild("materialCsys"));
+                        check(box->currentData() == id, "reopen datum");
+                        choice("materialCsys", 1);
+                        check(formChild("materialDefinition")->isEnabled(), "mode still locked");
+                        button("materialNormal3");
+                        number("materialAngle", -30);
+                        button("directionOk");
+                        wait(1500);
+                        button("directionConfirm");
+                        reload("override");
+                        int kept = 0, replaced = 0;
+                        for (auto item : faces()) {
+                          const auto face = item.toObject();
+                          if (!face.contains("shell_group"))
+                            continue;
+                          check(!face.contains("material_error") &&
+                                    face["material_samples"].toArray().size() == 5,
+                                "bad piece after override");
+                          if (face["material_datum_id"] == id)
+                            ++kept;
+                          else if (face["material_frame_feature_id"] == key(feature(1)) &&
+                                   !face.contains("material_datum_id"))
+                            ++replaced;
+                        }
+                        check(kept == 3 && replaced == 1, "override leaked");
+                        qInfo("E07BJ PASS one sketch override, three intact datum links");
+                        mcpCheck();
+                        qInfo("part_ui_e07_piece_datum PASS");
+                        return;
+                      }
                       auto checkCurved = [&](bool moved) {
                         const auto data = rpcFields("Parts", key(part()));
                         auto links = data["material_frames"].toObject();
