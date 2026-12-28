@@ -1,6 +1,7 @@
 #pragma once
 
-#include "MeshSurfaceSelection.h"
+#include "MeshFeaturePicker.h"
+#include "gmp/IconFactory.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -62,9 +63,10 @@ public:
         "按实体的自由表面区分内外节点。背面的节点也属于外部。");
     addWidget(location);
     closest->setObjectName("loadNodeClosest");
-    closest->setText("最近优先");
-    closest->setToolTip(
-        "点选时优先选择最靠近屏幕的节点。关闭后可逐个确认重叠的候选。");
+    closest->setAccessibleName("最近优先");
+    closest->setIcon(icons::toolbar("pick"));
+    closest->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    closest->setToolTip("最近优先 · 关闭后可逐个确认节点或特征边。");
     closest->setCheckable(true);
     closest->setChecked(true);
     addWidget(closest);
@@ -207,6 +209,16 @@ class CaeLoadNodes {
     return hits;
   }
   QList<Hit> candidates;
+  MeshFeaturePicker edgePicker;
+  void previewEdge(QWidget *view, int delta, bool hover = false) {
+    edgePicker.preview(
+        view, "loadEdgeHint",
+        [this](vtkIdType, vtkIdType node) {
+          auto block = blocks.value(node);
+          return block.isEmpty() ? QString("共享边") : block;
+        },
+        delta, hover);
+  }
   int current = 0;
   QPointer<CaeNodeOutline> circles;
   QPointer<QLabel> hint;
@@ -277,12 +289,15 @@ public:
     delete hint.data();
     delete circles.data();
   }
-  bool cycling() const { return !candidates.empty(); }
+  bool cycling() const { return !candidates.empty() || edgePicker.cycling(); }
   void leave() {
-    if (!cycling())
+    if (!cycling()) {
+      edgePicker.reset();
       hideHint();
+    }
   }
   void clearChoice() {
+    edgePicker.reset();
     candidates.clear();
     current = 0;
     hideHint();
@@ -292,12 +307,27 @@ public:
   void cycle(QWidget *view, int delta) {
     if (!cycling())
       return;
+    if (edgePicker.cycling()) {
+      previewEdge(view, delta);
+      return;
+    }
     current = (current + delta + candidates.size()) % candidates.size();
     preview(view, candidates, false);
   }
   void accept(QLineEdit *field, QString &message) {
     if (!cycling())
       return;
+    if (edgePicker.cycling()) {
+      if (!edgePicker.valid()) {
+        clearChoice();
+        message = "视角已变化，请重新选择特征边";
+        return;
+      }
+      auto hits = edgePicker.resolve(*surface, mesh, angle->value(), false);
+      clearChoice();
+      applyExpansion(hits, field, message);
+      return;
+    }
     auto tag = candidates.at(current).tag;
     clearChoice();
     applyNode(tag, field, message, true);
@@ -432,11 +462,21 @@ public:
         classify();
       project(view, renderer);
       const auto nearby = nearCursor(pos, mode);
+      edgePicker.reset();
+      if (nearby.empty() && mode != 1 && method &&
+          method->currentIndex() == 2 && !tools.closest->isChecked() &&
+          surface) {
+        hideHint();
+        edgePicker.scan(*surface, mesh, view, renderer, pos, angle->value());
+        previewEdge(view, 0, true);
+        return false;
+      }
       preview(view, nearby, nearby.size() > 1 && !tools.closest->isChecked());
       return false;
     }
     if (press && left && polygon.isEmpty()) {
       hideHint();
+      edgePicker.reset();
       cancelDrag();
       origin = pos;
       keys = event->modifiers();
@@ -557,6 +597,35 @@ public:
       }
       if (!nearby.empty())
         hits.insert(nearby.first().tag);
+    }
+    if (!drag && (hits.isEmpty() || tools.closest->isChecked()) && method &&
+        method->currentIndex() == 2 && mode != 1) {
+      if (!surface)
+        surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
+      const auto count =
+          edgePicker.scan(*surface, mesh, view, renderer, pos, angle->value());
+      if (!tools.closest->isChecked() && !count) {
+        message = "未命中特征边，请靠近边段或调整角度";
+        return true;
+      }
+      if (!tools.closest->isChecked() && count) {
+        if (count == 1) {
+          applyExpansion(
+              edgePicker.resolve(*surface, mesh, angle->value(), false), field,
+              message);
+          edgePicker.reset();
+        } else {
+          prompt->show();
+          prompt->window()->adjustSize();
+          previewEdge(view, 0);
+          message = "切换候选边，确定或中键选定，Esc 放弃。";
+        }
+        return true;
+      }
+      if (edgePicker.tied()) {
+        message = "此处有重合边或等深近邻，请指定区域或关闭最近优先后确认候选";
+        return true;
+      }
     }
     // A click inside a coarse element can be farther than eight logical
     // pixels from its nearest vertex. Snap on that face as for a moment.

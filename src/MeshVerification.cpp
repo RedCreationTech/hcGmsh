@@ -1,7 +1,7 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "MeshFeaturePicker.h"
 #include "MeshGeometricDeviation.h"
-#include "MeshSurfaceSelection.h"
 #include "ViewportInternal.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -278,6 +278,8 @@ Audit inspect(const QString &file, bool detailed) {
         byTag.insert(int(ids->GetTuple1(i)), i);
       result.grid = Grid::New();
       result.grid->SetPoints(source->GetPoints());
+      if (auto tags = source->GetPointData()->GetArray("node_tag"))
+        result.grid->GetPointData()->AddArray(tags);
     }
     vtkNew<vtkGenericCell> linear;
     for (size_t k = 0; k < types.size(); k++) {
@@ -370,6 +372,50 @@ class MeshVerification final : public QObject {
   QDoubleSpinBox *angle;
   std::unique_ptr<MeshSurfaceSelection> surfaceSelection;
   vtkNew<vtkActor> surfaceWire;
+  MeshFeaturePicker edgePicker;
+  QToolButton *closest;
+  QWidget *choices;
+  QPushButton *done;
+  Qt::KeyboardModifiers pickKeys{};
+  bool pickingEdges() const {
+    return scope->currentIndex() == 5 && method->currentIndex() == 1 &&
+           surfaceSelection;
+  }
+  void stopCycle() {
+    edgePicker.reset();
+    choices->hide();
+    done->show();
+  }
+  void cancelCycle() {
+    stopCycle();
+    tell("已放弃候选，保留原选区");
+  }
+  void previewEdge(int delta, bool hover = false) {
+    edgePicker.preview(
+        v->vtk_widget_, "verifyEdgeHint",
+        [this](vtkIdType cell, vtkIdType) {
+          return QString("单元 %1").arg(data.elements[int(cell)].tag);
+        },
+        delta, hover);
+  }
+  void acceptEdge() {
+    if (!pickingEdges())
+      return;
+    if (edgePicker.cycling() && !edgePicker.valid()) {
+      stopCycle();
+      tell("视角已变化，请重新选择特征边");
+      return;
+    }
+    auto hits =
+        edgePicker.resolve(*surfaceSelection, data.grid, angle->value(), true);
+    stopCycle();
+    if (hits.cells.isEmpty())
+      return;
+    QSet<int> adjacent;
+    for (auto id : hits.cells)
+      adjacent.insert(int(id));
+    applySelection(-1, pickKeys, adjacent);
+  }
   QToolButton *verify, *recall;
   QDialog *dialog;
   QTableWidget *table;
@@ -644,6 +690,7 @@ class MeshVerification final : public QObject {
                  num(e.sicn), fields.join(" · ")));
   }
   void clearSelection() {
+    stopCycle();
     selected.clear();
     dialog->hide();
     bar->show();
@@ -660,6 +707,7 @@ class MeshVerification final : public QObject {
     if (!active)
       return;
     active = false;
+    stopCycle();
     bar->hide();
     if (w->statusBar()->currentMessage() == hint->text())
       w->statusBar()->clearMessage();
@@ -846,6 +894,7 @@ class MeshVerification final : public QObject {
       v->renderer_->AddActor(actor);
     v->renderer_->ResetCameraClippingRange();
     scope->setCurrentIndex(0);
+    closest->setChecked(true);
     clearSelection();
     auto list = sets();
     saved->clear();
@@ -939,6 +988,11 @@ class MeshVerification final : public QObject {
           adjacent << int(linked->GetId(n));
       }
     }
+    applySelection(index, modifiers, adjacent);
+  }
+  void applySelection(int index, Qt::KeyboardModifiers modifiers,
+                      const QSet<int> &adjacent) {
+    const int kind = scope->currentIndex();
     if (!(modifiers & (Qt::ShiftModifier | Qt::ControlModifier)))
       selected.clear();
     for (int i = 0; i < data.elements.size(); i++) {
@@ -974,18 +1028,72 @@ class MeshVerification final : public QObject {
       return false;
     if (event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-      close();
+      if (edgePicker.cycling())
+        cancelCycle();
+      else
+        close();
       return true;
     }
-    if (dialog->isVisible() || event->type() != QEvent::MouseButtonPress)
+    if (dialog->isVisible())
+      return false;
+    if (event->type() == QEvent::Leave && !edgePicker.cycling())
+      edgePicker.reset();
+    if (event->type() == QEvent::MouseMove && pickingEdges() &&
+        !closest->isChecked() && !edgePicker.cycling()) {
+      auto move = static_cast<QMouseEvent *>(event);
+      if (move->buttons() == Qt::NoButton) {
+        edgePicker.scan(*surfaceSelection, data.grid, v->vtk_widget_,
+                        v->renderer_, move->position(), angle->value());
+        previewEdge(0, true);
+      } else
+        edgePicker.reset();
+    }
+    if (event->type() != QEvent::MouseButtonPress)
       return false;
     auto e = static_cast<QMouseEvent *>(event);
+    if (edgePicker.cycling()) {
+      if (e->button() == Qt::MiddleButton)
+        acceptEdge();
+      else if (e->button() == Qt::RightButton) {
+        auto menu = new QMenu(choices);
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto b : choices->findChildren<QPushButton *>())
+          menu->addAction(b->text(), b, &QPushButton::click);
+        menu->popup(e->globalPosition().toPoint());
+      }
+      return true;
+    }
     if (e->button() == Qt::MiddleButton) {
+      edgePicker.reset();
       complete();
       return true;
     }
     if (e->button() != Qt::LeftButton)
       return false;
+    if (pickingEdges()) {
+      auto count = edgePicker.scan(*surfaceSelection, data.grid, v->vtk_widget_,
+                                   v->renderer_, e->position(), angle->value());
+      if (!closest->isChecked() && !count) {
+        tell("未命中特征边，请靠近边段或调整角度");
+        return true;
+      }
+      if (!closest->isChecked() && count) {
+        pickKeys = e->modifiers();
+        if (count == 1)
+          acceptEdge();
+        else {
+          done->hide();
+          choices->show();
+          previewEdge(0);
+          tell("切换候选边，中键确认");
+        }
+        return true;
+      }
+      if (edgePicker.tied()) {
+        tell("重合边或等深近邻，请关闭最近优先后选择");
+        return true;
+      }
+    }
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(.0005);
     picker->PickFromListOn();
@@ -1473,14 +1581,54 @@ public:
     angle->setValue(20);
     angle->hide();
     line->addWidget(angle);
+    closest = new QToolButton;
+    closest->setObjectName("verifyClosest");
+    closest->setToolTip("最近优先 · 关闭后可轮选前后各层的特征边");
+    closest->setAccessibleName("最近优先");
+    closest->setIcon(icons::toolbar("pick"));
+    closest->setCheckable(true);
+    closest->setChecked(true);
+    closest->hide();
+    line->addWidget(closest);
     hint = new QLabel;
     hint->setObjectName("verifyPrompt");
     line->addWidget(hint, 1);
-    auto done = new QPushButton("完成");
+    hint->setMinimumWidth(30);
+    hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    choices = new QWidget;
+    auto row = new QHBoxLayout(choices);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto option = [&](QString name, QString title, auto fn) {
+      auto b = new QPushButton(title);
+      b->setObjectName(name);
+      row->addWidget(b);
+      connect(b, &QPushButton::clicked, this, fn);
+    };
+    option("verifyPrevious", "上一个", [this] { previewEdge(-1); });
+    option("verifyNext", "下一个", [this] { previewEdge(1); });
+    option("verifyAccept", "确定", [this] { acceptEdge(); });
+    option("verifyDrop", "放弃", [this] { cancelCycle(); });
+    choices->hide();
+    line->addWidget(choices);
+    done = new QPushButton("完成");
     line->addWidget(done);
     bar->hide();
     connect(done, &QPushButton::clicked, this, [this] { complete(); });
+    connect(angle, &QDoubleSpinBox::valueChanged, this, [this] {
+      if (edgePicker.cycling())
+        cancelCycle();
+      else
+        edgePicker.reset();
+    });
+    connect(closest, &QToolButton::toggled, this, [this](bool on) {
+      stopCycle();
+      if (active)
+        tell(on ? "优先选择最靠近屏幕的特征边"
+                : "点选特征边，逐个确认前后候选");
+    });
     connect(method, &QComboBox::currentIndexChanged, this, [this](int m) {
+      stopCycle();
+      closest->setVisible(m && scope->currentIndex() == 5);
       angle->setVisible(m && scope->currentIndex() >= 4);
       if (active)
         tell(!m ? "逐个选择 · Shift 加选，Ctrl 移除"

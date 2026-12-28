@@ -166,7 +166,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "recovery",
                               "feature_edges",
                               "curved_fan",
-                              "partial_rims"}[scenario],
+                              "partial_rims",
+                              "mixed_rims"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -198,96 +199,97 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 100  ? "E04Y"
-                            : scenario == 99 ? "E04X"
-                            : scenario == 98 ? "E04W"
-                            : scenario == 97 ? "E06BA"
-                            : scenario == 96 ? "E06AZ"
-                            : scenario == 95 ? "E06AY"
-                            : scenario == 94 ? "E06AX"
-                            : scenario == 93 ? "E06AW"
-                            : scenario == 92 ? "E06AV"
-                            : scenario == 91 ? "E06AU"
-                            : scenario == 90 ? "E06AT"
-                            : scenario == 89 ? "E06AS"
-                            : scenario == 88 ? "E06AR"
-                            : scenario == 87 ? "E06AQ"
-                            : scenario == 86 ? "E06AP"
-                            : scenario == 85 ? "E06AO"
-                            : scenario == 84 ? "E06AN"
-                            : scenario == 83 ? "E07AB"
-                            : scenario == 82 ? "E07AA"
-                            : scenario == 81 ? "E06AM"
-                            : scenario == 80 ? "E06AL"
-                            : scenario == 79 ? "E06AK"
-                            : scenario == 78 ? "E06AJ"
-                            : scenario == 77 ? "E06AI"
-                            : scenario == 76 ? "E06AH"
-                            : scenario == 75 ? "E06AG"
-                            : scenario == 74 ? "E06AF"
-                            : scenario == 73 ? "E06AE"
-                            : scenario == 72 ? "E06AD"
-                            : scenario == 71 ? "E06AC"
-                            : scenario == 70 ? "E06AB"
-                            : scenario == 69 ? "E06AA"
-                            : scenario == 68 ? "E06Z"
-                            : scenario == 67 ? "E06Y"
-                            : scenario == 66 ? "E06X"
-                            : scenario == 65 ? "E06W"
-                            : scenario == 64 ? "E06V"
-                            : scenario == 63 ? "E06U"
-                            : scenario == 62 ? "E06T"
-                            : scenario == 61 ? "E06S"
-                            : scenario == 60 ? "E06R"
-                            : scenario == 59 ? "E06Q"
-                            : scenario == 58 ? "E06P"
-                            : scenario == 57 ? "E06O"
-                            : scenario == 56 ? "E06N"
-                            : scenario == 55 ? "E06M"
-                            : scenario == 54 ? "E06L"
-                            : scenario == 53 ? "E06K"
-                            : scenario == 52 ? "E06J"
-                            : scenario == 51 ? "E06I"
-                            : scenario == 50 ? "E06H"
-                            : scenario == 49 ? "E06G"
-                            : scenario == 48 ? "E06F"
-                            : scenario == 47 ? "E06E"
-                            : scenario == 46 ? "E06D"
-                            : scenario == 45 ? "E07Z"
-                            : scenario == 44 ? "E07Y"
-                            : scenario == 43 ? "E05P"
-                            : scenario == 42 ? "E07X"
-                            : scenario == 41 ? "E07W"
-                            : scenario == 40 ? "E07V"
-                            : scenario == 39 ? "E07U"
-                            : scenario == 38 ? "E07T"
-                            : scenario == 37 ? "E07S"
-                            : scenario == 36 ? "E07R"
-                            : scenario == 35 ? "E07Q"
-                            : scenario == 34 ? "E07P"
-                            : scenario == 33 ? "E07O"
-                            : scenario == 32 ? "E07N"
-                            : scenario == 31 ? "E07M"
-                            : scenario == 30 ? "E07L"
-                            : scenario == 29 ? "E07K"
-                            : scenario == 28 ? "E07J"
-                            : scenario >= 26 ? "E05O"
-                            : scenario == 25 ? "E05N"
-                            : scenario == 24 ? "E05M"
-                            : scenario == 23 ? "E05L"
-                            : scenario == 22 ? "E05K"
-                            : scenario == 21 ? "E05J"
-                            : scenario == 20 ? "E05I"
-                            : scenario == 19 ? "E05H"
-                            : scenario == 18 ? "E07I"
-                            : scenario == 17 ? "E07H"
-                            : scenario == 16 ? "E07G"
-                            : scenario == 15 ? "E05F"
-                            : scenario == 14 ? "E07D"
-                            : scenario >= 12 ? "R13"
-                            : scenario >= 10 ? "R12"
-                            : scenario >= 8  ? "R11"
-                                             : "R22")
+      qInfo().noquote() << (scenario == 101   ? "E04Z"
+                            : scenario == 100 ? "E04Y"
+                            : scenario == 99  ? "E04X"
+                            : scenario == 98  ? "E04W"
+                            : scenario == 97  ? "E06BA"
+                            : scenario == 96  ? "E06AZ"
+                            : scenario == 95  ? "E06AY"
+                            : scenario == 94  ? "E06AX"
+                            : scenario == 93  ? "E06AW"
+                            : scenario == 92  ? "E06AV"
+                            : scenario == 91  ? "E06AU"
+                            : scenario == 90  ? "E06AT"
+                            : scenario == 89  ? "E06AS"
+                            : scenario == 88  ? "E06AR"
+                            : scenario == 87  ? "E06AQ"
+                            : scenario == 86  ? "E06AP"
+                            : scenario == 85  ? "E06AO"
+                            : scenario == 84  ? "E06AN"
+                            : scenario == 83  ? "E07AB"
+                            : scenario == 82  ? "E07AA"
+                            : scenario == 81  ? "E06AM"
+                            : scenario == 80  ? "E06AL"
+                            : scenario == 79  ? "E06AK"
+                            : scenario == 78  ? "E06AJ"
+                            : scenario == 77  ? "E06AI"
+                            : scenario == 76  ? "E06AH"
+                            : scenario == 75  ? "E06AG"
+                            : scenario == 74  ? "E06AF"
+                            : scenario == 73  ? "E06AE"
+                            : scenario == 72  ? "E06AD"
+                            : scenario == 71  ? "E06AC"
+                            : scenario == 70  ? "E06AB"
+                            : scenario == 69  ? "E06AA"
+                            : scenario == 68  ? "E06Z"
+                            : scenario == 67  ? "E06Y"
+                            : scenario == 66  ? "E06X"
+                            : scenario == 65  ? "E06W"
+                            : scenario == 64  ? "E06V"
+                            : scenario == 63  ? "E06U"
+                            : scenario == 62  ? "E06T"
+                            : scenario == 61  ? "E06S"
+                            : scenario == 60  ? "E06R"
+                            : scenario == 59  ? "E06Q"
+                            : scenario == 58  ? "E06P"
+                            : scenario == 57  ? "E06O"
+                            : scenario == 56  ? "E06N"
+                            : scenario == 55  ? "E06M"
+                            : scenario == 54  ? "E06L"
+                            : scenario == 53  ? "E06K"
+                            : scenario == 52  ? "E06J"
+                            : scenario == 51  ? "E06I"
+                            : scenario == 50  ? "E06H"
+                            : scenario == 49  ? "E06G"
+                            : scenario == 48  ? "E06F"
+                            : scenario == 47  ? "E06E"
+                            : scenario == 46  ? "E06D"
+                            : scenario == 45  ? "E07Z"
+                            : scenario == 44  ? "E07Y"
+                            : scenario == 43  ? "E05P"
+                            : scenario == 42  ? "E07X"
+                            : scenario == 41  ? "E07W"
+                            : scenario == 40  ? "E07V"
+                            : scenario == 39  ? "E07U"
+                            : scenario == 38  ? "E07T"
+                            : scenario == 37  ? "E07S"
+                            : scenario == 36  ? "E07R"
+                            : scenario == 35  ? "E07Q"
+                            : scenario == 34  ? "E07P"
+                            : scenario == 33  ? "E07O"
+                            : scenario == 32  ? "E07N"
+                            : scenario == 31  ? "E07M"
+                            : scenario == 30  ? "E07L"
+                            : scenario == 29  ? "E07K"
+                            : scenario == 28  ? "E07J"
+                            : scenario >= 26  ? "E05O"
+                            : scenario == 25  ? "E05N"
+                            : scenario == 24  ? "E05M"
+                            : scenario == 23  ? "E05L"
+                            : scenario == 22  ? "E05K"
+                            : scenario == 21  ? "E05J"
+                            : scenario == 20  ? "E05I"
+                            : scenario == 19  ? "E05H"
+                            : scenario == 18  ? "E07I"
+                            : scenario == 17  ? "E07H"
+                            : scenario == 16  ? "E07G"
+                            : scenario == 15  ? "E05F"
+                            : scenario == 14  ? "E07D"
+                            : scenario >= 12  ? "R13"
+                            : scenario >= 10  ? "R12"
+                            : scenario >= 8   ? "R11"
+                                              : "R22")
                         << title;
     if (!recording)
       return;
@@ -463,7 +465,8 @@ $EndElements
     if (scenario == 2)
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
-  } else if (scenario != 98 && scenario != 99 && scenario != 100) {
+  } else if (scenario != 98 && scenario != 99 && scenario != 100 &&
+             scenario != 101) {
     viewer_->set_mesh_file(mesh);
     upsert_mesh_item(mesh);
     moose_panel_->set_mesh_path(mesh);
@@ -11547,7 +11550,7 @@ $EndElements
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
       scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45 ||
-      scenario == 98 || scenario == 99 || scenario == 100) {
+      scenario == 98 || scenario == 99 || scenario == 100 || scenario == 101) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -11559,25 +11562,30 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    const bool mixed = scenario == 101;
     const bool partial = scenario == 100;
-    const bool curved = scenario == 99 || partial;
+    const bool curved = scenario == 99 || partial || mixed;
     const bool features = scenario == 98 || curved;
     if ((scenario >= 23 && scenario <= 27) || features) {
       const bool hex20 = scenario == 27 || features;
       const bool quadratic = scenario == 26 || hex20;
       if (curved) {
-        mark(partial ? "导入两个实例，左侧一条长边，右侧两条短边"
-                     : "导入曲面主体和翼块，两个实例各四个二次六面体");
-        importDeck(src,
-                   partial ? "e04-partial-rims.inp" : "e04-curved-fan.inp");
+        mark(mixed     ? "导入一次与二次六面体，两个实例隔一条窄缝"
+             : partial ? "导入两个实例，左侧一条长边，右侧两条短边"
+                       : "导入曲面主体和翼块，两个实例各四个二次六面体");
+        importDeck(src, mixed     ? "e04-mixed-rims.inp"
+                        : partial ? "e04-partial-rims.inp"
+                                  : "e04-curved-fan.inp");
         select("inpModelE", 2);
         button("inpModelOk");
         wait(1120);
         auto grid = viewer_->mesh_grid_;
-        check(grid && grid->GetNumberOfPoints() == (partial ? 64 : 122),
+        check(grid && grid->GetNumberOfPoints() == (mixed     ? 28
+                                                    : partial ? 64
+                                                              : 122),
               "curved import");
         QStringList required{"LEFT.BODY", "RIGHT.BODY"};
-        if (!partial)
+        if (!partial && !mixed)
           required << "LEFT.WING" << "RIGHT.WING";
         for (const auto &name : required)
           check(mesh_snapshot_.has_group(name, 3), "missing region " + name);
@@ -11668,9 +11676,10 @@ $EndElements
         wait(540);
       };
       if (features) {
-        mark(partial  ? "顶视图，检查两采样点之间的最大转角"
-             : curved ? "顶视图，检查中点相切的曲面接缝"
-                      : "网格验证 → 单元面，按角度选择顶层四个单元");
+        mark(mixed     ? "网格验证，顶视图检查前后两层特征边"
+             : partial ? "顶视图，检查两采样点之间的最大转角"
+             : curved  ? "顶视图，检查中点相切的曲面接缝"
+                       : "网格验证 → 单元面，按角度选择顶层四个单元");
         module(9);
         button("stageTool_top");
         button("stageTool_fit");
@@ -11692,7 +11701,81 @@ $EndElements
         };
         select("verifyScope", 4);
         select("verifyPickMethod", 1);
-        if (partial) {
+        if (mixed) {
+          auto view = viewer_->vtk_widget_;
+          auto pos = [&] { return topPoint(.99, .5); };
+          auto prompt = [&] {
+            return qobject_cast<QLabel *>(get("verifyPrompt"))->text();
+          };
+          mark("按特征边点窄缝，最近优先下不猜测同深度的实例");
+          select("verifyScope", 5);
+          select("verifyPickMethod", 1);
+          limit("verifyPickAngle", 20);
+          click(view, pos());
+          check(
+              prompt().contains("最近优先") &&
+                  viewer_->property("verifyHighlighted").toStringList().empty(),
+              "ambiguous " + prompt());
+          mark("关闭最近优先，悬停预览四条候选边");
+          button("verifyClosest");
+          auto send = [&](QEvent::Type type, Qt::MouseButton b) {
+            auto pt = pos();
+            QMouseEvent e(type, pt, view->mapToGlobal(pt), b,
+                          type == QEvent::MouseButtonPress ? b : Qt::NoButton,
+                          Qt::NoModifier);
+            QApplication::sendEvent(view, &e);
+            wait(400);
+          };
+          send(QEvent::MouseMove, Qt::NoButton);
+          auto hint = [&] {
+            return qobject_cast<QLabel *>(get("verifyEdgeHint"))->text();
+          };
+          check(hint().contains("4 个候选"), "hover " + hint());
+          mark("点选后逐条预览，从左侧单元切换到右侧单元");
+          click(view, pos());
+          check(hint().contains("单元 1 ") && hint().contains("节点 6 7") &&
+                    hint().contains("1 / 4"),
+                "first " + hint());
+          button("verifyNext");
+          check(hint().contains("单元 2 ") &&
+                    hint().contains("节点 13 16 24") &&
+                    hint().contains("2 / 4"),
+                "second " + hint());
+          mark("上一个回到左侧，确定后只选中单元一");
+          button("verifyPrevious");
+          button("verifyAccept");
+          tested({"1"});
+          mark("再次打开候选，按退出键保留已选单元");
+          click(view, pos());
+          button("verifyNext");
+          QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(view, &esc);
+          check(prompt().contains("保留") &&
+                    viewer_->property("verifyHighlighted").toStringList() ==
+                        QStringList{"1"},
+                "escape " + prompt());
+          wait(930);
+          mark("切换至第二条边，中键只确认当前候选");
+          click(view, pos());
+          button("verifyNext");
+          send(QEvent::MouseButtonPress, Qt::MiddleButton);
+          send(QEvent::MouseButtonRelease, Qt::MiddleButton);
+          tested({"2"});
+          mark("改成九十度，清除候选并保留原选择");
+          click(view, pos());
+          limit("verifyPickAngle", 90);
+          check(!view->findChild<QLabel *>("verifyEdgeHint")->isVisible(),
+                "stale hint");
+          click(view, pos());
+          check(prompt().contains("未命中") &&
+                    viewer_->property("verifyHighlighted").toStringList() ==
+                        QStringList{"2"},
+                "angle reset " + prompt());
+          wait(750);
+          button("verifyCancel");
+          qInfo() << "E04Z PASS near tie, hover 4, cycle 1 2, escape, middle "
+                     "and threshold reset";
+        } else if (partial) {
           mark("按角度二十六点四度，停在第一块顶面");
           limit("verifyPickAngle", 26.4);
           click(viewer_->vtk_widget_, topPoint(.45, .75));
@@ -11895,7 +11978,54 @@ $EndElements
           viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
           viewer_->render_window_->Render();
           QString rim;
-          if (partial) {
+          if (mixed) {
+            auto spot = [&] { return topPoint(.99, .5); };
+            mark("集中力按特征边点窄缝，检查同深度提示");
+            select("loadPickMethod", 2);
+            limit("loadPickAngle", 20);
+            pick(spot());
+            expect("");
+            check(message().contains("最近优先"), "load tie " + message());
+            mark("关闭最近优先，选择左侧一次边的两个端点");
+            button("loadNodeClosest");
+            pick(spot());
+            auto hint = [&] {
+              return qobject_cast<QLabel *>(get("loadEdgeHint"))->text();
+            };
+            check(hint().contains("LEFT.BODY") && hint().contains("1 / 4"),
+                  "left " + hint());
+            button("loadNodeAccept");
+            expect("6 7");
+            mark("切换到右侧后取消，左侧两个节点不变");
+            pick(spot());
+            button("loadNodeNext");
+            check(hint().contains("RIGHT.BODY") &&
+                      hint().contains("节点 13 16 24"),
+                  "right " + hint());
+            button("loadNodeCancel");
+            expect("6 7");
+            mark("向前循环到背面，确认左侧底边");
+            pick(spot());
+            button("loadNodePrevious");
+            check(hint().contains("4 / 4") && hint().contains("节点 2 3") &&
+                      hint().contains("LEFT.BODY"),
+                  "rear " + hint());
+            done();
+            expect("2 3");
+            mark("切换到右侧二次边，确认包含中间节点");
+            pick(spot());
+            button("loadNodeNext");
+            done();
+            expect("13 16 24");
+            mark("按住 Shift 追加左侧前缘，核对五个编号");
+            pick(spot(), Qt::ShiftModifier);
+            button("loadNodeAccept");
+            expect("6 7 13 16 24");
+            mark("按住 Ctrl 移除左侧，保留右侧三点");
+            pick(spot(), Qt::ControlModifier);
+            button("loadNodeAccept");
+            rim = "13 16 24";
+          } else if (partial) {
             mark("全部实体，点重合段内的左侧中点");
             select("loadPickMethod", 2);
             limit("loadPickAngle", 26.4);
@@ -11987,8 +12117,9 @@ $EndElements
           }
           expect(rim);
           done();
-          mark(partial ? "五个节点每点负八牛，合计负四十牛"
-                       : "每点沿第三方向施加负八牛，合计负五十六牛");
+          mark(mixed     ? "每点负八牛，右侧合计负二十四牛"
+               : partial ? "五个节点每点负八牛，合计负四十牛"
+                         : "每点沿第三方向施加负八牛，合计负五十六牛");
           select("caeAmplitude", 0);
           input("caeValue", "-8");
           button("caeOK");
@@ -11997,20 +12128,23 @@ $EndElements
             auto loads = MooseInputGenerator::generate(generator_input());
             auto targets = params("Loads")["node_targets"].toMap();
             auto labels = rim.split(' ');
-            const QString regionName = partial ? "RIGHT.BODY" : "LEFT.BODY";
+            const QString regionName =
+                (mixed || partial) ? "RIGHT.BODY" : "LEFT.BODY";
             check(loads.errors.empty() && targets.size() == labels.size() &&
                       loads.loads.count("type = ConstantPointSource") ==
                           labels.size() &&
                       loads.loads.count("value = -8") == labels.size(),
                   "point sources " + loads.errors.join(",") + loads.loads);
             const QStringList positions =
-                partial ? QStringList{"2 0.5 2.445068359375",
-                                      "2 1.25 2.445068359375", "2 0.875 2.5",
-                                      "2 1.75 2.200927734375",
-                                      "2 1.5 2.347412109375"}
-                        : QStringList{"0 0 2",      "1 0 2",       "0.5 0 2",
-                                      "2 0 2.25",   "1.5 0 2.125", "3 0 2.5",
-                                      "2.5 0 2.375"};
+                mixed     ? QStringList{"1.00390625 0 1.5", "1.00390625 2 1.5",
+                                        "1.00390625 1 1.5"}
+                : partial ? QStringList{"2 0.5 2.445068359375",
+                                        "2 1.25 2.445068359375", "2 0.875 2.5",
+                                        "2 1.75 2.200927734375",
+                                        "2 1.5 2.347412109375"}
+                          : QStringList{"0 0 2",      "1 0 2",       "0.5 0 2",
+                                        "2 0 2.25",   "1.5 0 2.125", "3 0 2.5",
+                                        "2.5 0 2.375"};
             check(labels.size() == positions.size(), "rim count");
             int i = 0;
             for (const auto &pos : positions) {
@@ -12022,8 +12156,9 @@ $EndElements
             return loads.loads;
           };
           auto before = verify();
-          mark(partial ? "保存重开，核对右侧主体和五个节点"
-                       : "保存重开，核对区域和七个节点编号");
+          mark(mixed     ? "重开工程复核全部实体下的三点归属"
+               : partial ? "保存重开，核对右侧主体和五个节点"
+                         : "保存重开，核对区域和七个节点编号");
           check(save_project(project_path_) && load_project(project_path_) &&
                     before == verify(),
                 "curved reload");
@@ -12033,12 +12168,17 @@ $EndElements
           button("caeEdit");
           expect(rim);
           check(qobject_cast<QComboBox *>(get("caeRegion"))->currentText() ==
-                    (partial ? "RIGHT.BODY" : "LEFT.BODY"),
+                    (mixed     ? "全部实体"
+                     : partial ? "RIGHT.BODY"
+                               : "LEFT.BODY"),
                 "reload region");
           wait(980);
           button("caeCancel");
           button("caeClose");
-          if (partial)
+          if (mixed)
+            qInfo() << "E04Z PASS front 6 7, rear 2 3, RIGHT.BODY 13 16 24, "
+                       "modifiers, -24 N and reload";
+          else if (partial)
             qInfo() << "E04Y PASS blocked node and segment, 23 24 29 vs 37 40 "
                        "48 56 62, RIGHT.BODY -40 N and reload";
           else
@@ -12052,8 +12192,9 @@ $EndElements
           button("caeExchange");
           checkBridge();
           button("caeClose");
-          qInfo("%s", partial ? "cae_ui_e04_partial_rims PASS"
-                              : "cae_ui_e04_curved_fan PASS");
+          qInfo("%s", mixed     ? "cae_ui_e04_mixed_rims PASS"
+                      : partial ? "cae_ui_e04_partial_rims PASS"
+                                : "cae_ui_e04_curved_fan PASS");
           return;
         }
         if (features) {

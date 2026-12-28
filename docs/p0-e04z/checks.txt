@@ -1,0 +1,12 @@
+cae_ui_e04_mixed_rims
+E04Z PASS near tie, hover 4, cycle 1 2, escape, middle and threshold reset
+E04Z PASS front 6 7, rear 2 3, RIGHT.BODY 13 16 24, modifiers, -24 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+cae_ui_e04_mixed_rims PASS
+E04Z PASS C3D8 / C3D20, gap 1/256, front z=1.5, rear z=0.25 and 0
+E04Z PASS RIGHT.BODY 13 16 24 CF3 total -24 N (input only)
+cae_ui_e04_partial_rims
+E04Y PASS 26.4/26.6 faces and ridge, partial overlap from both sides, exposed rim
+E04Y PASS blocked node and segment, 23 24 29 vs 37 40 48 56 62, RIGHT.BODY -40 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+cae_ui_e04_partial_rims PASS

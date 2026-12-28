@@ -70,6 +70,7 @@
 | A64 | P1 [按角度和按特征边选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 先输入角度，再点单元边或节点。核对夹角严格大于阈值、相交截断及逐个加减选。 | [E04W 复测](p0-e04w/verification.md) · 二次六面体直棱与共面接缝通过，曲面与四面共边见 A65，双端待核 |
 | A65 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 曲面公共边分别比较按角度和特征边判据。多面共边或重合实例时检查提示、旧选区和区域归属。 | [E04X 复测](p0-e04x/verification.md) · 当时使用九点采样，后续改动见 A66。实测 14.036° 阈值、实例消歧和四面共边，双端待核 |
 | A66 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 比较接缝峰值两侧的阈值，点选两个实例的重合段及外露段。 | [E04Y 复测](p0-e04y/verification.md) · 二次曲面的转角上界细分与局部重合提示为本项目实现。双端待核 |
+| A67 | P1 [逐个确认候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) | 关闭最近优先，悬停及单击混阶特征边，前后切换后确定或按中键，检查放弃与换角度。 | [E04Z 复测](p0-e04z/verification.md) · 窄缝投影和三点载荷输入通过。像素容差为本项目实现，双端待核 |
 
 ## 后续核验范围
 

@@ -2365,9 +2365,10 @@ class CaeWorkspace : public QObject {
         connect(angle, &QDoubleSpinBox::valueChanged, box, pickHelp);
         connect(nodeTools->closest, &QToolButton::toggled, box, [=](bool on) {
           reset();
-          notice(on ? "单击选择最靠近屏幕的节点"
-                    : "单击重叠节点，逐个预览并确认。中键确认候选，再按中键完成"
-                      "。");
+          notice(
+              on ? "单击选择最靠近屏幕的节点或特征边"
+                 : "单击重叠节点或特征边，逐个预览。中键确认候选，再按中键完成"
+                   "。");
         });
         connect(nodeTools->location, &QComboBox::currentIndexChanged, box, [=] {
           reset();
@@ -2506,7 +2507,7 @@ class CaeWorkspace : public QObject {
         return;
       }
       if (*phase == 1 && loadNodes && loadNodes->cycling()) {
-        notice("请先确定或取消候选节点");
+        notice("请先确定或取消候选");
         return;
       }
       if (*phase == 1 && viewportNodes() && selectedNodes().empty()) {

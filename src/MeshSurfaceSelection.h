@@ -24,6 +24,7 @@ namespace gmp {
 // Keep the original element faces and edges, including midside nodes. A
 // triangulated display skin would introduce diagonals and lose parent IDs.
 class MeshSurfaceSelection {
+  friend class MeshFeaturePicker;
   using Id = vtkIdType;
   using Nodes = QList<Id>;
   struct Face {
@@ -278,9 +279,7 @@ class MeshSurfaceSelection {
   // Use the convex hull of the Bezier controls for broad-phase bounds.
   // Nodal bounds alone can miss a curved edge between its three nodes.
   mutable vtkSmartPointer<vtkStaticCellLocator> locator;
-  bool coincident(vtkUnstructuredGrid *mesh, int index, double t) const {
-    if (index < 0)
-      return false;
+  vtkStaticCellLocator *edgeLocator(vtkUnstructuredGrid *mesh) const {
     if (!locator) {
       vtkNew<vtkUnstructuredGrid> hulls;
       vtkNew<vtkPoints> points;
@@ -301,6 +300,11 @@ class MeshSurfaceSelection {
       locator->SetDataSet(hulls);
       locator->BuildLocator();
     }
+    return locator;
+  }
+  bool coincident(vtkUnstructuredGrid *mesh, int index, double t) const {
+    if (index < 0)
+      return false;
     const Arc source(mesh, edges[index].nodes);
     const double tol = vtkMath::Norm(source.chord.v) * 1.e-9;
     const auto p = source.point(t);
@@ -310,7 +314,7 @@ class MeshSurfaceSelection {
       bounds[2 * j + 1] = p.v[j] + tol;
     }
     vtkNew<vtkIdList> candidates;
-    locator->FindCellsWithinBounds(bounds, candidates);
+    edgeLocator(mesh)->FindCellsWithinBounds(bounds, candidates);
     for (Id i = 0; i < candidates->GetNumberOfIds(); ++i) {
       auto k = candidates->GetId(i);
       if (k != index && source.overlaps(Arc(mesh, edges[k].nodes), t, tol))
