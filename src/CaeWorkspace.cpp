@@ -6565,6 +6565,16 @@ class CaeWorkspace : public QObject {
             lines.last() += " · 分析前积分";
           lines.last() += " · " + shell_plies::idealLabel(section.idealization);
         }
+        for (const auto &row : section.plies) {
+          const auto ply = row.toMap();
+          if (ply.contains("element_thickness")) {
+            const auto field = ply.value("element_thickness").toMap();
+            lines.last() += QString(" · 层 %1 厚度场 %2（默认 %3）")
+                                .arg(ply.value("name").toString(),
+                                     field.value("name").toString())
+                                .arg(field.value("default").toDouble());
+          }
+        }
         if (section.points)
           lines.last() += QString(" · %1 %2 点")
                               .arg(section.gauss ? "高斯" : "辛普森")
@@ -6581,9 +6591,15 @@ class CaeWorkspace : public QObject {
         if (section.nodal)
           ignored.removeAll("*NODALTHICKNESS");
       QSet<QString> usedFields;
-      for (const auto &s : props.sections)
+      for (const auto &s : props.sections) {
         if (!s.elementField.isEmpty())
           usedFields.insert(s.elementField);
+        for (const auto &row : s.plies) {
+          auto field = element_thickness::key(row.toMap());
+          if (!field.isEmpty())
+            usedFields.insert(field);
+        }
+      }
       if (!usedFields.empty() &&
           usedFields.size() == props.thicknessFields.size()) {
         ignored.removeAll("*DISTRIBUTIONTABLE");

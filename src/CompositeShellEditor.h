@@ -54,7 +54,7 @@ class ThicknessEditor final : public QWidget {
   QVariantMap draft;
   element_thickness::Fields fields;
   QComboBox *picker = new QComboBox;
-  std::function<QList<int>(bool)> domain;
+  std::function<QList<int>(bool, QMap<int, QList<int>> *)> domain;
   QVariantMap selected() const {
     return fields.value(picker->currentData().toString());
   }
@@ -83,9 +83,10 @@ class ThicknessEditor final : public QWidget {
 
 public:
   QComboBox *mode = new QComboBox;
-  ThicknessEditor(const QVariantMap &original,
-                  std::function<QList<int>(bool)> labels,
-                  const element_thickness::Fields &available)
+  ThicknessEditor(
+      const QVariantMap &original,
+      std::function<QList<int>(bool, QMap<int, QList<int>> *)> labels,
+      const element_thickness::Fields &available)
       : draft(original.value("nodal_thickness").toMap()), fields(available),
         domain(labels) {
     auto line = new QHBoxLayout(this);
@@ -117,7 +118,7 @@ public:
       const auto current = selected();
       const auto overrides =
           byElement ? current.value("overrides").toMap() : draft;
-      auto ids = domain(byElement);
+      auto ids = domain(byElement, nullptr);
       if (byElement || ids.empty()) {
         QSet<int> merged(ids.cbegin(), ids.cend());
         for (auto it = overrides.cbegin(); it != overrides.cend(); ++it)
@@ -234,6 +235,80 @@ public:
       dialog->open();
     });
   }
+  QVariantMap field(const QString &key) const { return fields.value(key); }
+  QList<int> elementIds() const { return domain(true, nullptr); }
+  QMap<int, QList<int>> connectivity() const {
+    QMap<int, QList<int>> result;
+    domain(false, &result);
+    return result;
+  }
+  void editPly(const QVariantMap &ply, bool symmetric,
+               std::function<void(QString, QString)> commit) {
+    auto dialog = new QDialog(this);
+    dialog->setWindowTitle("编辑厚度");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto form = new QFormLayout(dialog);
+    auto selector = new ThicknessEditor(ply, domain, fields);
+    selector->mode->hide();
+    selector->picker->setObjectName("plyFieldPicker");
+    selector->edit->setObjectName("plyFieldEdit");
+    auto uniform = new QRadioButton("指定值");
+    uniform->setObjectName("plySpecifyValue");
+    auto varying = new QRadioButton("分布");
+    varying->setObjectName("plyDistribution");
+    auto value = new QLineEdit(ply.value("thickness").toString());
+    value->setObjectName("plyUniformThickness");
+    form->addRow(uniform, value);
+    form->addRow(varying, selector);
+    auto note = new QLabel;
+    note->setStyleSheet("color:#ad341a");
+    form->addRow(note);
+    varying->setEnabled(!symmetric);
+    if (symmetric)
+      note->setText("使用分布前请先取消对称铺层。");
+    auto sync = [=] {
+      value->setEnabled(uniform->isChecked());
+      selector->setEnabled(varying->isChecked());
+    };
+    // Keep the scalar field picker visible even when specifying a value.
+    const bool initial = selector->element();
+    selector->mode->setCurrentIndex(1);
+    (initial ? varying : uniform)->setChecked(true);
+    connect(varying, &QRadioButton::toggled, dialog, sync);
+    sync();
+    auto buttons =
+        new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto ok = buttons->button(QDialogButtonBox::Ok);
+    ok->setText("确定");
+    ok->setObjectName("plyThicknessOk");
+    auto cancel = buttons->button(QDialogButtonBox::Cancel);
+    cancel->setText("取消");
+    cancel->setObjectName("plyThicknessCancel");
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      if (varying->isChecked()) {
+        auto pick = selector->selected();
+        if (pick.empty()) {
+          note->setText("请选择或创建标量离散场");
+          return;
+        }
+        auto key = pick.value("name").toString().toUpper();
+        fields[key] = pick;
+        selectField(picker->currentData().toString());
+        commit(key, pick.value("default").toString());
+      } else {
+        if (!element_thickness::positive(value->text().toDouble())) {
+          note->setText("厚度必须为有限正数");
+          value->setFocus();
+          return;
+        }
+        commit({}, value->text().trimmed());
+      }
+      dialog->accept();
+    });
+    dialog->open();
+  }
   bool distributed() const { return mode->currentIndex() != 0; }
   bool element() const { return mode->currentIndex() == 1; }
   QVariantMap localThickness() const {
@@ -246,7 +321,7 @@ public:
       return {};
     auto values = field.value("overrides").toMap();
     QVariantMap result;
-    for (int id : domain(true)) {
+    for (int id : domain(true, nullptr)) {
       const auto key = QString::number(id);
       result[key] = values.value(key, field.value("default"));
     }
@@ -273,6 +348,17 @@ class CompositeShellEditor final : public QTabWidget {
   ShellIntegrationMethod *method;
   ThicknessEditor *distribution;
 
+  void setThickness(QTableWidgetItem *item, QString key, QString value) {
+    const QSignalBlocker guard(table);
+    item->setData(Qt::UserRole, key);
+    item->setFlags(item->flags().setFlag(Qt::ItemIsEditable, key.isEmpty()));
+    item->setText(key.isEmpty()
+                      ? value
+                      : distribution->field(key).value("name").toString() +
+                            " (D)");
+    item->setToolTip(
+        key.isEmpty() ? "" : QString("默认厚度 %1 · 右键编辑厚度").arg(value));
+  }
   void insert(int i, QVariantMap p = {}) {
     changing = true;
     table->insertRow(i);
@@ -286,6 +372,9 @@ class CompositeShellEditor final : public QTabWidget {
       table->setItem(i, col, item);
     };
     set(1, "thickness", "1");
+    if (p.contains("element_thickness"))
+      setThickness(table->item(i, 1), element_thickness::key(p),
+                   p.value("thickness").toString());
     set(2, "angle", "0");
     set(3, "integration_points", gauss->isChecked() ? "2" : "3");
     int id = 1;
@@ -307,6 +396,14 @@ class CompositeShellEditor final : public QTabWidget {
     const auto p = values();
     const auto plies = p["plies"].toList();
     double total = 0;
+    const bool variable = element_thickness::variablePlies(plies);
+    if (variable)
+      table->horizontalHeader()->setSectionResizeMode(
+          1, QHeaderView::ResizeToContents);
+    else
+      table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    sym->setEnabled(!variable);
+    sym->setToolTip(variable ? "单层分布厚度不能使用自动对称" : "");
     auto why = shell_plies::validate(p, total);
     if (!lastIssue.isEmpty() && lastIssue != why) {
       auto error = window()->findChild<QLabel *>("sectionOkError");
@@ -317,7 +414,7 @@ class CompositeShellEditor final : public QTabWidget {
     setTabEnabled(1, why.isEmpty());
     const int count = int(plies.size()) * (sym->isChecked() ? 2 : 1);
     status->setText(why.isEmpty()
-                        ? QString(distribution->distributed()
+                        ? QString((distribution->distributed() || variable)
                                       ? "%1 层    基准总厚 %2 · 按局部厚度缩放"
                                       : "%1 层    总厚度 %2")
                               .arg(count)
@@ -327,24 +424,40 @@ class CompositeShellEditor final : public QTabWidget {
     preview->setRowCount(0);
     if (!why.isEmpty() || currentIndex() != 1)
       return;
-    const double height = location->currentIndex() > 0
-                              ? location->currentData().toDouble()
-                              : total;
+    const QString element = location->currentData(Qt::UserRole + 1).toString();
+    double height =
+        location->currentIndex() > 0 ? location->currentData().toDouble() : 0;
+    const auto weights = element_thickness::localPlies(plies, element);
+    double localTotal = 0;
+    for (double x : weights)
+      localTotal += x;
+    if (sym->isChecked())
+      localTotal *= 2;
+    if (weights.isEmpty() || !element_thickness::positive(localTotal))
+      return;
+    if (!height)
+      height = localTotal;
     double z = -height / 2;
     preview->setRowCount(count);
     for (int i = 0; i < count; ++i) {
       bool mirrored = i >= plies.size();
       auto ply = plies[mirrored ? count - 1 - i : i].toMap();
-      const double top = z + (ply["thickness"].toDouble() / total) * height;
+      const double top =
+          z + (weights.at(mirrored ? count - 1 - i : i) / localTotal) * height;
       int row = count - 1 - i, col = 0;
       auto label = ply["name"].toString();
       if (label.isEmpty())
         label = QString::number(mirrored ? count - i : i + 1);
+      if (ply.contains("element_thickness"))
+        label +=
+            " · " +
+            ply.value("element_thickness").toMap().value("name").toString();
       for (auto text : QStringList{
                mirrored ? "Sym_" + label : label, ply["material"].toString(),
                ply["angle"].toString(), QString::number(z, 'g', 10),
                QString::number(top, 'g', 10)}) {
         auto item = new QTableWidgetItem(text);
+        item->setToolTip(text);
         item->setBackground(mirrored ? QColor("#e4f1fb") : QColor("#ecf7f0"));
         preview->setItem(row, col++, item);
       }
@@ -391,7 +504,8 @@ public:
       setCurrentIndex(0);
       refresh();
     };
-    f->addRow(new QLabel("从底面开始逐层输入。右键单击行可在前后插入或删除。"));
+    f->addRow(
+        new QLabel("从底面开始逐层输入。右键编辑厚度，或插入、删除铺层。"));
     table->setObjectName("plyTable");
     table->setHorizontalHeaderLabels(
         {"材料", "厚度", "方向角 (°)", "积分点", "层名"});
@@ -405,6 +519,8 @@ public:
       t->setMinimumSize(550, 155);
       t->setSelectionMode(QAbstractItemView::SingleSelection);
     }
+    preview->horizontalHeader()->setSectionResizeMode(
+        0, QHeaderView::ResizeToContents);
     table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(table, &QWidget::customContextMenuRequested, this,
             [this](QPoint pos) {
@@ -416,7 +532,22 @@ public:
               auto remove = menu.addAction("删除行");
               before->setEnabled(i >= 0);
               remove->setEnabled(i >= 0);
+              QAction *thickness = nullptr;
+              if (i >= 0 && table->columnAt(pos.x()) == 1) {
+                menu.addSeparator();
+                thickness = menu.addAction("编辑厚度…");
+                thickness->setObjectName("editPlyThickness");
+              }
               auto chosen = menu.exec(table->viewport()->mapToGlobal(pos));
+              if (thickness && chosen == thickness) {
+                auto ply = values().value("plies").toList().at(i).toMap();
+                distribution->editPly(ply, sym->isChecked(),
+                                      [this, i](QString key, QString value) {
+                                        setThickness(table->item(i, 1), key,
+                                                     value);
+                                        refresh();
+                                      });
+              }
               if (chosen == before)
                 insert(i);
               if (chosen == after)
@@ -460,22 +591,43 @@ public:
       if (index == 1) {
         const QSignalBlocker guard(location);
         location->clear();
-        auto field = distribution->localThickness();
-        location->setVisible(!field.empty());
-        location->addItem("基准铺层");
-        QList<int> ids;
-        for (auto it = field.cbegin(); it != field.cend(); ++it)
-          ids << it.key().toInt();
-        std::sort(ids.begin(), ids.end());
-        for (int id : ids) {
-          const auto t = field.value(QString::number(id)).toDouble();
-          location->addItem(QString(distribution->element()
-                                        ? "单元 %1 · 总厚度 %2"
-                                        : "节点 %1 · 总厚度 %2")
-                                .arg(id)
-                                .arg(t, 0, 'g', 12),
+        const auto field = distribution->localThickness();
+        const auto rows = values().value("plies").toList();
+        const bool variable = element_thickness::variablePlies(rows);
+        const bool nodal =
+            distribution->distributed() && !distribution->element();
+        location->addItem(variable ? "基准铺层（场默认值）" : "基准铺层");
+        auto show = [&](QString label, QString element, double t) {
+          if (!t)
+            for (const auto &row : rows)
+              t += element_thickness::at(row.toMap(), element);
+          location->addItem(label + QString(" · 总厚度 %1").arg(t, 0, 'g', 12),
                             t);
+          location->setItemData(location->count() - 1, element,
+                                Qt::UserRole + 1);
+        };
+        if (variable && nodal) {
+          auto cells = distribution->connectivity();
+          for (auto it = cells.cbegin(); it != cells.cend(); ++it)
+            for (int node : it.value())
+              if (field.contains(QString::number(node)))
+                show(QString("单元 %1 · 节点 %2").arg(it.key()).arg(node),
+                     QString::number(it.key()),
+                     field.value(QString::number(node)).toDouble());
+        } else {
+          QList<int> ids;
+          if (variable && !distribution->distributed())
+            ids = distribution->elementIds();
+          else
+            for (auto it = field.cbegin(); it != field.cend(); ++it)
+              ids << it.key().toInt();
+          std::sort(ids.begin(), ids.end());
+          for (int id : ids)
+            show(QString(nodal ? "节点 %1" : "单元 %1").arg(id),
+                 nodal ? QString() : QString::number(id),
+                 field.value(QString::number(id)).toDouble());
         }
+        location->setVisible(location->count() > 1);
       }
       refresh();
     });
@@ -511,6 +663,12 @@ public:
                       {"thickness", numeric(1)},
                       {"angle", numeric(2)},
                       {"name", text(4)}};
+      auto key = table->item(i, 1)->data(Qt::UserRole).toString();
+      if (!key.isEmpty()) {
+        const auto field = distribution->field(key);
+        ply["element_thickness"] = field;
+        ply["thickness"] = field.value("default");
+      }
       if (!method->before->isChecked())
         ply["integration_points"] = ok ? QVariant(n) : QVariant(text(3));
       list << ply;

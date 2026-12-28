@@ -2029,6 +2029,66 @@ int main(int argc, char** argv) {
         }
         CHECK(rejected);
       }
+      {
+        const QByteArray fields =
+            table + definition +
+            ",0.25\nTip,0.5\n6,0.75\n"
+            "*Distribution,name=Liner,table=LT,location=element\n,0.5\n4,0.25\n"
+            "*Distribution,name=Total,table=LT,location=element\n,1\n4,2.25\n";
+        const QByteArray rows = "gauge,,A,0,Outer\nLiner,,A,45,Inner\n";
+        for (auto header : {QByteArray("*Shell Section,elset=S,"), general}) {
+          auto spec =
+              bind(header + "composite,layup=Shield,shell thickness=Total\n" +
+                   rows + fields);
+          const auto data = spec.sections[0].parameters({}, "S");
+          const auto stack = data.value("plies").toList();
+          CHECK(stack.size() == 2 && data["thickness"].toDouble() == .75);
+          CHECK(element_thickness::localPlies(stack, "4") ==
+                QList<double>({.5, .25}));
+          CHECK(element_thickness::localPlies(stack, "6") ==
+                QList<double>({.75, .5}));
+          CHECK(element_thickness::localPlies(stack, "8") ==
+                QList<double>({.25, .5}));
+          CHECK(element_thickness::localPlies(stack, "4", 2.25) ==
+                QList<double>({1.5, .75}));
+          element_thickness::Fields seen;
+          CHECK(element_thickness::collect(data, seen).isEmpty() &&
+                seen.size() == 3);
+          auto output =
+              element_thickness::cards(seen) + shell_plies::keywords(data, "S");
+          CHECK(output.join("\n").contains("Gauge, ") &&
+                bind(output.join("\n").toUtf8())
+                        .sections[0]
+                        .parameters({}, "S") == data);
+          seen["LINER"]["default"] = .625;
+          auto delta = element_thickness::updatedReferences(data, seen);
+          CHECK(
+              delta["thickness"].toDouble() == .875 &&
+              delta["plies"].toList().last().toMap()["thickness"].toDouble() ==
+                  .625);
+          auto bad =
+              InpProperties::read(m + fields + header +
+                                  "composite,layup=Shield,symmetric\n" + rows);
+          CHECK(bad.error.contains("对称"));
+          CHECK(!InpProperties::read(m + header + "composite,layup=Shield\n" +
+                                     rows)
+                     .error.isEmpty());
+        }
+        auto single = bind(fields + general + "composite\nGauge,,A\n0.5,,A\n");
+        CHECK(element_thickness::localPlies(single.sections[0].plies, "6") ==
+              QList<double>({.75, .5}));
+        auto nodalLayer = InpProperties::read(
+            m + fields + general +
+            "composite,nodal thickness\nGauge,,A\n0.5,,A\n*Nodal "
+            "Thickness\n1,2\n2,2\n3,2\n");
+        CHECK(nodalLayer.error.isEmpty());
+        nodalLayer.bindThickness({{"E:S", {4}}, {"E:TIP", {4, 6}}},
+                                 {{4, {1, 2, 3}}, {6, {4, 5, 6}}},
+                                 {{1, {}}, {2, {}}, {3, {}}}, false);
+        CHECK(nodalLayer.sections[0].nodalValues.size() == 3);
+        qInfo("E07BY PASS ply distributions, two integration modes, default, "
+              "scaling, symmetry, shared change and roundtrip");
+      }
       qInfo("E07BX PASS scalar LENGTH distribution, default, ELSET precedence, "
             "membrane without data, conflicts and roundtrip");
     }

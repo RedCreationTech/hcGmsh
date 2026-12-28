@@ -117,6 +117,10 @@ inline QString validate(const QVariantMap &data, double &total) {
     return "厚度积分规则无效";
   if (plies.isEmpty())
     return "请至少输入一层";
+  element_thickness::Fields fields;
+  auto fieldError = element_thickness::collect(data, fields);
+  if (!fieldError.isEmpty())
+    return fieldError;
   const bool symmetric = data.value("symmetric").toBool();
   const auto layup = data.value("layup").toString();
   static const QRegularExpression label("^[\\p{L}_][\\p{L}\\p{N}_ .-]{0,79}$");
@@ -182,10 +186,11 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   QStringList result{line};
   for (const auto &row : data.value("plies").toList()) {
     auto p = row.toMap();
-    QStringList fields{number(p["thickness"]),
-                       before(data) ? QString()
-                                    : p["integration_points"].toString(),
-                       p["material"].toString(), number(p["angle"])};
+    const auto field = p.value("element_thickness").toMap();
+    QStringList fields{
+        field.empty() ? number(p["thickness"]) : field.value("name").toString(),
+        before(data) ? QString() : p["integration_points"].toString(),
+        p["material"].toString(), number(p["angle"])};
     if (!p["name"].toString().isEmpty())
       fields << p["name"].toString();
     result << fields.join(", ");

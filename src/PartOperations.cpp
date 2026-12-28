@@ -6961,7 +6961,8 @@ class PartOperations final : public QWidget {
     l->addRow("名称", new QLabel(title));
     l->addRow("类别", new QLabel(categories[index]));
     const bool layered = composite || original.contains("plies");
-    auto labels = [this, original](bool byElement) -> QList<int> {
+    auto labels = [this, original](bool byElement,
+                                   QMap<int, QList<int>> *cells) -> QList<int> {
       if (!orphan || !shellMeshRow() || !v->mesh_grid_)
         return {};
       const auto sets = QJsonDocument::fromJson(
@@ -6983,8 +6984,12 @@ class PartOperations final : public QWidget {
       for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i)
         if (elements.contains(int(tags->GetTuple1(i)))) {
           grid->GetCellPoints(i, ids);
-          for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j)
-            nodes.insert(int(labels->GetTuple1(ids->GetId(j))));
+          for (vtkIdType j = 0; j < ids->GetNumberOfIds(); ++j) {
+            int node = int(labels->GetTuple1(ids->GetId(j)));
+            nodes.insert(node);
+            if (cells)
+              (*cells)[int(tags->GetTuple1(i))] << node;
+          }
         }
       return nodes.values();
     };
@@ -7001,14 +7006,17 @@ class PartOperations final : public QWidget {
                             ? new ThicknessEditor(original, labels, library)
                             : nullptr;
     auto checkDistribution = [=](const QVariantMap &values) {
-      if (values.contains("element_thickness")) {
+      if (values.contains("element_thickness") ||
+          element_thickness::variablePlies(values.value("plies").toList())) {
         require(library == availableFields(), "离散场已改变，请重新打开截面");
         element_thickness::Fields chosen;
         auto why = element_thickness::collect(values, chosen);
         require(why.isEmpty(), why);
-        if (!section && library.contains(chosen.firstKey()))
-          require(library.value(chosen.firstKey()) == chosen.first(),
-                  "请在已有截面中编辑共享场");
+        if (!section)
+          for (auto it = chosen.cbegin(); it != chosen.cend(); ++it)
+            if (library.contains(it.key()))
+              require(library.value(it.key()) == it.value(),
+                      "请在已有截面中编辑共享场");
       }
       if (!values.contains("nodal_thickness"))
         return;
@@ -7341,6 +7349,11 @@ class PartOperations final : public QWidget {
           matBlocks[m] << g;
       }
     }
+    element_thickness::Fields fieldChanges;
+    if (edited) {
+      auto why = element_thickness::collect(changes, fieldChanges);
+      require(why.isEmpty(), why);
+    }
     for (auto kind : {"Sections", "Materials"})
       for (auto row : rows(root(kind))) {
         const bool section = row->parent() == root("Sections");
@@ -7352,14 +7365,8 @@ class PartOperations final : public QWidget {
         updated += section ? sectionBlocks.value(row) : matBlocks.value(row);
         updated.removeDuplicates();
         auto delta = row == edited ? changes : QVariantMap{};
-        if (section && row != edited && changes.contains("element_thickness")) {
-          const auto field = changes.value("element_thickness").toMap();
-          const auto old = d.value("element_thickness").toMap();
-          if (!old.empty() && old != field &&
-              old.value("name").toString().compare(
-                  field.value("name").toString(), Qt::CaseInsensitive) == 0)
-            delta["element_thickness"] = field;
-        }
+        if (section && row != edited && !fieldChanges.empty())
+          delta = element_thickness::updatedReferences(d, fieldChanges);
         if (!section && !managed.contains(row) && !d["cae_managed"].toBool())
           continue;
         if (!section && managed.contains(row) && !d["cae_managed"].toBool())

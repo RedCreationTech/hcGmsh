@@ -136,15 +136,25 @@ struct InpProperties {
                      const QMap<int, QList<int>> &elements,
                      const QMap<int, QList<double>> &nodes, bool assembly) {
     element_thickness::Fields resolved;
-    for (auto &s : sections)
-      if (!s.elementField.isEmpty()) {
-        if (assembly)
-          throw std::runtime_error("装配中单元分布需要分部件导入");
-        if (!resolved.contains(s.elementField))
-          resolved[s.elementField] =
-              thicknessFields.value(s.elementField).resolve(sets, elements);
-        s.elementValues = resolved.value(s.elementField);
+    auto resolveField = [&](const QString &key) {
+      if (assembly)
+        throw std::runtime_error("装配中单元分布需要分部件导入");
+      if (!resolved.contains(key))
+        resolved[key] = thicknessFields.value(key).resolve(sets, elements);
+      return resolved.value(key);
+    };
+    for (auto &s : sections) {
+      if (!s.elementField.isEmpty())
+        s.elementValues = resolveField(s.elementField);
+      for (auto &row : s.plies) {
+        auto ply = row.toMap();
+        auto key = element_thickness::key(ply);
+        if (key.isEmpty())
+          continue;
+        ply["element_thickness"] = resolveField(key);
+        row = ply;
       }
+    }
     if (std::none_of(sections.cbegin(), sections.cend(),
                      [](const auto &s) { return s.nodal; }))
       return;
@@ -631,8 +641,10 @@ struct InpProperties {
           };
           bool ok = false;
           auto thickness = numeric(fields[0]).toDouble(&ok);
-          if (!ok || !std::isfinite(thickness) || thickness <= 0)
-            return fail("铺层厚度必须为正数");
+          const bool byField = !ok && element_thickness::validName(fields[0]);
+          if (!byField && (!ok || !std::isfinite(thickness) || thickness <= 0))
+            return fail("铺层厚度需要正数或单元分布名");
+          ok = true;
           int points = 0;
           if (!s.preintegrated) {
             points =
@@ -649,6 +661,8 @@ struct InpProperties {
                           {"thickness", thickness},
                           {"angle", angle},
                           {"name", fields.value(4)}};
+          if (byField)
+            ply["thickness_field"] = fields[0].toUpper();
           if (!s.preintegrated)
             ply["integration_points"] = points;
           s.plies << ply;
@@ -761,6 +775,17 @@ struct InpProperties {
         startLine = line = s.sourceLine;
         for (auto &row : s.plies) {
           auto ply = row.toMap();
+          if (ply.contains("thickness_field")) {
+            const auto label = ply.take("thickness_field").toString();
+            if (!result.thicknessFields.contains(label))
+              return fail("找不到铺层厚度分布 " + label);
+            const auto &def = result.thicknessFields[label];
+            ply["element_thickness"] =
+                QVariantMap{{"name", def.name},
+                            {"default", def.fallback},
+                            {"overrides", QVariantMap{}}};
+            ply["thickness"] = def.fallback;
+          }
           auto key = ply["material"].toString().toUpper();
           if (!result.materials.contains(key))
             return fail("找不到铺层材料 " + key);

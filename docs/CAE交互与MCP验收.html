@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07bx/E07BX.mp4">E07BX　壳与膜的单元厚度分布</a><small><a href="p0-e07bx/index.html" aria-label="E07BX 分章播放">分章播放</a></small></span><span><a href="p0-e07bw/E07BW.mp4">E07BW　壳与膜的节点厚度</a><small><a href="p0-e07bw/index.html" aria-label="E07BW 分章播放">分章播放</a></small></span><span><a href="p0-e07bv/E07BV.mp4">E07BV　均质壳与复合壳分析前积分</a><small><a href="p0-e07bv/index.html" aria-label="E07BV 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07by/E07BY.mp4">E07BY　复合壳逐层厚度分布</a><small><a href="p0-e07by/index.html" aria-label="E07BY 分章播放">分章播放</a></small></span><span><a href="p0-e07bx/E07BX.mp4">E07BX　壳与膜的单元厚度分布</a><small><a href="p0-e07bx/index.html" aria-label="E07BX 分章播放">分章播放</a></small></span><span><a href="p0-e07bw/E07BW.mp4">E07BW　壳与膜的节点厚度</a><small><a href="p0-e07bw/index.html" aria-label="E07BW 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1036,6 +1036,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07bx/verification.md">E07BX 复测</a> · <a href="p0-e07bx/Gauge.inp">初始</a> · <a href="p0-e07bx/changed.inp">修改后</a> · <a href="p0-e07bx/index.html#E07BX-01">00:00.00～01:23.70</a></td>
 <td>共享 ShellGauge，10 号默认 0.875、21 号覆盖 2.25。独立 FoilGauge，42 号覆盖 0.3、70 号默认 0.2。核对反转、重开、重导及取消。</td>
 </tr>
+<tr>
+<td>198</td>
+<td><a href="p0-e07by/verification.md">E07BY 复测</a> · <a href="p0-e07by/LayersField.inp">初始</a> · <a href="p0-e07by/changed.inp">修改后</a> · <a href="p0-e07by/index.html#E07BY-01">00:00.00～01:38.40</a></td>
+<td>右键修改 Inner，保留 Outer，检查对称限制。21 号两层局部厚度 0.5 和 0.25，按总厚度 2.25 分配为 1.5 和 0.75，层间位置 0.375。重导四个分布后取消。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1052,7 +1057,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～197 逐行复制</td>
+<td>01～198 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1680,7 +1685,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07bw/E07BW.mp4">整片播放</a>　<a href="p0-e07bw/timeline.json">时间索引</a></small></article><article><span>E07BX</span><h2>壳与膜的单元厚度分布</h2>
         <small>1 章　·　26 段　·　约 01:24</small>
         <p>复用具名离散场，核对默认值与单元覆盖顺序、复合壳局部堆叠、膜独立分布和重导。</p><a href="p0-e07bx/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07bx/E07BX.mp4">整片播放</a>　<a href="p0-e07bx/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07bx/E07BX.mp4">整片播放</a>　<a href="p0-e07bx/timeline.json">时间索引</a></small></article><article><span>E07BY</span><h2>复合壳逐层厚度分布</h2>
+        <small>1 章　·　31 段　·　约 01:38</small>
+        <p>右键编辑铺层厚度，以单元的局部比例分配总厚度，核对层间位置与重导。</p><a href="p0-e07by/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07by/E07BY.mp4">整片播放</a>　<a href="p0-e07by/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2818,6 +2826,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07bx/index.html">E07BX 实录</a> · <a href="p0-e07bx/verification.md">复测</a></td>
 <td>壳与膜的单元厚度场。默认值、集合覆盖、同名共享、局部堆叠、取消、重导和独立 MCP 通过。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07by/index.html">E07BY 实录</a> · <a href="p0-e07by/verification.md">复测</a></td>
+<td>复合壳逐层厚度场。右键编辑与取消、对称限制、按单元层厚比例缩放、重导和独立 MCP 通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2891,7 +2904,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、任意斜面重选、几何关联和装配级基准系、大规模方向标注与极端遮挡、极轴多重切触、投影退化定位与逐单元方向实算、任意裁剪自由曲面的方向采样、实体分裂后方向继承、拓扑改变后的部件集迁移、混合网格的逐层厚度分布、解析场、独立离散场管理、未引用场保留、装配的单元及节点厚度映射、膜节点分布界面、预积分刚度实算、命名方向、逐区域铺层、载荷、接触、跨屏拾取容差及等深顺序的双端校准、极端翘曲及大网格拖选性能、不同阶共边过渡、膜的其他类型、非流形边及大网格曲面细分、近垂直和强翘曲单元参考方向、装配与加强层方向、几何部件网格连接与真实求解方向、空间变化角度、跨面组及局部无重叠壳片的属性迁移、多部件共享截面重建、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、连续壳、正交各向异性、全模型层名冲突及铺层图、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、任意斜面重选、几何关联和装配级基准系、大规模方向标注与极端遮挡、极轴多重切触、投影退化定位与逐单元方向实算、任意裁剪自由曲面的方向采样、实体分裂后方向继承、拓扑改变后的部件集迁移、混合网格的逐层角度分布、逐层与节点总厚度联合预览的双端检验、解析场、独立离散场管理、未引用场保留、装配的单元及节点厚度映射、膜节点分布界面、预积分刚度实算、命名方向、逐区域铺层、载荷、接触、跨屏拾取容差及等深顺序的双端校准、极端翘曲及大网格拖选性能、不同阶共边过渡、膜的其他类型、非流形边及大网格曲面细分、近垂直和强翘曲单元参考方向、装配与加强层方向、几何部件网格连接与真实求解方向、空间变化角度、跨面组及局部无重叠壳片的属性迁移、多部件共享截面重建、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、连续壳、正交各向异性、全模型层名冲突及铺层图、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -3639,6 +3652,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpsectionhomogeneousshellbasic.htm">厚度分布</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAEMODRefMap/simamod-c-definingdistributions.htm">默认与覆盖</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-membranesection.htm">膜截面</a></td>
 <td>选择单元分布，创建或选用具名离散场。未指定的单元使用默认厚度。</td>
 <td><a href="p0-e07bx/verification.md">E07BX</a> 已验共享更新与重导，逐层、装配和双端待验</td>
+</tr>
+<tr>
+<td>A123</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpcompositesshellplies.htm">常规壳复合铺层</a></td>
+<td>右键编辑铺层厚度，选指定值或分布。检查对称限制和局部层厚。</td>
+<td><a href="p0-e07by/verification.md">E07BY</a> 已验离散场与重导，解析场、图示和双端待验</td>
 </tr>
 </tbody>
 </table>
