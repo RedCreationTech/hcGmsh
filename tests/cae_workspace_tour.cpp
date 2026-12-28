@@ -13,6 +13,8 @@
 #include "gmp/MooseSnapshot.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/SketchDocument.h"
+#include "gmp/SpecimenMeshBuilder.h"
+#include "gmp/ThermalPrism.h"
 #include "gmp/VtkViewer.h"
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
@@ -173,7 +175,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "checkpoint",
                               "mpi_checkpoint",
                               "torn_checkpoint",
-                              "mesh_checkpoint"}[scenario],
+                              "mesh_checkpoint",
+                              "load_balance"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -205,7 +208,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 107   ? "E06BE"
+      qInfo().noquote() << (scenario == 108   ? "E05Q"
+                            : scenario == 107 ? "E06BE"
                             : scenario == 106 ? "E06BD"
                             : scenario == 105 ? "E06BC"
                             : scenario == 104 ? "E06BB"
@@ -491,7 +495,11 @@ $EndElements
       mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
       check(ok, "mesh fingerprint");
     }
-    if (scenario == 7) {
+    if (scenario == 108) {
+      check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &mesh_snapshot_),
+            "read bar mesh groups");
+      mesh_snapshot_.mesh_path = mesh;
+    } else if (scenario == 7) {
       auto add = [&](QString name, int dim, int tag) {
         PhysicalGroupEntry e;
         e.name = name;
@@ -579,7 +587,7 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 43 ? 6
+  module(scenario == 43 || scenario == 108 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
                  scenario == 105 || scenario == 106 || scenario == 107
              ? 10
@@ -19111,7 +19119,8 @@ $EndElements
     return;
   }
   if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
-      scenario != 105 && scenario != 106 && scenario != 107) {
+      scenario != 105 && scenario != 106 && scenario != 107 &&
+      scenario != 108) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -19734,6 +19743,225 @@ $EndElements
       });
       button(key);
     };
+    if (scenario == 108) {
+      const auto solver = qEnvironmentVariable("GMP_E05_SOLVER");
+      check(QFileInfo(solver).isExecutable(), "missing test solver");
+      set_active_app_profile("hc_moose-opt", false);
+      const auto project = dir + "/Balance.gmp.yaml";
+      auto add = [&](QString kind, QString name, QVariantMap p) {
+        check(add_child_item(find_root_item(kind), name, kind, p), name);
+      };
+      // Reuse HC elasticity and output definitions, with a fully fixed left
+      // end.
+      for (auto edit : ThermalPrism::recipe()) {
+        auto k = edit.kind;
+        auto p = edit.params;
+        if (k == "Steps") {
+          p["type"] = "Transient";
+          p["dt"] = "1";
+          p["end_time"] = "2";
+          p["num_steps"] = "10";
+          p["_cae_disabled"] = false;
+          for (auto name : {"Push", "Tip", "Release"})
+            add(k, name, p);
+          continue;
+        }
+        if (k == "Materials") {
+          p.remove("region_section");
+          p["block"] = "concrete";
+        } else if (k == "Variables")
+          p["initial_condition"] = "293.15";
+        else if (k == "Physics")
+          p["save_in_resid"] = true;
+        else if (k == "BC")
+          p["boundary"] = "left";
+        else if (k == "Outputs") {
+          if (p.value("output_csv").toBool()) {
+            p["hist_boundary"] = "left";
+            p["hist_reaction_force"] = true;
+          }
+        } else
+          continue;
+        add(k, edit.name, p);
+      }
+      add("Functions", "Ramp",
+          {{"type", "PiecewiseLinear"},
+           {"x", "0 2"},
+           {"y", "0 1"},
+           {"_cae_time", "step"}});
+      push_context_to_moose_panel();
+      refresh_module_pages();
+      auto choose = [&](QString key, QString name) {
+        int i = qobject_cast<QComboBox *>(get(key))->findText(name);
+        check(i >= 0, key + " " + name);
+        select(key, i);
+      };
+      module(6);
+      mark("三步各两秒，开启连续求解和按步切换载荷");
+      button("caeSteps");
+      for (auto key : {"caeJoin", "caeSwitchSteps"}) {
+        auto b = get(key);
+        click(b, {9, b->height() / 2});
+      }
+      button("caeClose");
+      module(8);
+      auto fresh = [&](QString name, int kind, QString step) {
+        button("caeLoads");
+        button("caeNew");
+        input("caeName", name);
+        choose("caeStep", step);
+        select("caeKind", kind);
+        button("caeContinue");
+        choose("caeRegion", kind == 3 ? "right" : "concrete");
+        if (kind == 7)
+          input("caeFirstNode", "7");
+        button("caeContinue");
+      };
+      mark("在第一步创建全分量压力，选择右端面");
+      fresh("Press", 3, "Push");
+      mark("总力设为一百牛，选择步时间幅值 Ramp");
+      select("caePressureDistribution", 1);
+      input("caeValue", "100");
+      choose("caeAmplitude", "Ramp");
+      button("caeOK");
+      mark("从第二步停用压力，核对第三步也已停用");
+      cell(0, 4);
+      button("caeDisable");
+      cell(0, 5);
+      // Only the first deactivated cell has a label. Its successors are blank.
+      check(text(0, 4) == "已停用" && text(0, 5).isEmpty() &&
+                !get("caeActivate")->isEnabled() &&
+                !get("caeEdit")->isEnabled(),
+            "pressure off");
+      cell(0, 4);
+      check(get("caeActivate")->isEnabled(), "first deactivation");
+      mark("恢复传递，检查压力跨三步连续生效");
+      button("caeActivate");
+      check(text(0, 4) == "已传递" && text(0, 5) == "已传递",
+            "pressure resumed");
+      wait(900);
+      mark("再次停用，保留第一步的端面压力");
+      button("caeDisable");
+      button("caeClose");
+      mark("在第二步选择节点七，创建集中力");
+      fresh("Corner", 7, "Tip");
+      mark("三个分量为一百二十、负二十和三十牛");
+      input("caeC1", "120");
+      input("caeC2", "-20");
+      input("caeValue", "30");
+      choose("caeAmplitude", "Ramp");
+      button("caeOK");
+      mark("从第三步开始卸去集中力");
+      cell(1, 5);
+      button("caeDisable");
+      button("caeClose");
+      mark("回到第二步，创建绕 Z 轴的力矩");
+      fresh("Twist", 5, "Tip");
+      mark("选节点七和五，施加零点五牛米的变幅力偶");
+      input("caeFirstNode", "7");
+      input("caeSecondNode", "5");
+      input("caeValue", "0.5");
+      choose("caeAmplitude", "Ramp");
+      button("caeOK");
+      mark("第三步卸去力矩，检查三种载荷的状态");
+      cell(2, 5);
+      button("caeDisable");
+      wait(800);
+      button("caeClose");
+      mark("保存并重开，复查三步载荷和时间窗口");
+      check(save_project(project) && load_project(project), "reload");
+      wait(780);
+      viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+      viewer_->apply_stage_view(4);
+      viewer_->orbit_camera(-12, 5, 1.55);
+      module(8);
+      button("caeLoads");
+      check(text(0, 4) == "已停用" && text(1, 5) == "已停用" &&
+                text(2, 5) == "已停用",
+            "load states");
+      auto deck = preview_input();
+      check(deck.errors.empty() && deck.text.count("type = TimePeriod") == 6 &&
+                deck.text.contains("factor = 40000") &&
+                deck.text.count("type = FunctionDiracSource") == 5,
+            "input " + deck.errors.join(",") + deck.text);
+      wait(850);
+      button("caeClose");
+      for (auto issue : collect_workflow_issues())
+        check(issue.toMap()["severity"] != "error",
+              issue.toMap()["message"].toString());
+      module(10);
+      mark("创建完整分析作业，指定求解程序");
+      button("caeJobs");
+      button("caeNew");
+      input("caeName", "Balance");
+      button("caeContinue");
+      input("caeExec", solver);
+      button("caeOK");
+      mark("提交并监控六个增量的求解");
+      button("caeSubmit");
+      until([&] { return !active_job_item_; }, "analysis");
+      auto job = params("Jobs");
+      check(job["status"] == "Completed", "solver " + job["status"].toString() +
+                                              " " +
+                                              read(job["log"].toString()));
+      for (auto key : QStringList{"csv", "exodus", "input", "log"}) {
+        auto dest = QMap<QString, QString>{{"csv", "history.csv"},
+                                           {"exodus", "field.e"},
+                                           {"input", "model.i"},
+                                           {"log", "solve.log"}}
+                        .value(key);
+        check(QFile::copy(job[key].toString(), dir + "/" + dest),
+              "copy " + key + " " + job[key].toString());
+      }
+      mark("打开结果，核对初始帧与六个增量");
+      button("caeBack");
+      button("caeResults");
+      wait(950);
+      check(qobject_cast<QComboBox *>(get("caeFrame"))->count() == 7, "frames");
+      mark("查看支座水平反力，压缩后转为拉伸再卸载");
+      choose("caeCurve", "left_reaction_x");
+      check(get("caeHistoryCurve")->property("samples").toInt() == 7,
+            "support samples");
+      wait(1650);
+      mark("切换到横向反力，核对第二步幅值变化");
+      choose("caeCurve", "left_reaction_y");
+      wait(1200);
+      check(get("caeHistoryCurve")->property("samples").toInt() == 7,
+            "transverse samples");
+      button("caeBack");
+      button("caeClose");
+      module(10);
+      bridge();
+      auto request = scope();
+      request["kind"] = "Steps";
+      QMap<QString, QString> ids;
+      for (auto entry :
+           native_model_rpc("cae_model_read", request)["objects"].toArray()) {
+        auto obj = entry.toObject();
+        ids.insert(obj["name"].toString(), obj["object_id"].toString());
+      }
+      check(ids.size() == 3, "MCP steps");
+      request["kind"] = "Loads";
+      auto loads =
+          native_model_rpc("cae_model_read", request)["objects"].toArray();
+      check(loads.size() == 3, "MCP load count");
+      for (const auto &entry : loads) {
+        auto p = entry.toObject()["params"].toObject();
+        const bool press = p["type"] == "PressureAction";
+        auto updates =
+            QJsonDocument::fromJson(p["_cae_updates"].toString().toUtf8())
+                .object();
+        auto off = updates[ids.value(press ? "Tip" : "Release")].toObject();
+        check(p["function"] == "Ramp" && off["_active"] == false &&
+                  p["_cae_start"] == ids.value(press ? "Push" : "Tip") &&
+                  (!press ||
+                   p["pressure_total_force"].toVariant().toDouble() == 100),
+              "MCP amplitude and step changes");
+      }
+      qInfo("E05Q PASS pressure, force and moment, seven frames, MCP step IDs");
+      qInfo("cae_ui_e05_load_balance PASS");
+      return;
+    }
     if (scenario == 8 || scenario == 97 || scenario == 104 || scenario == 105 ||
         scenario == 106 || scenario == 107) {
       auto create = [&](QString name) {

@@ -135,6 +135,7 @@
 | A129 | P1 [并行化](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anajobeditorparallelizationbtn.htm) | 在并行化页勾选使用多个处理器，设置数量并提交。恢复时核对原提交与分片。 | [E06BC](p0-e06bc/verification.md) 双进程通过，混合线程、跨节点和双端待验 |
 | A130 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) · [MOOSE 恢复](https://mooseframework.inl.gov/moose/application_usage/restart_recover.html) | 最新检查点中断时先核对恢复步和重算步。检查时程和场值衔接。 | [E06BD](p0-e06bd/verification.md) 状态头截断和上一完整步复核通过，网格压缩流与双端待验 |
 | A131 | P1 [历史输出](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) | 结果 → 历史输出，按来源多选相同变量与不同采样间隔的温度并绘图。 | [E06BE](p0-e06be/verification.md) 三份时程 9、9、5 点通过，真实 ODB 和多步跨库待验 |
+| A132 | P1 [载荷的步间状态](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchangestatus.htm) | 创建总力压力，停用、激活，再停用并换为变幅集中力和力矩。 | [E05Q](p0-e05q/verification.md) 七帧实算通过，双端操作与大变形对算待验 |
 
 ## 后续核验范围
 

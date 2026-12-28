@@ -1,0 +1,43 @@
+cae_ui_e05_load_balance
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 26
+E05Q PASS pressure, force and moment, seven frames, MCP step IDs
+cae_ui_e05_load_balance PASS
+E05Q PASS stdio 2025-03-26 54 tools
+E05Q PASS axis on draw, edit and revolve
+E05Q PASS construction_line on draw and axis_entity_id on revolve
+E05Q PASS keep_changes_for advertises failure details and exact IDs
+E05Q PASS machining parent IDs advertised
+E05Q PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05Q PASS pitch, flip_pitch, normal_to_path optional
+E05Q PASS optional shape Solid/Shell
+E05Q PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05Q PASS mixed face groups and shell area advertised
+E05Q PASS optional allow_shell_split and shell_face_count
+E05Q PASS stdio face identity, effective section and change map advertised
+E05Q PASS stdio regeneration shell region list and migration map advertised
+E05Q PASS shell conflict rule advertised
+E05Q PASS reference axis, additional rotation and linked feature advertised
+E05Q PASS pure shell query, normal and projected directions advertised
+E05Q PASS curved shell reference samples, local axes and material_error advertised
+E05Q PASS cell orientation, datum, rotation and material diagnostics advertised
+E05Q PASS three datum system types and defining axes advertised
+E05Q PASS optional material_probe accepts 1 to 32 triples on read only
+E05Q PASS shell datum link, system and varying reference axes advertised
+E05Q PASS face-level polar contacts and segment endpoints advertised
+E05Q PASS effective shell normal and original geometry advertised
+E05Q PASS orphan shell metadata advertised
+E05Q PASS M3D membrane metadata advertised
+E05Q PASS mixed surfaces and solids metadata advertised
+E05Q PASS section fields and source units advertised
+E05Q PASS composite shell metadata advertised
+E05Q PASS preintegration metadata advertised
+E05Q PASS nodal thickness metadata advertised
+E05Q PASS element thickness metadata advertised
+E05Q PASS ply-specific thickness metadata advertised
+E05Q PASS ply rotation metadata advertised
+E05Q PASS named orientation metadata advertised
+E05Q PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.26 sec
+E05Q PASS max imbalance: 4.608e-10 N, 6.522e-09 N m

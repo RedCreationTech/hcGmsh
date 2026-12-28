@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BE · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05Q · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -431,6 +431,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请先用 cae_session_get 核对工程，再用 cae_model_read 只读查询 Jobs。找到活动的 Heat-20，列出 csv 和所有 history_path_ 开头的字段。分开列出主输出、专用位移、隔步温度。不得重提作业，无法访问文件就只报告引用。
 
 [演示](p0-e06be/index.html#E06BE-21) 中 history_path_model_history_csv.csv 和 history_path_model_ux_only.csv 都有 ux_right，分别核对 9 个时刻。history_path_model_temperature.csv 有 5 个时刻。在有文件读取权限时对照[三组原件与结果](p0-e06be/verification.md)。单份输出仍使用 csv，缺少附加字段不代表失败。
+
+**按步核对变幅载荷（E05Q）**
+
+> 请用 cae_session_get 确认已打开 Balance 工程，用 cae_model_read 分别查询 Steps、Loads、Functions 和 Jobs。只读列出 Press、Corner、Twist 的创建步、幅值、停用步及作业输出路径。不要提交新作业。
+
+[参考操作](p0-e05q/index.html#E05Q-13) 中三项均引用 Ramp。先用 Steps 的 object_id 对应步名，读取 _cae_start，解析 _cae_updates 的 JSON。Press 在 Push 创建，Tip 的 _active 为 false。Corner 与 Twist 在 Tip 创建，Release 停用。检查作业状态后，若有文件访问权限，用[平衡脚本](p0-e05q/verification.md)验证时程与场文件，不能从状态单独推断反力。
+
 
 
 

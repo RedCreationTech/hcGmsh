@@ -1,0 +1,16 @@
+t=1 reaction (N) [50.000013  0.        0.      ] moment (N m) [-0.    1.25 -1.25]
+t=2 reaction (N) [1.00000053e+02 1.00000000e-06 0.00000000e+00] moment (N m) [-0.        2.500001 -2.500001]
+t=3 reaction (N) [-60.  10. -15.] moment (N m) [-1.25 12.   12.75]
+t=4 reaction (N) [-120.   20.  -30.] moment (N m) [-2.5 24.  25.5]
+t=5 reaction (N) [0. 0. 0.] moment (N m) [-0. -0.  0.]
+t=6 reaction (N) [0. 0. 0.] moment (N m) [-0. -0.  0.]
+E05Q PASS max imbalance: 4.608e-10 N, 6.522e-09 N m
+hc_moose-opt 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+SHA256 local=remote {'model.i': '948952763de7fd0bcafc6903d3b112237c5c64adb7724394ae48e7cbdba9a9d2', 'bar.msh': '8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed'}
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Time Step 1, time = 1, dt = 1
+Time Step 2, time = 2, dt = 1
+Time Step 3, time = 3, dt = 1
+Time Step 4, time = 4, dt = 1
+Time Step 5, time = 5, dt = 1
+Time Step 6, time = 6, dt = 1

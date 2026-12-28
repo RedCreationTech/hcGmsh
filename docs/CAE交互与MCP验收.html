@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06be/E06BE.mp4">E06BE　压缩网格恢复与多份历史输出</a><small><a href="p0-e06be/index.html" aria-label="E06BE 分章播放">分章播放</a></small></span><span><a href="p0-e06bd/E06BD.mp4">E06BD　检查点写入中断与时程恢复</a><small><a href="p0-e06bd/index.html" aria-label="E06BD 分章播放">分章播放</a></small></span><span><a href="p0-e06bc/E06BC.mp4">E06BC　双进程故障与恢复分析</a><small><a href="p0-e06bc/index.html" aria-label="E06BC 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05q/E05Q.mp4">E05Q　按步切换压力与变幅力偶</a><small><a href="p0-e05q/index.html" aria-label="E05Q 分章播放">分章播放</a></small></span><span><a href="p0-e06be/E06BE.mp4">E06BE　压缩网格恢复与多份历史输出</a><small><a href="p0-e06be/index.html" aria-label="E06BE 分章播放">分章播放</a></small></span><span><a href="p0-e06bd/E06BD.mp4">E06BD　检查点写入中断与时程恢复</a><small><a href="p0-e06bd/index.html" aria-label="E06BD 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1081,6 +1081,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06be/verification.md">E06BE 复测</a> · <a href="p0-e06be/runs.json">输入与摘要</a> · <a href="p0-e06be/index.html#E06BE-01">00:00.00～01:17.30</a></td>
 <td>用隔离副本核对压缩流截断、CRC 与缺失提示。Windows 不运行 Linux 注入脚本。两端在历史输出中区分同名变量，重叠的位移各 9 点，温度 5 点。核对时间和单位。</td>
 </tr>
+<tr>
+<td>207</td>
+<td><a href="p0-e05q/verification.md">E05Q 复测</a> · <a href="p0-e05q/balance.txt">平衡表</a> · <a href="p0-e05q/index.html#E05Q-01">00:00.00～01:21.45</a></td>
+<td>在两端操作三个分析步，核对压力停用后的空白格、激活位置、变幅力及力矩。按相同力臂用等效节点力偶对算。检查水平反力变号、末步归零，另记手势与差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1097,7 +1102,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～206 逐行复制</td>
+<td>01～207 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1752,7 +1757,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06bd/E06BD.mp4">整片播放</a>　<a href="p0-e06bd/timeline.json">时间索引</a></small></article><article><span>E06BE</span><h2>压缩网格恢复与多份历史输出</h2>
         <small>1 章　·　25 段　·　约 01:17</small>
         <p>验证压缩流截断、校验值和重算衔接，按请求选择同名变量，绘制不同采样间隔的曲线。</p><a href="p0-e06be/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06be/E06BE.mp4">整片播放</a>　<a href="p0-e06be/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06be/E06BE.mp4">整片播放</a>　<a href="p0-e06be/timeline.json">时间索引</a></small></article><article><span>E05Q</span><h2>按步切换压力与变幅力偶</h2>
+        <small>1 章　·　19 段　·　约 01:21</small>
+        <p>停用和激活面压力，切换到变幅集中力及力偶，对照七帧反力、力矩和节点力。</p><a href="p0-e05q/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05q/E05Q.mp4">整片播放</a>　<a href="p0-e05q/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2935,6 +2943,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06be/index.html">E06BE 实录</a> · <a href="p0-e06be/verification.md">复测</a></td>
 <td>第五步压缩分片写入中断，校验第四步压缩流与原件，恢复后保留三份原始时程。区分同名变量，三条曲线各 9、9、5 点，MCP 核对 33 个对象。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05q/index.html">E05Q 实录</a> · <a href="p0-e05q/verification.md">复测</a> · <a href="p0-e05q/balance.txt">平衡</a></td>
+<td>三步连续求解。端面压力、变幅集中力和力偶、完全卸载。138 上单进程核对七帧节点力、支座反力和力矩。重开与 MCP 回读通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2998,7 +3011,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、变幅集中力与力偶实算、总力压力的曲边与混阶单元、二维厚度、轴对称权重、其他压力分布及反力实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、总力压力的曲边与混阶单元、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -3810,6 +3823,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm">历史输出</a></td>
 <td>结果 → 历史输出，按来源多选相同变量与不同采样间隔的温度并绘图。</td>
 <td><a href="p0-e06be/verification.md">E06BE</a> 三份时程 9、9、5 点通过，真实 ODB 和多步跨库待验</td>
+</tr>
+<tr>
+<td>A132</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchangestatus.htm">载荷的步间状态</a></td>
+<td>创建总力压力，停用、激活，再停用并换为变幅集中力和力矩。</td>
+<td><a href="p0-e05q/verification.md">E05Q</a> 七帧实算通过，双端操作与大变形对算待验</td>
 </tr>
 </tbody>
 </table>

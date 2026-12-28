@@ -817,6 +817,43 @@ int main(int argc, char** argv) {
     }
   }
   auto unloaded = cantilever;
+  {
+    auto m = unloaded;
+    m.mesh_snapshot.mesh_sha256 = "mesh-v1";
+    m.pressure_areas = {{"right", .0025}, {"ysym", .05}};
+    m.entries << ProjectModelEntry{
+        "press",
+        {},
+        "Press",
+        "Loads",
+        {},
+        {{"type", "PressureAction"},
+         {"boundary", "right"},
+         {"factor", "99"},
+         {"pressure_total_force", "100"},
+         {"pressure_mesh_sha256", "mesh-v1"},
+         {"_cae_start", "A"},
+         {"_cae_updates",
+          R"({"B":{"_active":false},"C":{"_active":true,"pressure_total_force":"-50","boundary":"ysym"}})"}}};
+    auto preview = [&] { return InputWorkflow::preview(m, {}, {}); };
+    auto a = preview();
+    auto fields = parse(a.text);
+    CHECK(a.errors.empty() &&
+          fields["BCs/Pressure/gmp_load_1/factor"] == "40000" &&
+          fields["BCs/Pressure/gmp_load_2/factor"] == "-1000" &&
+          fields["BCs/Pressure/gmp_load_2/boundary"] == "ysym");
+    CHECK(fields["Controls/gmp_period_1/enable_objects"] == "*::gmp_load_1" &&
+          fields["Controls/gmp_period_1/start_time"] == "0" &&
+          fields["Controls/gmp_period_1/end_time"] == "2" &&
+          fields["Controls/gmp_period_2/enable_objects"] == "*::gmp_load_2" &&
+          fields["Controls/gmp_period_2/start_time"] == "4" &&
+          fields["Controls/gmp_period_2/end_time"] == "6");
+    m.pressure_areas.remove("ysym");
+    auto missing = preview();
+    CHECK(missing.text.isEmpty() && missing.errors.join("").contains("面积"));
+    qInfo(
+        "E05Q PASS signed pressure on separate surfaces, gap and missing area");
+  }
   cantilever.entries
       << ProjectModelEntry{"F",
                            {},

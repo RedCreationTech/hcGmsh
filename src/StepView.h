@@ -1021,12 +1021,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         ++j;
       auto part = e;
       bool gated = i != 0 || j != live.size();
-      if (gated && p.value("type") == "PressureAction") {
-        if (issues)
-          *issues << e.name +
-                         " · 全分量压力动作不能按步切换，请分别定义压力分量";
-        break;
-      }
+      // PressureAction connects its enable flag to every component BC.
+      // Keep the action name as the single TimePeriod target for the surface.
       if (!fn.isEmpty() && table.empty()) {
         if (issues)
           *issues << e.name + " · 找不到幅值 " + fn;
