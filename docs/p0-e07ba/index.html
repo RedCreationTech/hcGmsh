@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BA · 修改中间槽后重建壳片截面和材料方向 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BA</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BA · 修改中间槽后重建壳片截面和材料方向</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BA.mp4", "sha256": "da8d232f803f5afd7a8251a97942e9273b032be679a1033396b981f13678fb51", "groups": [{"id": "history", "title": "编辑中间槽后重建壳片指派与材料方向", "start": 0.0}], "rows": [{"id": "E07BA-01", "group": "history", "title": "从三槽部件开始，检查四片壳面的六条截面指派", "start": 0.0, "end": 5.6}, {"id": "E07BA-02", "group": "history", "title": "尝试把第二槽移过原薄片边界，出现两个来源时整笔撤回", "start": 5.6, "end": 10.55}, {"id": "E07BA-03", "group": "history", "title": "把第二槽沿正 Y 移动零点一毫米，预演后核对原工程", "start": 10.55, "end": 15.95}, {"id": "E07BA-04", "group": "history", "title": "提交草图修改，重建五个特征，第三槽保持原位", "start": 15.95, "end": 21.35}, {"id": "E07BA-05", "group": "history", "title": "通过特征菜单重新生成，核对重复重建的区域标识", "start": 21.35, "end": 26.7}, {"id": "E07BA-06", "group": "history", "title": "打开指派管理器，确认薄截面被覆盖，厚截面仍生效", "start": 26.7, "end": 31.2}, {"id": "E07BA-07", "group": "history", "title": "保存重开，逐片检查面积、厚度和材料轴", "start": 31.2, "end": 35.15}, {"id": "E07BA-08", "group": "history", "title": "重建装配，确认四个分片物理组和原面组对应同一批面", "start": 35.15, "end": 39.15}, {"id": "E07BA-09", "group": "history", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 39.15, "end": 43.1}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "d22b9be0d874cba4dfa6e23f1136d9cb79c9dce72288fceb50b7aed059105f32", "cues": [[0.1, 2.09, "四个壳片，六条指派"], [5.7, 7.68, "来源冲突，撤回更改"], [10.65, 12.06, "预演移动第二槽"], [16.05, 17.89, "提交，重建五个特征"], [21.45, 23.37, "再次生成，编号稳定"], [26.8, 28.35, "检查两处厚截面"], [31.3, 33.01, "重开核对材料方向"], [35.25, 36.7, "检查装配网格"], [39.25, 40.67, "核对只读接口"]], "supporting": {}}}, docs={"history": "<h1 id=\"e07ba--修改中间槽后重建壳片截面和材料方向\">E07BA · 修改中间槽后重建壳片截面和材料方向<\/h1>\n<p><a href=\"index.html\">分步实录<\/a> · <a href=\"checks.txt\">测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 使用手册<\/a><\/p>\n<p>使用 <a href=\"../p0-e07az/verification.md\">E07AZ<\/a> 的三槽示例。部件有一个基体、附加旋转壳和三道槽，共五个特征。四片壳同属一个面组，均有 Thin 指派，其中两片由 Thick 覆盖。两片厚壳单独采用正 Y 材料方向，绕 3 轴附加旋转 15°。<\/p>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>核对内容<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BA-01\">01<\/a><\/td>\n<td>在属性模块打开截面指派管理器，滚动到末两条。<\/td>\n<td>应有四条薄截面、两条厚截面。两条薄截面被覆盖。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BA-02\">02<\/a><\/td>\n<td>在工程副本中试改第二槽为 Y=1.1～1.4 mm。<\/td>\n<td>新片跨越原本属于薄壳、厚壳的两个区域。返回 REGENERATION_FAILED，不能自动选择较大一片。模型版本、部件、草图和指派保持原状。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BA-03\">03～04<\/a><\/td>\n<td>将第二槽从 1.5～2.0 mm 移到 1.6～2.1 mm。先预演再提交。<\/td>\n<td>仍为一个闭环和四个重合约束。预演不落盘。两片更换区域编号，两片不变。第三槽不移动。提交只增加一次版本，同号重试返回原结果。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BA-05\">05～06<\/a><\/td>\n<td>在特征菜单对第二条槽执行重新生成，再看截面管理器。<\/td>\n<td>重新生成后四个区域标识不再变化。六条指派顺序和覆盖关系不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BA-07\">07～09<\/a><\/td>\n<td>保存、重开、逐片查询，生成装配网格并用独立 MCP 进程回读。<\/td>\n<td>原面的四个分片组应与整组覆盖相同的面。四片均有三角形，厚截面和材料轴只属于 Y 较高的两片。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"mcp-操作参数\">MCP 操作参数<\/h2>\n<p>第 2～4 步由定向用例调用桌面 MCP 请求处理函数。不是鼠标代画，字幕显示调用的意图。实际客户端先查会话、读回模型和第二条槽所引用的草图，再按<a href=\"../MCP跨AI会话使用手册.md\">手册<\/a>补齐公共字段。下面的 Python 代码只生成示例参数，编号仅适用于本例原始草图。请勿对其他草图照搬。<\/p>\n<pre class=\"python\"><code>def slot_change(sketch_id, low=1.6, high=2.1):\n    corners = [[-2, low], [20, low], [20, high], [-2, high]]\n    ops = [dict(op=&quot;remove_constraint&quot;, constraint_id=i) for i in range(1, 5)]\n    for i in range(4):\n        line = dict(type=&quot;line&quot;, points=[corners[i], corners[(i + 1) % 4]])\n        ops.append(dict(op=&quot;replace&quot;, entity_id=i + 1, geometry=line))\n    for i in range(1, 5):\n        ops.append(dict(op=&quot;constrain&quot;, type=&quot;coincident&quot;, entity1=i,\n                        role1=&quot;end&quot;, entity2=i % 4 + 1, role2=&quot;start&quot;))\n    return dict(sketch_id=sketch_id, regenerate=True, dry_run=True, operations=ops)<\/code><\/pre>\n<p>把这些参数交给 <code>cae_sketch_edit<\/code>。检查 <code>regeneration<\/code> 对应部件中的五个特征、四个 <code>shell_regions<\/code> 和两个一对一的 <code>shell_region_map<\/code> 项。核对版本后用新请求号和 <code>dry_run=false<\/code> 提交。检查 <code>cae_part_faces<\/code> 的 <code>shell_region<\/code>、<code>effective_section_id<\/code>，并从部件读回 <code>section_assignments<\/code>、<code>material_axes<\/code>、<code>material_angles<\/code>。约束重新创建后编号会变，下一次编辑要重新读取。<\/p>\n<h2 id=\"独立计算\">独立计算<\/h2>\n<p>四分之一圆的弧长为 9π mm。底边沿圆周从 Y=−3 增至 0，顶边从 3 增至 6。四片的平均宽度从下至上依次为 2、0.6、0.15、1.75 mm。对应面积为 18π、5.4π、1.35π、15.75π mm²，总和仍是 40.5π mm²。分别核对保存的三份 YAML 和 MSH 4.1 三角形节点，四片 Y 范围为 −3～0.5、1～1.6、2.1～2.25、2.75～6 mm，厚度依次为 1、1、3、3 mm。<\/p>\n<h2 id=\"windows-与-abaqus-复验\">Windows 与 Abaqus 复验<\/h2>\n<p>在 Windows 解压目录的新 PowerShell 窗口运行。先修改验收资料目录。测试使用临时工程，不连接用户工程。完成后关闭该窗口。<\/p>\n<pre class=\"powershell\"><code>$review = &#39;D:\\GMP-ISE-Review&#39;\n$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;part_ui_e07_shell_history&#39;,&#39;native_shell_split_contract&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = $case\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($proc.ExitCode -ne 0) { throw &quot;$case failed&quot; }\n  if ($case -eq &#39;part_ui_e07_shell_history&#39;) {\n    python (Join-Path $review &#39;tests/verify_shell_sections.py&#39;) $env:GMP_SCREENSHOT_DIR --history\n    if ($LASTEXITCODE -ne 0) { throw &#39;壳片网格核对失败&#39; }\n  }\n  Get-ChildItem $env:GMP_SCREENSHOT_DIR\n}<\/code><\/pre>\n<p>参考 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm\">重新生成部件或装配<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsectionmanage.htm\">截面指派管理器<\/a>。双端实测时在同一几何上编辑第二槽并执行 Feature → Regenerate，记录指派变化。若提示失败，记录恢复选项并验证撤销。多来源拒绝属于本软件的数据保护规则，Abaqus 的实际处理方式待 E01 第 174 项对照。<\/p>\n<p>本次 macOS 只跑两个定向用例。独立 stdio 写入用例另用六特征三片模型测试重建回执。未验证改变支承面、片数改变、跨组迁移、多个部件同时改写共享截面、旧工程缺网格或真实壳求解。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

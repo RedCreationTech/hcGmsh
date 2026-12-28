@@ -1,6 +1,7 @@
 """Verify a targeted Qt recording, then encode chapters and an offline review page."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,7 +23,9 @@ def build(batch, sessions, font, discard_frames=False):
         work = Path(folder).resolve()
         frames, = work.glob("*/steps.txt")
         log = (work / "tour.log").read_text(encoding="utf-8")
-        if name + " PASS" not in log or "FAILED" in log:
+        # A successful rollback test can log the MCP code REGENERATION_FAILED.
+        # Keep rejecting standalone failure markers such as "[tour] FAILED".
+        if name + " PASS" not in log or re.search(r"\bFAILED\b", log):
             raise ValueError(name)
         checks += [name] + [line for line in log.splitlines()
                             if " PASS" in line or "MCP 只读自测通过" in line]

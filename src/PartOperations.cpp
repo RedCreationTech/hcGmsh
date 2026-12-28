@@ -1502,9 +1502,55 @@ class PartOperations final : public QWidget {
     return result;
   }
 
-  // OCCT's Modified history, carried through both trim and reattachment,
-  // is the only evidence of parentage. Neither face order nor closest
-  // centroid identifies the correct sibling in a split shell.
+  // Rebuilding from the base creates an independent BREP. Modified() can
+  // trace a new cut within that BREP, but not from the saved tip to the
+  // rebuilt tip. Require unique geometric overlap within each source group.
+  QList<int> rebuiltShellSources(const ShellRegions &target,
+                                 const TopoDS_Shape &result) {
+    TopoDS_Shape saved;
+    BRep_Builder builder;
+    require(BRepTools::Read(saved, file.toUtf8().constData(), builder),
+            "无法读取原壳面，请检查部件文件");
+    const auto old = freeFaces(saved), next = freeFaces(result);
+    require(old.size() == pieces.names.size() && next.size() == target.names.size(),
+            "重建前后壳面与区域不符");
+    QList<int> sources;
+    for (int j = 0; j < next.size(); ++j) {
+      checkReplay();
+      const auto name = target.names[j];
+      const auto group = target.parent.value(name, name);
+      int source = -1;
+      for (int i = 0; i < old.size(); ++i) {
+        const auto prior = pieces.names[i];
+        if (pieces.parent.value(prior, prior) != group)
+          continue;
+        // Unsplit groups have persistent feature IDs. For disconnected
+        // siblings, boundary contact alone must never transfer properties.
+        if (pieces.byGroup.contains(group)) {
+          BRepAlgoAPI_Common common;
+          common.SetNonDestructive(true);
+          TopTools_ListOfShape arguments, tools;
+          arguments.Append(old[i]);
+          tools.Append(next[j]);
+          common.SetArguments(arguments);
+          common.SetTools(tools);
+          common.Build();
+          require(common.IsDone() && !common.HasErrors(),
+                  "无法核对重建前后的壳面，请复核截面");
+          if (area(common.Shape()) <= 1.e-8)
+            continue;
+        }
+        require(source < 0, "重建后壳片与多个原壳片重叠，无法唯一继承截面和材料方向");
+        source = i;
+      }
+      require(source >= 0, "重建后壳片缺少明确来源，请复核截面和材料方向");
+      sources << source;
+    }
+    return sources;
+  }
+
+  // Direct cuts use OCCT's Modified history through trim and reattachment.
+  // Neither face order nor closest centroid identifies a split sibling.
   QJsonObject transferShellProperties(const ShellRegions &target,
                                       const QList<int> &sources,
                                       QVariantMap &geo, QList<ModelEdit> &edits,
@@ -1557,7 +1603,13 @@ class PartOperations final : public QWidget {
     // when a later assignment overrides it. Leave unrelated parts intact.
     for (auto section : rows(root("Sections"))) {
       const auto before = dataOf(section).value("block");
-      const auto names = tokens(before.toString());
+      // Several parts regenerated from one sketch can share a section.
+      // Compose with earlier staged updates to the same block list.
+      auto staged = std::find_if(edits.begin(), edits.end(), [&](const ModelEdit &e) {
+        return e.kind == "Sections" && e.id == w->model_tree_adapter_->id_for_item(section) &&
+               e.params.contains("block");
+      });
+      const auto names = tokens((staged == edits.end() ? before : staged->params.value("block")).toString());
       QStringList updated;
       for (const auto &key : names) {
         for (const auto &source : pieces.byGroup.value(key, QStringList{key}))
@@ -1567,7 +1619,10 @@ class PartOperations final : public QWidget {
         continue;
       updated.removeDuplicates();
       if (names != updated) {
-        edits << patch(section, {{"block", updated.join(" ")}});
+        if (staged != edits.end())
+          staged->params["block"] = updated.join(" ");
+        else
+          edits << patch(section, {{"block", updated.join(" ")}});
         undo << patch(section, {{"block", before}});
       }
     }
@@ -2029,6 +2084,20 @@ class PartOperations final : public QWidget {
     if (hybrid && !replay)
       regionMap = transferShellProperties(split, sheetSources, geo, edits,
                                           undoSections);
+    if (replay && !pieces.byGroup.isEmpty() && pieces.names != split.names) {
+      const auto props = dataOf(r);
+      bool assigned = false;
+      for (const auto &v : records())
+        assigned |= pieces.names.contains(v.toMap().value("region").toString());
+      for (const auto &field : {"material_axes", "material_angles"})
+        for (const auto &region : props.value(field).toMap().keys())
+          assigned |= pieces.names.contains(region);
+      if (assigned) {
+        require(!split.names.isEmpty(), "重建会移除已指派壳片，请先复核截面和材料方向");
+        regionMap = transferShellProperties(split, rebuiltShellSources(split, result),
+                                            geo, edits, undoSections);
+      }
+    }
     edits << patch(r, geo);
     if (replay && replay->linkedSketch) {
       if (!replay->stageOnly && replay->required != replay->allowed) {
@@ -2054,8 +2123,11 @@ class PartOperations final : public QWidget {
         auto receipt = replay->parts.last().toObject();
         receipt[baseShell ? "region_groups" : "shell_groups"] = QJsonArray::fromStringList(shellGroups);
         receipt["shell_area"] = shellArea;
-        if (!baseShell)
+        if (!baseShell) {
           receipt["shell_face_count"] = int(faceOwners.size());
+          receipt["shell_regions"] = QJsonArray::fromStringList(split.names);
+          receipt["shell_region_map"] = regionMap;
+        }
         replay->parts.replace(replay->parts.size()-1, receipt);
       }
       if (replay->stageOnly) {

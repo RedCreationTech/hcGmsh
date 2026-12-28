@@ -3100,6 +3100,14 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                 std::abs(rebuild["shell_area"].toDouble()-finalArea)<.005,"hybrid replay preview");
           edit.remove("dry_run");
           const auto done=write("cae_sketch_edit",edit)["regeneration"].toArray().first().toObject();
+          if (splitShell) {
+            const auto ids = rebuild["shell_regions"].toArray();
+            check(ids.size() == 3 && ids == done["shell_regions"].toArray() &&
+                      done["shell_region_map"].isObject() &&
+                      done["shell_region_map"] == rebuild["shell_region_map"],
+                  "inconsistent shell replay receipt");
+            qInfo("E07BA PASS stdio sketch regeneration preview and commit, three shell regions");
+          }
           checkGroups(done,splitShell ? 3 : 1);
           check(std::abs(done["volume"].toDouble()-finalVolume)<.01 &&
                 std::abs(done["shell_area"].toDouble()-finalArea)<.005,"wrong rebuilt shape");

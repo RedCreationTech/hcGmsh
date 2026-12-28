@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07az/E07AZ.mp4">E07AZ　带截面壳片再切分与撤销</a><small><a href="p0-e07az/index.html" aria-label="E07AZ 分章播放">分章播放</a></small></span><span><a href="p0-e07ay/E07AY.mp4">E07AY　同组壳片截面指派与装配继承</a><small><a href="p0-e07ay/index.html" aria-label="E07AY 分章播放">分章播放</a></small></span><span><a href="p0-e03o/E03O.mp4">E03O　嵌套装配中的单片壳面集</a><small><a href="p0-e03o/index.html" aria-label="E03O 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ba/E07BA.mp4">E07BA　编辑中间槽后重建壳片指派与材料方向</a><small><a href="p0-e07ba/index.html" aria-label="E07BA 分章播放">分章播放</a></small></span><span><a href="p0-e07az/E07AZ.mp4">E07AZ　带截面壳片再切分与撤销</a><small><a href="p0-e07az/index.html" aria-label="E07AZ 分章播放">分章播放</a></small></span><span><a href="p0-e07ay/E07AY.mp4">E07AY　同组壳片截面指派与装配继承</a><small><a href="p0-e07ay/index.html" aria-label="E07AY 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -916,6 +916,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07az/verification.md">E07AZ 壳片再切分</a> 抑制厚截面，切槽后撤销，恢复并重切。参见 <a href="p0-e07az/index.html#E07AZ-01">00:00.00～01:01.90</a>。</td>
 <td>Windows 核对四面六条记录、两次切削和 MCP 回执。Abaqus 比较再切削后的指派组织、覆盖和抑制状态。</td>
 </tr>
+<tr>
+<td>174</td>
+<td>按 <a href="p0-e07ba/verification.md">E07BA 编辑中间槽</a> 试移后回滚，再平移 0.1 mm 并重新生成。参见 <a href="p0-e07ba/index.html#E07BA-01">00:00.00～00:43.10</a>。</td>
+<td>Windows 核对两条迁移、六条指派及新旧网格。Abaqus 比较中间特征重建后材料方向和截面、冲突提示及可选的恢复操作。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -932,7 +937,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～173 逐行复制</td>
+<td>01～174 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1488,7 +1493,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07ay/E07AY.mp4">整片播放</a>　<a href="p0-e07ay/timeline.json">时间索引</a></small></article><article><span>E07AZ</span><h2>带截面壳片再切分与撤销</h2>
         <small>1 章　·　15 段　·　约 01:02</small>
         <p>抑制厚截面后切槽，撤销并恢复。用 MCP 预演再提交，核对两片继承、重开与装配网格。</p><a href="p0-e07az/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07az/E07AZ.mp4">整片播放</a>　<a href="p0-e07az/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07az/E07AZ.mp4">整片播放</a>　<a href="p0-e07az/timeline.json">时间索引</a></small></article><article><span>E07BA</span><h2>编辑中间槽后重建壳片指派与材料方向</h2>
+        <small>1 章　·　9 段　·　约 00:43</small>
+        <p>移动第二条槽，验证冲突时回滚。核对两片更名、两片不变、六条指派、正 Y 方向和装配网格。</p><a href="p0-e07ba/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07ba/E07BA.mp4">整片播放</a>　<a href="p0-e07ba/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2506,6 +2514,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07az/index.html">E07AZ 实录</a> · <a href="p0-e07az/verification.md">复测</a></td>
 <td>壳片连续开第三条槽，保留抑制和覆盖关系，撤销还原。MCP 预演和提交核对一对二区域映射，重开实测网格。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07ba/index.html">E07BA 实录</a> · <a href="p0-e07ba/verification.md">复测</a></td>
+<td>编辑第二槽的受约束草图，重建第三槽。两个来源冲突时回滚，正常提交后核对六条指派、材料方向、重建与网格。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2579,7 +2592,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、跨历史重建的分片指派和材料轴迁移、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、跨支承面、片数改变及多来源合并时的壳片指派与材料轴迁移、旧网格补建与异源模型的截面继承、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -3183,6 +3196,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsectionmanage.htm">截面指派管理器</a></td>
 <td>抑制、恢复及核对重叠项。切削后核对指派作用的几何。</td>
 <td><a href="p0-e07az/verification.md">E07AZ</a> 桌面切削和 MCP 再切分已验。子面复制规则另需双端对照</td>
+</tr>
+<tr>
+<td>A99</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重新生成部件或装配</a></td>
+<td>编辑上游草图，再生成下游特征，核对截面与失败后的回退</td>
+<td><a href="p0-e07ba/verification.md">E07BA 定向记录</a> · 同组等片数及冲突保护已验，双端待核</td>
 </tr>
 </tbody>
 </table>

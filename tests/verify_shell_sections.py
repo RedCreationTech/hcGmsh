@@ -1,4 +1,4 @@
-"""Check E07AY/E07AZ tour output independently using only Python 3 and the saved files."""
+"""Check E07AY/E07AZ/E07BA tour output independently using only Python 3 and the saved files."""
 import re
 import sys
 from pathlib import Path
@@ -8,10 +8,10 @@ def block(mesh, name):
     return iter(mesh.split("$" + name + "\n")[1].split("$End" + name)[0].splitlines())
 
 
-def verify(directory, recut=False):
+def verify(directory, recut=False, history=False):
     # Match the specific YAML fixture emitted by the tour, not general YAML.
-    case = "recut" if recut else "sections"
-    code = "E07AZ" if recut else "E07AY"
+    case = "history" if history else "recut" if recut else "sections"
+    code = "E07BA" if history else "E07AZ" if recut else "E07AY"
     region_count = 4 if recut else 3
     project = (directory / (case + ".gmp.yaml")).read_text(encoding="utf-8")
     objects = re.split(r"^    - id: ", project, flags=re.M)[1:]
@@ -93,21 +93,29 @@ def verify(directory, recut=False):
             result.append((round(min(y), 5), round(max(y), 5), effective[members[tag]][1], count))
     result.sort()
     print(code, "source mesh Y limits, thickness and triangles", result)
-    upper = [(2, 2.25, 3), (2.75, 6, 3)] if recut else [(2, 6, 3)]
-    assert [r[:3] for r in result] == [(-3, .5, 1), (1, 1.5, 1)] + upper
+    low, high = (1.6, 2.1) if history else (1.5, 2)
+    upper = [(high, 2.25, 3), (2.75, 6, 3)] if recut else [(2, 6, 3)]
+    assert [r[:3] for r in result] == [(-3, .5, 1), (1, low, 1)] + upper
     print(code, "PASS source MSH4 parent +", region_count, "subsets, YAML assignments and triangle nodes")
     return parent, sections, effective
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"]) or not __debug__:
-        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut] (without -O)")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"]) or not __debug__:
+        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history] (without -O)")
     directory = Path(sys.argv[1]).resolve()
     parent, library, before = verify(directory)
-    if "--recut" in sys.argv:
+    if len(sys.argv) == 3:
         group, current, after = verify(directory, True)
         assert (group, current) == (parent, library)
         unchanged = {k: v for k, v in before.items() if v[1] == 1}
         assert unchanged == {k: v for k, v in after.items() if v[1] == 1}
         assert set(before) & set(after) == set(unchanged)
         print("E07AZ PASS preserved source group, section IDs and two thin siblings")
+        if "--history" in sys.argv:
+            new_group, updated, shifted = verify(directory, True, True)
+            assert (new_group, updated) == (parent, library)
+            same = set(after) & set(shifted)
+            assert sorted(after[k][1] for k in same) == [1, 3]
+            assert all(after[k] == shifted[k] for k in same)
+            print("E07BA PASS two changed aliases, two stable aliases, same source and section IDs")

@@ -102,6 +102,7 @@
 | A96 | P1 [模型实例](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-asmconceptsmodelinstancesinp.htm) | 多级引用保留集合所属层级，按子实例区分同一部件的几何面。 | [E03O](p0-e03o/verification.md) 双实例、单片与整组并存，重开网格通过。属性映射待核 |
 | A97 | P1 [指派截面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsection.htm) | 选择区域或集，中键完成视口选择，指定截面。重叠以最后有效项为准，部件指派随实例继承。 | [E07AY](p0-e07ay/verification.md) 独立壳面按组和逐片选择，两层引用网格通过。Skin、偏置、求解与实机差异待核 |
 | A98 | P1 [截面指派管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsectionmanage.htm) | 抑制、恢复及核对重叠项。切削后核对指派作用的几何。 | [E07AZ](p0-e07az/verification.md) 桌面切削和 MCP 再切分已验。子面复制规则另需双端对照 |
+| A99 | P1 [重新生成部件或装配](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 编辑上游草图，再生成下游特征，核对截面与失败后的回退 | [E07BA 定向记录](p0-e07ba/verification.md) · 同组等片数及冲突保护已验，双端待核 |
 
 ## 后续核验范围
 
