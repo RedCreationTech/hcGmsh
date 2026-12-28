@@ -6567,6 +6567,13 @@ class CaeWorkspace : public QObject {
         }
         for (const auto &row : section.plies) {
           const auto ply = row.toMap();
+          if (ply.contains("element_angle")) {
+            const auto field = ply.value("element_angle").toMap();
+            lines.last() += QString(" · 层 %1 旋转角场 %2（默认 %3°）")
+                                .arg(ply.value("name").toString(),
+                                     field.value("name").toString())
+                                .arg(field.value("default").toDouble());
+          }
           if (ply.contains("element_thickness")) {
             const auto field = ply.value("element_thickness").toMap();
             lines.last() += QString(" · 层 %1 厚度场 %2（默认 %3）")
@@ -6595,13 +6602,15 @@ class CaeWorkspace : public QObject {
         if (!s.elementField.isEmpty())
           usedFields.insert(s.elementField);
         for (const auto &row : s.plies) {
-          auto field = element_thickness::key(row.toMap());
-          if (!field.isEmpty())
-            usedFields.insert(field);
+          for (bool angle : {false, true}) {
+            auto field = element_thickness::key(row.toMap(), angle);
+            if (!field.isEmpty())
+              usedFields.insert(field);
+          }
         }
       }
       if (!usedFields.empty() &&
-          usedFields.size() == props.thicknessFields.size()) {
+          usedFields.size() == props.scalarFields.size()) {
         ignored.removeAll("*DISTRIBUTIONTABLE");
         ignored.removeAll("*DISTRIBUTION");
       }

@@ -1,0 +1,56 @@
+part_ui_e07_ply_rotation
+E07BZ PASS angle presets, uniform, distribution, invalid rotation, cancel, preview and roundtrip
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 0
+part_ui_e07_ply_rotation PASS
+E07BZ PASS stdio 2025-03-26 54 tools
+E07BZ PASS axis on draw, edit and revolve
+E07BZ PASS construction_line on draw and axis_entity_id on revolve
+E07BZ PASS keep_changes_for advertises failure details and exact IDs
+E07BZ PASS machining parent IDs advertised
+E07BZ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BZ PASS pitch, flip_pitch, normal_to_path optional
+E07BZ PASS optional shape Solid/Shell
+E07BZ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BZ PASS mixed face groups and shell area advertised
+E07BZ PASS optional allow_shell_split and shell_face_count
+E07BZ PASS stdio face identity, effective section and change map advertised
+E07BZ PASS stdio regeneration shell region list and migration map advertised
+E07BZ PASS shell conflict rule advertised
+E07BZ PASS reference axis, additional rotation and linked feature advertised
+E07BZ PASS pure shell query, normal and projected directions advertised
+E07BZ PASS curved shell reference samples, local axes and material_error advertised
+E07BZ PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BZ PASS three datum system types and defining axes advertised
+E07BZ PASS optional material_probe accepts 1 to 32 triples on read only
+E07BZ PASS shell datum link, system and varying reference axes advertised
+E07BZ PASS face-level polar contacts and segment endpoints advertised
+E07BZ PASS effective shell normal and original geometry advertised
+E07BZ PASS orphan shell metadata advertised
+E07BZ PASS M3D membrane metadata advertised
+E07BZ PASS mixed surfaces and solids metadata advertised
+E07BZ PASS section fields and source units advertised
+E07BZ PASS composite shell metadata advertised
+E07BZ PASS preintegration metadata advertised
+E07BZ PASS nodal thickness metadata advertised
+E07BZ PASS element thickness metadata advertised
+E07BZ PASS ply-specific thickness metadata advertised
+E07BZ PASS ply rotation metadata advertised
+E07BZ Sections QJsonObject({"block":"SKIN","cae_section":true,"element_thickness":{"default":0.625,"name":"ShellGauge","overrides":{"21":1.75}},"layup":"Shield","plies":[{"angle":0,"element_angle":{"default":0,"name":"OuterSpin","overrides":{"21":-30},"quantity":"ANGLE"},"element_thickness":{"default":0.25,"name":"OuterGauge","overrides":{"21":0.5}},"integration_points":3,"material":"Alloy","name":"Outer","thickness":0.25},{"angle":45,"integration_points":3,"material":"Foil","name":"Inner","thickness":0.5}],"section_integration":"SIMPSON","symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BZ Back QJsonObject({"block":"BACK","cae_section":true,"integration_points":7,"material":"Alloy","thickness":0.625,"type":"ShellSection"})
+E07BZ preview element=21 bottom=-1.125 interface=0.375 top=1.125 outer=-30 inner=-62.5
+E07BZ Sections QJsonObject({"block":"SKIN","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","plies":[{"angle":0,"element_angle":{"default":0,"name":"OuterSpin","overrides":{"21":-30},"quantity":"ANGLE"},"element_thickness":{"default":0.25,"name":"OuterGauge","overrides":{"21":0.5}},"material":"Alloy","name":"Outer","thickness":0.25},{"angle":12.5,"element_angle":{"default":12.5,"name":"InnerSpin","overrides":{"21":-62.5},"quantity":"ANGLE"},"element_thickness":{"default":0.5,"name":"InnerGauge","overrides":{"21":0.25}},"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"element_thickness":{"default":0.2,"name":"FoilGauge","overrides":{"42":0.3}},"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BZ Back QJsonObject({"block":"BACK","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","thickness":0.625,"type":"ShellSection"})
+E07BZ prompt 选择要反向的壳与膜单元 · 已选 1 · 编号 21 · 中键完成
+E07BZ MCP 21 a33e7bb0c527c7df2468305466edae3d41237a0dcd55ea5133d0ffdef1a58f17
+E07BZ MCP 21 a33e7bb0c527c7df2468305466edae3d41237a0dcd55ea5133d0ffdef1a58f17
+E07BZ Sections QJsonObject({"block":"SKIN","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","plies":[{"angle":0,"element_angle":{"default":0,"name":"OuterSpin","overrides":{"21":-30},"quantity":"ANGLE"},"element_thickness":{"default":0.25,"name":"OuterGauge","overrides":{"21":0.5}},"material":"Alloy","name":"Outer","thickness":0.25},{"angle":12.5,"element_angle":{"default":12.5,"name":"InnerSpin","overrides":{"21":-62.5},"quantity":"ANGLE"},"element_thickness":{"default":0.5,"name":"InnerGauge","overrides":{"21":0.25}},"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"element_thickness":{"default":0.2,"name":"FoilGauge","overrides":{"42":0.3}},"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BZ Back QJsonObject({"block":"BACK","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","thickness":0.625,"type":"ShellSection"})
+E07BZ reimport changed.inp · 27 个节点 · 1 个体单元 · 4 个壳与膜单元 · S4/S8R/M3D4/C3D8/M3D3 · 0 个未指派
+E07BZ Sections QJsonObject({"block":"SKIN","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","plies":[{"angle":0,"element_angle":{"default":0,"name":"OuterSpin","overrides":{"21":-30},"quantity":"ANGLE"},"element_thickness":{"default":0.25,"name":"OuterGauge","overrides":{"21":0.5}},"material":"Alloy","name":"Outer","thickness":0.25},{"angle":12.5,"element_angle":{"default":12.5,"name":"InnerSpin","overrides":{"21":-62.5},"quantity":"ANGLE"},"element_thickness":{"default":0.5,"name":"InnerGauge","overrides":{"21":0.25}},"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"element_thickness":{"default":0.2,"name":"FoilGauge","overrides":{"42":0.3}},"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BZ Back QJsonObject({"block":"BACK","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","thickness":0.625,"type":"ShellSection"})
+E07BZ Sections QJsonObject({"block":"SKIN","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"SMEAR_ALL_LAYERS","integration_method":"BEFORE_ANALYSIS","layup":"Shield","plies":[{"angle":0,"element_angle":{"default":0,"name":"OuterSpin","overrides":{"21":-30},"quantity":"ANGLE"},"element_thickness":{"default":0.25,"name":"OuterGauge","overrides":{"21":0.5}},"material":"Alloy","name":"Outer","thickness":0.25},{"angle":12.5,"element_angle":{"default":12.5,"name":"InnerSpin","overrides":{"21":-62.5},"quantity":"ANGLE"},"element_thickness":{"default":0.5,"name":"InnerGauge","overrides":{"21":0.25}},"material":"Foil","name":"Inner","thickness":0.5}],"symmetric":false,"thickness":0.75,"type":"ShellSection"}) QJsonObject({"block":"FILM","cae_section":true,"element_thickness":{"default":0.2,"name":"FoilGauge","overrides":{"42":0.3}},"material":"Foil","thickness":0.2,"type":"MembraneSection"}) QJsonObject({"block":"CORE","cae_section":true,"material":"Alloy","type":"SolidSection"})
+E07BZ Back QJsonObject({"block":"BACK","cae_section":true,"element_thickness":{"default":0.875,"name":"ShellGauge","overrides":{"21":2.25}},"idealization":"BENDING","integration_method":"BEFORE_ANALYSIS","material":"Alloy","thickness":0.625,"type":"ShellSection"})
+2: E07BZ PASS ANGLE, signed and zero, defaults and ELSET precedence, LENGTH separation, symmetry, shared update and roundtrip
+100% tests passed out of 1

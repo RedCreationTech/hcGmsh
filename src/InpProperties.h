@@ -128,7 +128,7 @@ struct InpProperties {
     QStringList fields;
   };
   QList<ThicknessRow> thicknessRows;
-  QMap<QString, element_thickness::Definition> thicknessFields;
+  QMap<QString, element_thickness::Definition> scalarFields;
   QMap<QString, QString> distributionTables;
   // Resolve labels only after mesh parsing, so that NSETs, element order
   // and midside nodes come from the same connectivity used by the viewport.
@@ -140,7 +140,7 @@ struct InpProperties {
       if (assembly)
         throw std::runtime_error("装配中单元分布需要分部件导入");
       if (!resolved.contains(key))
-        resolved[key] = thicknessFields.value(key).resolve(sets, elements);
+        resolved[key] = scalarFields.value(key).resolve(sets, elements);
       return resolved.value(key);
     };
     for (auto &s : sections) {
@@ -148,10 +148,12 @@ struct InpProperties {
         s.elementValues = resolveField(s.elementField);
       for (auto &row : s.plies) {
         auto ply = row.toMap();
-        auto key = element_thickness::key(ply);
-        if (key.isEmpty())
-          continue;
-        ply["element_thickness"] = resolveField(key);
+        for (bool angle : {false, true}) {
+          auto key = element_thickness::key(ply, angle);
+          if (!key.isEmpty())
+            ply[angle ? "element_angle" : "element_thickness"] =
+                resolveField(key);
+        }
         row = ply;
       }
     }
@@ -465,12 +467,12 @@ struct InpProperties {
           activeField = label.toUpper();
           auto table = options.take("TABLE").toUpper();
           if (!element_thickness::validName(label) ||
-              result.thicknessFields.contains(activeField) ||
+              result.scalarFields.contains(activeField) ||
               !element_thickness::validName(table) ||
               options.take("LOCATION").toUpper() != "ELEMENT" ||
               !options.empty())
             return fail("请提供唯一的单元分布名称、位置和分布表");
-          result.thicknessFields[activeField] = {label, table};
+          result.scalarFields[activeField] = {label, table};
         } else if (card == "*NODALTHICKNESS") {
           generateThickness = options.contains("GENERATE");
           if (!options.take("GENERATE").isEmpty() || !options.empty())
@@ -586,10 +588,11 @@ struct InpProperties {
       }
       if (card == "*DISTRIBUTIONTABLE") {
         auto &kind = result.distributionTables[activeTable];
-        if (!kind.isEmpty() || raw.toUpper().remove(' ').remove(
-                                   QRegularExpression(",$")) != "LENGTH")
-          return fail("厚度分布表应为单列 LENGTH");
-        kind = "LENGTH";
+        const auto column =
+            raw.toUpper().remove(' ').remove(QRegularExpression(",$"));
+        if (!kind.isEmpty() || (column != "LENGTH" && column != "ANGLE"))
+          return fail("分布表应为单列 LENGTH 或 ANGLE");
+        kind = column;
         continue;
       }
       if (card == "*DISTRIBUTION") {
@@ -597,20 +600,21 @@ struct InpProperties {
         while (!f.empty() && f.last().trimmed().isEmpty())
           f.removeLast();
         if (f.size() != 2)
-          return fail("单元厚度分布需要编号或单元集及厚度两列");
-        auto &field = result.thicknessFields[activeField];
+          return fail("单元分布需要编号或单元集及数值两列");
+        auto &field = result.scalarFields[activeField];
         auto key = f[0].trimmed();
-        double thickness = f[1].replace('D', 'E').toDouble();
-        if (!element_thickness::positive(thickness))
-          return fail("单元厚度必须为有限正数");
+        bool ok = false;
+        const double scalar = f[1].replace('D', 'E').toDouble(&ok);
+        if (!ok || !std::isfinite(scalar))
+          return fail("分布值必须为有限数");
         if (key.isEmpty()) {
-          if (field.fallback > 0)
-            return fail("默认厚度只能定义一次");
-          field.fallback = thickness;
+          if (std::isfinite(field.fallback))
+            return fail("默认值只能定义一次");
+          field.fallback = scalar;
         } else {
-          if (field.fallback <= 0)
-            return fail("首行须留空编号并指定默认厚度");
-          field.entries.append({key, thickness});
+          if (!std::isfinite(field.fallback))
+            return fail("首行须留空编号并指定默认值");
+          field.entries.append({key, scalar});
         }
         continue;
       }
@@ -655,12 +659,16 @@ struct InpProperties {
           auto angle = fields.value(3).isEmpty()
                            ? 0.
                            : numeric(fields.at(3)).toDouble(&ok);
-          if (!ok || !std::isfinite(angle))
-            return fail("铺层仅支持数值角度");
+          const bool angleField =
+              !ok && element_thickness::validName(fields.value(3));
+          if (!angleField && (!ok || !std::isfinite(angle)))
+            return fail("铺层旋转角需要有限数或角度分布名");
           QVariantMap ply{{"material", fields[2]},
                           {"thickness", thickness},
                           {"angle", angle},
                           {"name", fields.value(4)}};
+          if (angleField)
+            ply["angle_field"] = fields[3].toUpper();
           if (byField)
             ply["thickness_field"] = fields[0].toUpper();
           if (!s.preintegrated)
@@ -755,36 +763,48 @@ struct InpProperties {
           return fail(m.name + " · " + why);
       }
     }
-    for (const auto &field : result.thicknessFields) {
-      if (field.fallback <= 0 ||
-          result.distributionTables.value(field.table) != "LENGTH")
-        return fail("缺少默认厚度或 LENGTH 分布表 · " + field.name);
+    // A field can precede its table. Delay dimensional checks until both are
+    // known.
+    for (auto &field : result.scalarFields) {
+      const auto kind = result.distributionTables.value(field.table);
+      if (kind.isEmpty() || !std::isfinite(field.fallback))
+        return fail("缺少默认值或分布表 · " + field.name);
+      field.angle = kind == "ANGLE";
+      if (!field.angle &&
+          (field.fallback <= 0 ||
+           std::any_of(field.entries.cbegin(), field.entries.cend(),
+                       [](auto &entry) { return entry.second <= 0; })))
+        return fail("厚度分布必须为有限正数 · " + field.name);
     }
     QSet<QString> reserved, assigned;
     for (auto &s : result.sections) {
       if (!s.elementField.isEmpty() &&
-          !result.thicknessFields.contains(s.elementField)) {
+          (!result.scalarFields.contains(s.elementField) ||
+           result.scalarFields.value(s.elementField).angle)) {
         startLine = line = s.sourceLine;
-        return fail("截面引用的单元分布不存在 · " + s.elementField);
+        return fail("截面需要单元厚度分布 LENGTH · " + s.elementField);
       }
       if (s.type == "MembraneSection" && s.distributed())
         s.thickness =
-            s.nodal ? 1.
-                    : result.thicknessFields.value(s.elementField).fallback;
+            s.nodal ? 1. : result.scalarFields.value(s.elementField).fallback;
       if (s.composite) {
         startLine = line = s.sourceLine;
         for (auto &row : s.plies) {
           auto ply = row.toMap();
-          if (ply.contains("thickness_field")) {
-            const auto label = ply.take("thickness_field").toString();
-            if (!result.thicknessFields.contains(label))
-              return fail("找不到铺层厚度分布 " + label);
-            const auto &def = result.thicknessFields[label];
-            ply["element_thickness"] =
-                QVariantMap{{"name", def.name},
-                            {"default", def.fallback},
-                            {"overrides", QVariantMap{}}};
-            ply["thickness"] = def.fallback;
+          for (bool angle : {false, true}) {
+            const auto label =
+                ply.take(angle ? "angle_field" : "thickness_field").toString();
+            if (label.isEmpty())
+              continue;
+            if (!result.scalarFields.contains(label) ||
+                result.scalarFields.value(label).angle != angle)
+              return fail(
+                  QString(angle ? "铺层需要 ANGLE 分布，暂不支持命名方向 · "
+                                : "铺层需要 LENGTH 分布 · ") +
+                  label);
+            const auto &def = result.scalarFields[label];
+            ply[angle ? "element_angle" : "element_thickness"] = def.field();
+            ply[angle ? "angle" : "thickness"] = def.fallback;
           }
           auto key = ply["material"].toString().toUpper();
           if (!result.materials.contains(key))

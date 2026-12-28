@@ -143,7 +143,7 @@ inline QString validate(const QVariantMap &data, double &total) {
       return prefix + "总厚度超限";
     const auto angle = p.value("angle").toDouble(&ok);
     if (!ok || !std::isfinite(angle))
-      return prefix + "请输入有限角度，暂不支持方向名或分布";
+      return prefix + "请输入有限角度，或选择旋转角分布";
     if (before(data)) {
       if (p.contains("integration_points"))
         return prefix + "分析前积分不接受层积分点";
@@ -190,7 +190,10 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
     QStringList fields{
         field.empty() ? number(p["thickness"]) : field.value("name").toString(),
         before(data) ? QString() : p["integration_points"].toString(),
-        p["material"].toString(), number(p["angle"])};
+        p["material"].toString(),
+        p.contains("element_angle")
+            ? p.value("element_angle").toMap().value("name").toString()
+            : number(p["angle"])};
     if (!p["name"].toString().isEmpty())
       fields << p["name"].toString();
     result << fields.join(", ");

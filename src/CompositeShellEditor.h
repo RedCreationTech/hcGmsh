@@ -1,5 +1,6 @@
 #pragma once
 #include "ShellPlies.h"
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -51,6 +52,7 @@ public:
 // The field belongs to the section draft. Accepting the field dialog
 // must not modify the document until the outer section is committed.
 class ThicknessEditor final : public QWidget {
+  const bool rotation;
   QVariantMap draft;
   element_thickness::Fields fields;
   QComboBox *picker = new QComboBox;
@@ -63,7 +65,8 @@ class ThicknessEditor final : public QWidget {
     picker->clear();
     picker->addItem("新建离散场…", "");
     for (auto it = fields.cbegin(); it != fields.cend(); ++it)
-      picker->addItem(it.value().value("name").toString() + " (D)", it.key());
+      if (element_thickness::angular(it.value()) == rotation)
+        picker->addItem(it.value().value("name").toString() + " (D)", it.key());
     picker->setCurrentIndex(qMax(0, picker->findData(key)));
     updateLabel();
   }
@@ -86,9 +89,9 @@ public:
   ThicknessEditor(
       const QVariantMap &original,
       std::function<QList<int>(bool, QMap<int, QList<int>> *)> labels,
-      const element_thickness::Fields &available)
-      : draft(original.value("nodal_thickness").toMap()), fields(available),
-        domain(labels) {
+      const element_thickness::Fields &available, bool angle = false)
+      : rotation(angle), draft(original.value("nodal_thickness").toMap()),
+        fields(available), domain(labels) {
     auto line = new QHBoxLayout(this);
     line->setContentsMargins(0, 0, 0, 0);
     line->addWidget(mode);
@@ -99,10 +102,12 @@ public:
     mode->setObjectName("thicknessDistribution");
     edit->setObjectName("editThicknessField");
     edit->setAutoDefault(false);
-    mode->setCurrentIndex(!draft.empty()                           ? 2
-                          : original.contains("element_thickness") ? 1
-                                                                   : 0);
-    selectField(original.value("element_thickness")
+    mode->setCurrentIndex(
+        !draft.empty() ? 2
+        : original.contains(rotation ? "element_angle" : "element_thickness")
+            ? 1
+            : 0);
+    selectField(original.value(rotation ? "element_angle" : "element_thickness")
                     .toMap()
                     .value("name")
                     .toString()
@@ -131,8 +136,10 @@ public:
       dialog->setWindowTitle("编辑离散场");
       auto f = new QFormLayout(dialog);
       auto uniform = window()->findChild<QLineEdit *>("sectionSize");
-      const auto initial =
-          uniform ? uniform->text() : original.value("thickness", 1).toString();
+      const auto initial = rotation ? original.value("angle", 0).toString()
+                           : uniform
+                               ? uniform->text()
+                               : original.value("thickness", 1).toString();
       QLineEdit *name = nullptr, *fallback = nullptr;
       if (byElement) {
         int serial = 1;
@@ -146,16 +153,21 @@ public:
         f->addRow("名称", name);
         fallback = new QLineEdit(current.value("default", initial).toString());
         fallback->setObjectName("elementDefault");
-        f->addRow("默认厚度", fallback);
+        f->addRow(rotation ? "默认旋转角 (°)" : "默认厚度", fallback);
       }
       f->addRow("位置", new QLabel(byElement ? "单元" : "节点"));
-      f->addRow("数据类型", new QLabel("标量 · 总厚度"));
+      f->addRow("数据类型",
+                new QLabel(rotation                     ? "标量 · 旋转角（度）"
+                           : original.contains("angle") ? "标量 · 铺层厚度"
+                                                        : "标量 · 总厚度"));
       auto table = new QTableWidget(ids.size(), 2);
-      table->setObjectName(byElement ? "elementThicknessData"
-                                     : "nodalThicknessData");
-      table->setHorizontalHeaderLabels(
-          {byElement ? "单元编号" : "节点编号",
-           byElement ? "厚度（留空用默认值）" : "厚度"});
+      table->setObjectName(rotation    ? "elementAngleData"
+                           : byElement ? "elementThicknessData"
+                                       : "nodalThicknessData");
+      table->setHorizontalHeaderLabels({byElement ? "单元编号" : "节点编号",
+                                        rotation    ? "旋转角 °（留空用默认值）"
+                                        : byElement ? "厚度（留空用默认值）"
+                                                    : "厚度"});
       table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
       table->verticalHeader()->hide();
       table->setMinimumSize(335, 245);
@@ -198,8 +210,9 @@ public:
                 name->setFocus();
                 return;
               }
-              if (!element_thickness::positive(fallback->text().toDouble())) {
-                note->setText("默认厚度必须为有限正数");
+              if (!element_thickness::validScalar(fallback->text(), rotation)) {
+                note->setText(rotation ? "默认旋转角必须为有限数"
+                                       : "默认厚度必须为有限正数");
                 fallback->setFocus();
                 fallback->selectAll();
                 return;
@@ -209,15 +222,16 @@ public:
               const auto key = table->item(i, 0)->text();
               if (byElement && table->item(i, 1)->text().trimmed().isEmpty())
                 continue;
-              double value = table->item(i, 1)->text().toDouble();
-              if (!(value > 0) || !std::isfinite(value)) {
+              const auto value = table->item(i, 1)->text();
+              if (!element_thickness::validScalar(value, rotation)) {
                 table->setCurrentCell(i, 1);
                 table->setFocus();
                 note->setText((byElement ? "单元 " : "节点 ") + key +
-                              " 的厚度必须为有限正数");
+                              (rotation ? " 的旋转角必须为有限数"
+                                        : " 的厚度必须为有限正数"));
                 return;
               }
-              next[key] = value;
+              next[key] = value.toDouble();
             }
             if (byElement) {
               auto label = name->text().trimmed();
@@ -225,6 +239,8 @@ public:
                   {"name", label},
                   {"default", fallback->text().toDouble()},
                   {"overrides", next}};
+              if (rotation)
+                fields[label.toUpper()]["quantity"] = "ANGLE";
               selectField(label.toUpper());
             } else {
               draft = next;
@@ -242,22 +258,44 @@ public:
     domain(false, &result);
     return result;
   }
-  void editPly(const QVariantMap &ply, bool symmetric,
+  void editPly(const QVariantMap &ply, bool symmetric, bool angle,
                std::function<void(QString, QString)> commit) {
     auto dialog = new QDialog(this);
-    dialog->setWindowTitle("编辑厚度");
+    dialog->setWindowTitle(angle ? "编辑旋转角" : "编辑厚度");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     auto form = new QFormLayout(dialog);
-    auto selector = new ThicknessEditor(ply, domain, fields);
+    auto selector = new ThicknessEditor(ply, domain, fields, angle);
     selector->mode->hide();
     selector->picker->setObjectName("plyFieldPicker");
     selector->edit->setObjectName("plyFieldEdit");
-    auto uniform = new QRadioButton("指定值");
+    auto choices = new QButtonGroup(dialog);
+    auto uniform = new QRadioButton(angle ? "均匀" : "指定值");
+    choices->addButton(uniform);
+    QRadioButton *initialChoice = uniform;
+    if (angle) {
+      auto presets = new QHBoxLayout;
+      form->addRow("预设角度", presets);
+      bool valid = false;
+      const double previous = ply.value("angle").toDouble(&valid);
+      for (int degrees : {0, 45, 90, -45}) {
+        auto preset = new QRadioButton(QString::number(degrees) + "°");
+        preset->setProperty("degrees", degrees);
+        preset->setObjectName("plyAngle" + QString::number(degrees));
+        choices->addButton(preset);
+        presets->addWidget(preset);
+        if (valid && previous == degrees)
+          initialChoice = preset;
+      }
+    }
     uniform->setObjectName("plySpecifyValue");
-    auto varying = new QRadioButton("分布");
+    auto varying = new QRadioButton(angle ? "离散场" : "分布");
+    choices->addButton(varying);
     varying->setObjectName("plyDistribution");
-    auto value = new QLineEdit(ply.value("thickness").toString());
-    value->setObjectName("plyUniformThickness");
+    auto value =
+        new QLineEdit(ply.value(angle ? "angle" : "thickness").toString());
+    value->setObjectName(angle ? "plyUniformAngle" : "plyUniformThickness");
+    if (angle)
+      value->setPlaceholderText("旋转角（度）");
     form->addRow(uniform, value);
     form->addRow(varying, selector);
     auto note = new QLabel;
@@ -273,17 +311,17 @@ public:
     // Keep the scalar field picker visible even when specifying a value.
     const bool initial = selector->element();
     selector->mode->setCurrentIndex(1);
-    (initial ? varying : uniform)->setChecked(true);
-    connect(varying, &QRadioButton::toggled, dialog, sync);
+    (initial ? varying : initialChoice)->setChecked(true);
+    connect(choices, &QButtonGroup::buttonToggled, dialog, sync);
     sync();
     auto buttons =
         new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto ok = buttons->button(QDialogButtonBox::Ok);
     ok->setText("确定");
-    ok->setObjectName("plyThicknessOk");
+    ok->setObjectName(angle ? "plyAngleOk" : "plyThicknessOk");
     auto cancel = buttons->button(QDialogButtonBox::Cancel);
     cancel->setText("取消");
-    cancel->setObjectName("plyThicknessCancel");
+    cancel->setObjectName(angle ? "plyAngleCancel" : "plyThicknessCancel");
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
@@ -298,8 +336,13 @@ public:
         selectField(picker->currentData().toString());
         commit(key, pick.value("default").toString());
       } else {
-        if (!element_thickness::positive(value->text().toDouble())) {
-          note->setText("厚度必须为有限正数");
+        if (angle && !uniform->isChecked()) {
+          commit({}, choices->checkedButton()->property("degrees").toString());
+          dialog->accept();
+          return;
+        }
+        if (!element_thickness::validScalar(value->text(), angle)) {
+          note->setText(angle ? "旋转角必须为有限数" : "厚度必须为有限正数");
           value->setFocus();
           return;
         }
@@ -348,7 +391,7 @@ class CompositeShellEditor final : public QTabWidget {
   ShellIntegrationMethod *method;
   ThicknessEditor *distribution;
 
-  void setThickness(QTableWidgetItem *item, QString key, QString value) {
+  void setPlyCell(QTableWidgetItem *item, QString key, QString value) {
     const QSignalBlocker guard(table);
     item->setData(Qt::UserRole, key);
     item->setFlags(item->flags().setFlag(Qt::ItemIsEditable, key.isEmpty()));
@@ -356,8 +399,12 @@ class CompositeShellEditor final : public QTabWidget {
                       ? value
                       : distribution->field(key).value("name").toString() +
                             " (D)");
-    item->setToolTip(
-        key.isEmpty() ? "" : QString("默认厚度 %1 · 右键编辑厚度").arg(value));
+    item->setToolTip(key.isEmpty()
+                         ? ""
+                         : QString(item->column() == 2
+                                       ? "默认旋转角 %1° · 右键编辑旋转角"
+                                       : "默认厚度 %1 · 右键编辑厚度")
+                               .arg(value));
   }
   void insert(int i, QVariantMap p = {}) {
     changing = true;
@@ -373,9 +420,12 @@ class CompositeShellEditor final : public QTabWidget {
     };
     set(1, "thickness", "1");
     if (p.contains("element_thickness"))
-      setThickness(table->item(i, 1), element_thickness::key(p),
-                   p.value("thickness").toString());
+      setPlyCell(table->item(i, 1), element_thickness::key(p),
+                 p.value("thickness").toString());
     set(2, "angle", "0");
+    if (p.contains("element_angle"))
+      setPlyCell(table->item(i, 2), element_thickness::key(p, true),
+                 p.value("angle").toString());
     set(3, "integration_points", gauss->isChecked() ? "2" : "3");
     int id = 1;
     if (!p.contains("name"))
@@ -397,13 +447,17 @@ class CompositeShellEditor final : public QTabWidget {
     const auto plies = p["plies"].toList();
     double total = 0;
     const bool variable = element_thickness::variablePlies(plies);
-    if (variable)
+    for (int col : {1, 2}) {
+      bool named =
+          std::any_of(plies.cbegin(), plies.cend(), [col](const auto &row) {
+            return row.toMap().contains(col == 2 ? "element_angle"
+                                                 : "element_thickness");
+          });
       table->horizontalHeader()->setSectionResizeMode(
-          1, QHeaderView::ResizeToContents);
-    else
-      table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+          col, named ? QHeaderView::ResizeToContents : QHeaderView::Stretch);
+    }
     sym->setEnabled(!variable);
-    sym->setToolTip(variable ? "单层分布厚度不能使用自动对称" : "");
+    sym->setToolTip(variable ? "铺层厚度或旋转角使用离散场时不能自动对称" : "");
     auto why = shell_plies::validate(p, total);
     if (!lastIssue.isEmpty() && lastIssue != why) {
       auto error = window()->findChild<QLabel *>("sectionOkError");
@@ -414,7 +468,7 @@ class CompositeShellEditor final : public QTabWidget {
     setTabEnabled(1, why.isEmpty());
     const int count = int(plies.size()) * (sym->isChecked() ? 2 : 1);
     status->setText(why.isEmpty()
-                        ? QString((distribution->distributed() || variable)
+                        ? QString((distribution->distributed())
                                       ? "%1 层    基准总厚 %2 · 按局部厚度缩放"
                                       : "%1 层    总厚度 %2")
                               .arg(count)
@@ -454,8 +508,9 @@ class CompositeShellEditor final : public QTabWidget {
             ply.value("element_thickness").toMap().value("name").toString();
       for (auto text : QStringList{
                mirrored ? "Sym_" + label : label, ply["material"].toString(),
-               ply["angle"].toString(), QString::number(z, 'g', 10),
-               QString::number(top, 'g', 10)}) {
+               QString::number(element_thickness::at(ply, element, true), 'g',
+                               12),
+               QString::number(z, 'g', 10), QString::number(top, 'g', 10)}) {
         auto item = new QTableWidgetItem(text);
         item->setToolTip(text);
         item->setBackground(mirrored ? QColor("#e4f1fb") : QColor("#ecf7f0"));
@@ -504,14 +559,14 @@ public:
       setCurrentIndex(0);
       refresh();
     };
-    f->addRow(
-        new QLabel("从底面开始逐层输入。右键编辑厚度，或插入、删除铺层。"));
+    f->addRow(new QLabel(
+        "从底面开始逐层输入。右键编辑厚度、旋转角，或插入、删除铺层。"));
     table->setObjectName("plyTable");
     table->setHorizontalHeaderLabels(
-        {"材料", "厚度", "方向角 (°)", "积分点", "层名"});
+        {"材料", "厚度", "旋转角 (°)", "积分点", "层名"});
     preview->setObjectName("plyStack");
     preview->setHorizontalHeaderLabels(
-        {"层名（顶→底）", "材料", "方向角 (°)", "底面位置", "顶面位置"});
+        {"层名（顶→底）", "材料", "旋转角 (°)", "底面位置", "顶面位置"});
     preview->setEditTriggers(QAbstractItemView::NoEditTriggers);
     for (auto t : {table, preview}) {
       t->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
@@ -532,21 +587,30 @@ public:
               auto remove = menu.addAction("删除行");
               before->setEnabled(i >= 0);
               remove->setEnabled(i >= 0);
-              QAction *thickness = nullptr;
-              if (i >= 0 && table->columnAt(pos.x()) == 1) {
+              QAction *edit = nullptr;
+              const int column = table->columnAt(pos.x());
+              const bool angle = column == 2;
+              if (i >= 0 && (angle || column == 1)) {
                 menu.addSeparator();
-                thickness = menu.addAction("编辑厚度…");
-                thickness->setObjectName("editPlyThickness");
+                edit = menu.addAction(angle ? "编辑旋转角…" : "编辑厚度…");
+                edit->setObjectName(angle ? "editPlyAngle"
+                                          : "editPlyThickness");
               }
               auto chosen = menu.exec(table->viewport()->mapToGlobal(pos));
-              if (thickness && chosen == thickness) {
+              if (edit && chosen == edit) {
                 auto ply = values().value("plies").toList().at(i).toMap();
-                distribution->editPly(ply, sym->isChecked(),
-                                      [this, i](QString key, QString value) {
-                                        setThickness(table->item(i, 1), key,
-                                                     value);
-                                        refresh();
-                                      });
+                distribution->editPly(
+                    ply, sym->isChecked(), angle,
+                    [this, i, column](QString key, QString value) {
+                      setPlyCell(table->item(i, column), key, value);
+                      if (!key.isEmpty())
+                        for (int j = 0; j < table->rowCount(); ++j) {
+                          auto cell = table->item(j, column);
+                          if (cell->data(Qt::UserRole).toString() == key)
+                            setPlyCell(cell, key, value);
+                        }
+                      refresh();
+                    });
               }
               if (chosen == before)
                 insert(i);
@@ -663,11 +727,13 @@ public:
                       {"thickness", numeric(1)},
                       {"angle", numeric(2)},
                       {"name", text(4)}};
-      auto key = table->item(i, 1)->data(Qt::UserRole).toString();
-      if (!key.isEmpty()) {
+      for (int col : {1, 2}) {
+        auto key = table->item(i, col)->data(Qt::UserRole).toString();
+        if (key.isEmpty())
+          continue;
         const auto field = distribution->field(key);
-        ply["element_thickness"] = field;
-        ply["thickness"] = field.value("default");
+        ply[col == 2 ? "element_angle" : "element_thickness"] = field;
+        ply[col == 2 ? "angle" : "thickness"] = field.value("default");
       }
       if (!method->before->isChecked())
         ply["integration_points"] = ok ? QVariant(n) : QVariant(text(3));

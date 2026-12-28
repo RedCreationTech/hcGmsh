@@ -2086,6 +2086,72 @@ int main(int argc, char** argv) {
                                  {{4, {1, 2, 3}}, {6, {4, 5, 6}}},
                                  {{1, {}}, {2, {}}, {3, {}}}, false);
         CHECK(nodalLayer.sections[0].nodalValues.size() == 3);
+        const QByteArray twist =
+            "*Distribution,name=Twist,location=element,table=AT\n,0\nTip,-"
+            "3D1\n6,22.5\n*Distribution Table,name=AT\nANGLE,\n";
+        for (auto head : {QByteArray("*Shell Section,elset=S,"), general}) {
+          auto input = head +
+                       "composite,layup=Panel\nGauge,,A,Twist,Outer\n0.5,,A,"
+                       "twist,Inner\n" +
+                       fields + twist;
+          auto data = bind(input).sections.first().parameters({}, "S");
+          auto stack = data["plies"].toList();
+          CHECK(stack.size() == 2 && !data["symmetric"].toBool());
+          for (auto row : stack) {
+            auto ply = row.toMap();
+            CHECK(ply["element_angle"].toMap()["quantity"] == "ANGLE" &&
+                  ply["angle"].toDouble() == 0);
+            CHECK(element_thickness::at(ply, "4", true) == -30 &&
+                  element_thickness::at(ply, "6", true) == 22.5 &&
+                  element_thickness::at(ply, "8", true) == 0);
+          }
+          element_thickness::Fields both;
+          CHECK(element_thickness::collect(data, both).isEmpty() &&
+                both.size() == 2);
+          auto output = (element_thickness::cards(both) +
+                         shell_plies::keywords(data, "S"))
+                            .join("\n")
+                            .toUtf8();
+          CHECK(output.count("name=Twist,") == 1 &&
+                output.contains("\nANGLE\n") && output.contains("\nLENGTH\n"));
+          CHECK(bind(output).sections.first().parameters({}, "S") == data);
+          both["TWIST"]["default"] = -15.;
+          auto delta = element_thickness::updatedReferences(data, both);
+          CHECK(delta["thickness"] == data["thickness"] &&
+                delta["plies"].toList().size() == 2);
+          for (auto row : delta["plies"].toList())
+            CHECK(row.toMap()["angle"].toDouble() == -15);
+          auto single = bind(head + "composite\n0.1,,A,Twist\n" + twist)
+                            .sections.first()
+                            .parameters({}, "S");
+          element_thickness::Fields only;
+          CHECK(element_thickness::collect(single, only).isEmpty() &&
+                only.size() == 1 &&
+                !element_thickness::cards(only).contains("LENGTH"));
+          CHECK(element_thickness::variablePlies(single["plies"].toList()));
+          auto invalid = only["TWIST"];
+          invalid["default"] = "bad";
+          only.clear();
+          CHECK(
+              !element_thickness::collectField(invalid, only, true).isEmpty());
+          for (auto bad :
+               {"composite,symmetric\n1,,A,Twist\n", "composite\n1,,A,Gauge\n",
+                "composite\nTwist,,A,0\n", "composite\n1,,A,absent\n"})
+            CHECK(!InpProperties::read(m + head + bad + twist + fields)
+                       .error.isEmpty());
+          for (auto bad : {",0\n,1\n", ",nan\n", ",inf\n", ",x\n", "4,0\n",
+                           ",1\n4,oops\n"})
+            CHECK(
+                !InpProperties::read(m + head +
+                                     "composite\n1,,A,Twist\n*Distribution "
+                                     "Table,name=AT\nANGLE\n*Distribution,name="
+                                     "Twist,location=element,table=AT\n" +
+                                     bad)
+                     .error.isEmpty());
+        }
+        qInfo(
+            "E07BZ PASS ANGLE, signed and zero, defaults and ELSET precedence, "
+            "LENGTH separation, symmetry, shared update and roundtrip");
         qInfo("E07BY PASS ply distributions, two integration modes, default, "
               "scaling, symmetry, shared change and roundtrip");
       }

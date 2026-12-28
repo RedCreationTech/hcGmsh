@@ -181,6 +181,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E07BW](p0-e07bw/verification.md) 孤立网格壳截面的节点离散场、逐节点堆叠和 INP 往返。膜仅验输入，解析场、按单元分布、装配、求解和双端核对待办。
 - [x] [E07BX](p0-e07bx/verification.md) 单元厚度分布、壳共享场、膜独立场、局部堆叠和 INP 往返。解析场、逐层分布、独立场管理、装配、求解和双端核对待办。
 - [x] [E07BY](p0-e07by/verification.md) 右键编辑逐层厚度分布、对称限制、按单元层厚比例缩放及 INP 往返。角度分布、解析场、求解和双端核对待办。
+- [x] [E07BZ](p0-e07bz/verification.md) 右键编辑逐层旋转角、预设值、均匀角、单元离散场与厚度场并用及 INP 往返。命名方向、局部坐标系、求解和双端核对待办。
 - [ ] 客户混合维度样件、同一子实例内的重合边界、自由曲面与同面多交点、双端拾取容差及工具栏对照、非等比缩放壳面与实体内外表面共选的双端限制及颜色对照、有向接触与压力求解映射、网格表面与孤立网格集继承、源形状改变后的选区迁移、嵌套装配的网格继承、千件提交和双端实机对照。详见[剩余项](CAE交互改造剩余任务清单.md)。
 
 ### R21 网格播种、扫掠与质量
@@ -625,6 +626,16 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E07BY / TASK-010 | 共享截面场与独立膜场 | 待录 | [00:42.35～01:05.20](p0-e07by/index.html#E07BY-15) | [复测](p0-e07by/verification.md) | 通过 | 待核 | 待签 |
 | E07BY / TASK-010 | 反转重开及四份分布重导 | 待录 | [01:05.20～01:25.65](p0-e07by/index.html#E07BY-23) | [复测](p0-e07by/verification.md) | 通过 | 待核 | 待签 |
 | E07BY / TASK-010 | 取消与独立 MCP 读回 | 待录 | [01:25.65～01:38.40](p0-e07by/index.html#E07BY-28) | [复测](p0-e07by/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 导入角度与厚度场 | 待录 | [00:00.00～00:10.85](p0-e07bz/index.html#E07BZ-01) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 复核内外层厚度 | 待录 | [00:10.85～00:24.95](p0-e07bz/index.html#E07BZ-04) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 旋转角选择与取消 | 待录 | [00:24.95～00:29.75](p0-e07bz/index.html#E07BZ-09) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 预设角与均匀角 | 待录 | [00:29.75～00:37.55](p0-e07bz/index.html#E07BZ-11) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 角度离散场与错误定位 | 待录 | [00:37.55～00:47.85](p0-e07bz/index.html#E07BZ-13) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 总厚度与积分时机 | 待录 | [00:47.85～00:59.85](p0-e07bz/index.html#E07BZ-16) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 基准及局部旋转角 | 待录 | [00:59.85～01:06.75](p0-e07bz/index.html#E07BZ-21) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 共享总厚度与独立膜场 | 待录 | [01:06.75～01:29.65](p0-e07bz/index.html#E07BZ-23) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 反转重开及六份分布重导 | 待录 | [01:29.65～01:50.10](p0-e07bz/index.html#E07BZ-31) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
+| E07BZ / TASK-010 | 取消与独立 MCP 读回 | 待录 | [01:50.10～02:02.95](p0-e07bz/index.html#E07BZ-36) | [复测](p0-e07bz/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 三向扰动百万六面体，选部件并确认 | 待录 | [00:00.00～00:28.15](p0-e04ae/index.html#E04AE-01) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 核对长宽比及最短边超限编号 | 待录 | [00:28.15～00:38.20](p0-e04ae/index.html#E04AE-04) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 复核内部变形单元及雅可比行列式 | 待录 | [00:38.20～00:46.10](p0-e04ae/index.html#E04AE-07) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |

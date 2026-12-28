@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QVariantMap>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace gmp::element_thickness {
@@ -24,20 +25,34 @@ inline QString option(const QVariantMap &data) {
 }
 // Shared fields have one definition in the deck regardless of how many
 // sections reference them. A blank override inherits the required default.
-inline QString collectField(const QVariantMap &field, Fields &fields) {
+inline bool angular(const QVariantMap &field) {
+  return field.value("quantity") == "ANGLE";
+}
+inline bool validScalar(const QVariant &value, bool angle) {
+  bool ok = false;
+  const double x = value.toDouble(&ok);
+  return ok && std::isfinite(x) && (angle || x > 0);
+}
+inline QString collectField(const QVariantMap &field, Fields &fields,
+                            bool angle = false) {
   auto name = field.value("name").toString();
   if (!validName(name))
     return "离散场名称无效";
-  if (!positive(field.value("default").toDouble()))
-    return "单元分布需要有限正数作为默认厚度";
+  if (field.value("quantity", "LENGTH") != (angle ? "ANGLE" : "LENGTH"))
+    return "分布场类型与用途不一致 · " + name;
+  if (!validScalar(field.value("default"), angle))
+    return angle ? "默认旋转角必须为有限数"
+                 : "单元分布需要有限正数作为默认厚度";
   auto overrides = field.value("overrides").toMap();
   if (!field.value("overrides").canConvert<QVariantMap>())
     return "单元分布缺少覆盖表";
   for (auto it = overrides.cbegin(); it != overrides.cend(); ++it) {
     int id = it.key().toInt();
     if (id <= 0 || QString::number(id) != it.key() ||
-        !positive(it.value().toDouble()))
-      return "单元编号或厚度无效 · " + it.key();
+        !validScalar(it.value(), angle))
+      return QString(angle ? "单元编号或旋转角无效 · "
+                           : "单元编号或厚度无效 · ") +
+             it.key();
   }
   const auto key = name.toUpper();
   if (fields.contains(key) && fields.value(key) != field)
@@ -60,22 +75,26 @@ inline QString collect(const QVariantMap &section, Fields &fields) {
   for (const auto &row : section.value("plies").toList()) {
     ++i;
     const auto ply = row.toMap();
-    if (!ply.contains("element_thickness"))
-      continue;
-    const auto field = ply.value("element_thickness").toMap();
-    auto prefix = QString("第 %1 层 · ").arg(i);
-    if (section.value("symmetric").toBool())
-      return prefix + "分布厚度不能与对称铺层同时使用";
-    auto error = collectField(field, fields);
-    if (!error.isEmpty())
-      return prefix + error;
-    if (field.value("default").toDouble() != ply.value("thickness").toDouble())
-      return prefix + "层厚与分布默认值不一致";
+    for (bool angle : {false, true}) {
+      const auto key = angle ? "element_angle" : "element_thickness";
+      if (!ply.contains(key))
+        continue;
+      const auto field = ply.value(key).toMap();
+      auto prefix = QString("第 %1 层 · ").arg(i);
+      if (section.value("symmetric").toBool())
+        return prefix + "分布厚度或旋转角不能与对称铺层同时使用";
+      auto error = collectField(field, fields, angle);
+      if (!error.isEmpty())
+        return prefix + error;
+      if (field.value("default").toDouble() !=
+          ply.value(angle ? "angle" : "thickness").toDouble())
+        return prefix + "铺层参数与分布默认值不一致";
+    }
   }
   return {};
 }
-inline QString key(const QVariantMap &item) {
-  return item.value("element_thickness")
+inline QString key(const QVariantMap &item, bool angle = false) {
+  return item.value(angle ? "element_angle" : "element_thickness")
       .toMap()
       .value("name")
       .toString()
@@ -83,15 +102,19 @@ inline QString key(const QVariantMap &item) {
 }
 inline bool variablePlies(const QVariantList &rows) {
   for (const auto &row : rows)
-    if (row.toMap().contains("element_thickness"))
+    if (row.toMap().contains("element_thickness") ||
+        row.toMap().contains("element_angle"))
       return true;
   return false;
 }
-inline double at(const QVariantMap &item, const QString &id) {
-  const auto field = item.value("element_thickness").toMap();
+inline double at(const QVariantMap &item, const QString &id,
+                 bool angle = false) {
+  const auto field =
+      item.value(angle ? "element_angle" : "element_thickness").toMap();
   return field.value("overrides")
       .toMap()
-      .value(id, field.value("default", item.value("thickness")))
+      .value(id,
+             field.value("default", item.value(angle ? "angle" : "thickness")))
       .toDouble();
 }
 // Only redistribute the layer weights after evaluating each field at the
@@ -131,6 +154,15 @@ inline QVariantMap updatedReferences(const QVariantMap &data,
   double total = 0;
   for (auto &row : rows) {
     auto ply = row.toMap();
+    auto rotation = key(ply, true);
+    if (changes.contains(rotation) &&
+        changes.value(rotation) != ply.value("element_angle").toMap()) {
+      auto field = changes.value(rotation);
+      ply["element_angle"] = field;
+      ply["angle"] = field.value("default");
+      row = ply;
+      dirty = true;
+    }
     auto k = key(ply);
     if (changes.contains(k) &&
         changes.value(k) != ply.value("element_thickness").toMap()) {
@@ -152,13 +184,20 @@ inline QStringList cards(const Fields &fields) {
   QStringList out;
   if (fields.isEmpty())
     return out;
-  out << "*Distribution Table, name=GMP_ThicknessLength" << "LENGTH";
+  bool lengths = false, angles = false;
+  for (const auto &f : fields)
+    (angular(f) ? angles : lengths) = true;
+  if (lengths)
+    out << "*Distribution Table, name=GMP_ThicknessLength" << "LENGTH";
+  if (angles)
+    out << "*Distribution Table, name=GMP_PlyAngle" << "ANGLE";
   auto number = [](double v) {
     return QString::number(v, 'g', QLocale::FloatingPointShortest);
   };
   for (const auto &f : fields) {
     out << "*Distribution, name=" + f.value("name").toString() +
-               ", location=ELEMENT, table=GMP_ThicknessLength"
+               ", location=ELEMENT, table=" +
+               (angular(f) ? "GMP_PlyAngle" : "GMP_ThicknessLength")
         << ", " + number(f.value("default").toDouble());
     QMap<int, double> ordered;
     const auto values = f.value("overrides").toMap();
@@ -171,7 +210,15 @@ inline QStringList cards(const Fields &fields) {
 }
 struct Definition {
   QString name, table;
-  double fallback = 0;
+  double fallback = std::numeric_limits<double>::quiet_NaN();
+  bool angle = false;
+  QVariantMap field(const QVariantMap &values = {}) const {
+    QVariantMap result{
+        {"name", name}, {"default", fallback}, {"overrides", values}};
+    if (angle)
+      result["quantity"] = "ANGLE";
+    return result;
+  }
   QList<QPair<QString, double>> entries;
   QVariantMap resolve(const QMap<QString, QSet<int>> &sets,
                       const QMap<int, QList<int>> &elements) const {
@@ -191,7 +238,7 @@ struct Definition {
         overrides[QString::number(label)] = entry.second;
       }
     }
-    return {{"name", name}, {"default", fallback}, {"overrides", overrides}};
+    return field(overrides);
   }
 };
 } // namespace gmp::element_thickness

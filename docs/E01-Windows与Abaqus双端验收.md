@@ -234,6 +234,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 196 | [E07BW 复测](p0-e07bw/verification.md) · [初始](p0-e07bw/Taper.inp) · [修改后](p0-e07bw/changed.inp) · [00:00.00～01:13.45](p0-e07bw/index.html#E07BW-01) | 编辑壳节点分布，核对第 7 点厚度 2.25、四层边界、第 14 点 0.875，反转 21 后重开和重导。 |
 | 197 | [E07BX 复测](p0-e07bx/verification.md) · [初始](p0-e07bx/Gauge.inp) · [修改后](p0-e07bx/changed.inp) · [00:00.00～01:23.70](p0-e07bx/index.html#E07BX-01) | 共享 ShellGauge，10 号默认 0.875、21 号覆盖 2.25。独立 FoilGauge，42 号覆盖 0.3、70 号默认 0.2。核对反转、重开、重导及取消。 |
 | 198 | [E07BY 复测](p0-e07by/verification.md) · [初始](p0-e07by/LayersField.inp) · [修改后](p0-e07by/changed.inp) · [00:00.00～01:38.40](p0-e07by/index.html#E07BY-01) | 右键修改 Inner，保留 Outer，检查对称限制。21 号两层局部厚度 0.5 和 0.25，按总厚度 2.25 分配为 1.5 和 0.75，层间位置 0.375。重导四个分布后取消。 |
+| 199 | [E07BZ 复测](p0-e07bz/verification.md) · [初始](p0-e07bz/Rotations.inp) · [修改后](p0-e07bz/changed.inp) · [00:00.00～02:02.95](p0-e07bz/index.html#E07BZ-01) | 右键编辑旋转角。试选预设并取消，内层 −45° 再改均匀 12.5°，创建离散场。21 号外层 −30°、内层 −62.5°，分界位置 0.375。核对重导及反转后的方向。 |
 
 ## 3　交付记录
 
@@ -241,4 +242,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～198 逐行复制 | | | | 待验 |
+| 01～199 逐行复制 | | | | 待验 |

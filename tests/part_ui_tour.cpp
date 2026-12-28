@@ -105,7 +105,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
   const bool nodalShell = batchB == 73;
-  const bool plyField = batchB == 75;
+  const bool rotationField = batchB == 76;
+  const bool plyField = batchB == 75 || rotationField;
   const bool byElement = batchB == 74 || plyField;
   const bool beforeShell = batchB == 72 || nodalShell || byElement;
   const bool laminate = batchB == 71 || beforeShell;
@@ -320,7 +321,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (plyField                      ? "E07BY"
+      qInfo().noquote() << (rotationField                 ? "E07BZ"
+                            : plyField                    ? "E07BY"
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
                             : beforeShell                 ? "E07BV"
@@ -2914,7 +2916,15 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           deck += "*Distribution,name=OuterGauge,location=element,table="
                   "Scalar\n,0.25\nSkin,0.5\n";
         }
-        const auto batchName = plyField      ? "E07BY"
+        if (rotationField) {
+          deck.replace("OuterGauge,,Alloy,0,Outer",
+                       "OuterGauge,,Alloy,OuterSpin,Outer");
+          deck += "*Distribution "
+                  "Table,name=Rotations\nANGLE\n*Distribution,name=OuterSpin,"
+                  "location=ELEMENT,table=Rotations\n,0\nSkin,45\n21,-30\n";
+        }
+        const auto batchName = rotationField ? "E07BZ"
+                               : plyField    ? "E07BY"
                                : byElement   ? "E07BX"
                                : nodalShell  ? "E07BW"
                                : beforeShell ? "E07BV"
@@ -2922,7 +2932,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                                : mixedProps  ? "E07BT"
                                : finePick    ? "E07BS"
                                              : "E07BR";
-        const auto fileName = QString(plyField      ? "LayersField.inp"
+        const auto fileName = QString(rotationField ? "Rotations.inp"
+                                      : plyField    ? "LayersField.inp"
                                       : byElement   ? "Gauge.inp"
                                       : nodalShell  ? "Taper.inp"
                                       : beforeShell ? "Before.inp"
@@ -2935,7 +2946,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   input.write(deck) == deck.size(),
               "write Layers");
         input.close();
-        mark(plyField      ? "导入外层分布和截面总厚度分布"
+        mark(rotationField ? "导入外层旋转角和两份厚度分布"
+             : plyField    ? "导入外层分布和截面总厚度分布"
              : byElement   ? "导入具名单元厚度场，检查集合与单元覆盖"
              : nodalShell  ? "导入节点集与插值定义的变厚度壳"
              : beforeShell ? "导入复合壳与均质壳，比较两种积分时机"
@@ -2959,6 +2971,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                            : "核对三类指派和一个未指派单元，选择源单位");
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
+          if (rotationField)
+            check(report.contains("层 Outer 旋转角场 OuterSpin（默认 0°）"),
+                  report);
           if (plyField)
             check(report.contains("层 Outer 厚度场 OuterGauge（默认 0.25）"),
                   report);
@@ -3081,12 +3096,30 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       "per-ply distribution");
                 else
                   check(f.isEmpty(), "initial inner layer uniform");
+                if (rotationField) {
+                  const auto angle = layer.value("element_angle").toObject();
+                  if (layerIndex == 0 || pre)
+                    check(angle["name"] ==
+                                  (layerIndex ? "InnerSpin" : "OuterSpin") &&
+                              angle["quantity"] == "ANGLE" &&
+                              angle["default"] == layer["angle"] &&
+                              angle["overrides"]
+                                      .toObject()
+                                      .value("21")
+                                      .toDouble() ==
+                                  (layerIndex ? -62.5 : -30.),
+                          "rotation values");
+                  else
+                    check(angle.isEmpty(), "uniform rotation");
+                }
               }
               check((pre ? !layer.contains("integration_points")
                          : layer["integration_points"].toInt() == 3) &&
                         layer["material"] == (layerIndex ? "Foil" : "Alloy") &&
                         layer["name"] == (layerIndex ? "Inner" : "Outer") &&
-                        layer["angle"].toDouble() == (layerIndex ? 45. : 0.),
+                        layer["angle"].toDouble() ==
+                            (layerIndex ? (rotationField && pre ? 12.5 : 45.)
+                                        : 0.),
                     "layer fields");
               ++layerIndex;
             }
@@ -3152,14 +3185,15 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             auto rev = model_session_.revision();
             check(t && !t->isColumnHidden(3), "during points");
             if (plyField) {
-              auto context = [&](int row) {
-                auto at = t->visualItemRect(t->item(row, 1)).center();
+              auto context = [&](int row, int col = 1) {
+                auto at = t->visualItemRect(t->item(row, col)).center();
                 QTimer::singleShot(record ? 830 : 30, this, [&] {
                   auto menu =
                       qobject_cast<QMenu *>(QApplication::activePopupWidget());
                   if (!menu)
                     return;
-                  auto action = menu->findChild<QAction *>("editPlyThickness");
+                  auto action = menu->findChild<QAction *>(
+                      col == 2 ? "editPlyAngle" : "editPlyThickness");
                   if (!action) {
                     menu->close();
                     return;
@@ -3216,6 +3250,69 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             "SHELLGAUGE" &&
                         model_session_.revision() == rev,
                     "separate drafts");
+              if (rotationField) {
+                mark("右键外层旋转角，核对离散场列表");
+                context(0, 2);
+                auto choices = combo("plyFieldPicker");
+                check(choices->count() == 2 &&
+                          choices->currentData() == "OUTERSPIN" &&
+                          choices->findData("OUTERGAUGE") == -1,
+                      "angle picker");
+                mark("试选九十度，取消后保留原场");
+                button("plyAngle90");
+                wait(800);
+                button("plyAngleCancel");
+                check(t->item(0, 2)->text() == "OuterSpin (D)", "angle cancel");
+                mark("编辑内层旋转角，预设负四十五度");
+                context(1, 2);
+                button("plyAngle-45");
+                wait(780);
+                button("plyAngleOk");
+                check(t->item(1, 2)->text() == "-45", "preset");
+                mark("选择均匀，输入十二点五度");
+                context(1, 2);
+                button("plySpecifyValue");
+                field("plyUniformAngle", "12.5");
+                wait(860);
+                button("plyAngleOk");
+                check(t->item(1, 2)->text() == "12.5", "uniform angle");
+                mark("新建内层离散场，沿用均匀角作为默认值");
+                context(1, 2);
+                button("plyDistribution");
+                button("plyFieldEdit");
+                field("elementFieldName", "InnerSpin");
+                check(qobject_cast<QLineEdit *>(widget("elementDefault"))
+                              ->text() == "12.5",
+                      "angle default");
+                wait(850);
+                mark("输入非法角度，确认后定位错误单元");
+                auto angles =
+                    qobject_cast<QTableWidget *>(widget("elementAngleData"));
+                check(angles && angles->rowCount() == 1 &&
+                          angles->item(0, 0)->text() == "21",
+                      "angle domain");
+                angles->item(0, 1)->setText("oops");
+                button("thicknessFieldOk");
+                check(angles->currentColumn() == 1 &&
+                          qobject_cast<QLabel *>(widget("nodalThicknessError"))
+                              ->text()
+                              .contains("单元 21"),
+                      "angle validation");
+                wait(1150);
+                mark("改成负六十二点五度，确认后检查两列场名");
+                angles->item(0, 1)->setText("-62.5");
+                wait(850);
+                button("thicknessFieldOk");
+                wait(760);
+                button("plyAngleOk");
+                check(t->item(1, 2)->text() == "InnerSpin (D)" &&
+                          t->item(1, 1)->text() == "InnerGauge (D)" &&
+                          combo("elementFieldPicker")->findData("INNERSPIN") ==
+                              -1 &&
+                          model_session_.revision() == rev,
+                      "angle draft isolation");
+                wait(920);
+              }
             }
             if (byElement) {
               mark("编辑 ShellGauge，核对二十一号单元最后一次赋值");
@@ -3307,6 +3404,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               auto bar = tabs->tabBar();
               click(bar, bar->tabRect(1).center());
               wait(780);
+              if (rotationField) {
+                auto base = qobject_cast<QTableWidget *>(widget("plyStack"));
+                check(base && base->rowCount() == 2 &&
+                          base->item(0, 2)->text() == "12.5" &&
+                          base->item(1, 2)->text() == "0",
+                      "default rotations");
+                mark("单元二十一的两层角度分别为负三十和负六十二点五度");
+              }
               select("stackThicknessNode", byElement ? 1 : 7);
               if (byElement)
                 check(combo("stackThicknessNode")
@@ -3322,6 +3427,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           view->item(1, 3)->text() == "-1.125" &&
                           view->item(0, 0)->text().contains("InnerGauge"),
                       "local distribution ratio");
+                if (rotationField) {
+                  check(view->item(1, 2)->text() == "-30" &&
+                            view->item(0, 2)->text() == "-62.5",
+                        "local rotations");
+                  qInfo("E07BZ preview element=21 bottom=-1.125 "
+                        "interface=0.375 top=1.125 outer=-30 inner=-62.5");
+                  wait(1500);
+                }
                 qInfo("E07BY preview element=21 bottom=-1.125 interface=0.375 "
                       "top=1.125");
               } else
@@ -3865,7 +3978,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(
               bytes.contains("21, 1, 4, 3, 2, 8, 7, 6, 5\n") &&
                   bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n") &&
-                  (plyField
+                  (rotationField
+                       ? bytes.contains(
+                             "shell thickness=ShellGauge, SMEAR ALL LAYERS, "
+                             "layup=Shield\nOuterGauge, , Alloy, OuterSpin, "
+                             "Outer\nInnerGauge, , Foil, InnerSpin, Inner\n") &&
+                             bytes.count("*Distribution,") == 6 &&
+                             bytes.count("*Distribution Table,") == 2 &&
+                             !bytes.contains("symmetric") &&
+                             bytes.contains("\n, 0\n21, -30\n") &&
+                             bytes.contains("\n, 12.5\n21, -62.5\n") &&
+                             bytes.contains("\n, 0.25\n21, 0.5\n") &&
+                             bytes.contains("\n, 0.5\n21, 0.25\n")
+                   : plyField
                        ? bytes.contains(
                              "shell thickness=ShellGauge, SMEAR ALL LAYERS, "
                              "layup=Shield\nOuterGauge, , Alloy, 0, "
@@ -3937,30 +4062,35 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(960);
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
-          check((!nodalShell ||
-                 (report.contains("节点厚度 1～2.25（8 个节点）") &&
-                  report.contains("节点厚度 0.625～0.875（4 个节点）"))) &&
-                    report.contains(plyField      ? "厚度 0.75"
-                                    : beforeShell ? "厚度 1.5"
-                                                  : "厚度 1.75") &&
-                    (plyField
-                         ? report.contains("2 层 · 分析前积分 · 铺层均化") &&
-                               report.contains("层 Outer 厚度场 OuterGauge") &&
-                               report.contains("层 Inner 厚度场 InnerGauge") &&
-                               report.contains("分析前积分 · 仅弯曲")
-                     : beforeShell
-                         ? report.contains(
-                               "4 层（对称） · 分析前积分 · 铺层均化") &&
-                               report.contains("分析前积分 · 仅弯曲")
-                     : laminate ? report.contains("6 层（对称） · 高斯")
-                                : report.contains("辛普森 9 点")) &&
-                    report.contains("膜截面 FILM") &&
-                    (byElement
-                         ? report.count("单元分布 ShellGauge · 默认 0.875") ==
-                                   2 &&
-                               report.contains("单元分布 FoilGauge · 默认 0.2")
-                         : report.contains("厚度 0.2")),
-                report);
+          check(
+              (!nodalShell ||
+               (report.contains("节点厚度 1～2.25（8 个节点）") &&
+                report.contains("节点厚度 0.625～0.875（4 个节点）"))) &&
+                  report.contains(plyField      ? "厚度 0.75"
+                                  : beforeShell ? "厚度 1.5"
+                                                : "厚度 1.75") &&
+                  (plyField
+                       ? report.contains("2 层 · 分析前积分 · 铺层均化") &&
+                             report.contains("层 Outer 厚度场 OuterGauge") &&
+                             (!rotationField ||
+                              (report.contains("层 Outer 旋转角场 OuterSpin") &&
+                               report.contains(
+                                   "层 Inner 旋转角场 InnerSpin"))) &&
+                             report.contains("层 Inner 厚度场 InnerGauge") &&
+                             report.contains("分析前积分 · 仅弯曲")
+                   : beforeShell
+                       ? report.contains(
+                             "4 层（对称） · 分析前积分 · 铺层均化") &&
+                             report.contains("分析前积分 · 仅弯曲")
+                   : laminate ? report.contains("6 层（对称） · 高斯")
+                              : report.contains("辛普森 9 点")) &&
+                  report.contains("膜截面 FILM") &&
+                  (byElement
+                       ? report.count("单元分布 ShellGauge · 默认 0.875") ==
+                                 2 &&
+                             report.contains("单元分布 FoilGauge · 默认 0.2")
+                       : report.contains("厚度 0.2")),
+              report);
           qInfo().noquote() << batchName << "reimport" << report;
           button("inpModelOk");
           wait(1150);
@@ -3981,6 +4111,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         t->item(1, 1)->text() == "InnerGauge (D)" &&
                         !widget("plySymmetric")->isEnabled(),
                     "reimport ply thickness");
+            if (rotationField)
+              check(t->item(1, 2)->text() == "InnerSpin (D)" &&
+                        t->item(0, 2)->text() == "OuterSpin (D)",
+                    "reimport angle");
             if (byElement) {
               mark("重导后检查共享场，临时改成均匀厚度");
               check(combo("elementFieldPicker")->currentData() == "SHELLGAUGE",
@@ -4013,6 +4147,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(660);
             check(model_session_.revision() == rev, "cancel changed mode");
             verifySections(1.5, 9);
+            if (rotationField) {
+              qInfo("E07BZ PASS angle presets, uniform, distribution, invalid "
+                    "rotation, cancel, preview and roundtrip");
+              mcpCheck();
+              qInfo("part_ui_e07_ply_rotation PASS");
+              return;
+            }
             if (plyField) {
               qInfo("E07BY PASS per-ply thickness, right-click and cancel, "
                     "symmetry guard, local scaling and reimport");
