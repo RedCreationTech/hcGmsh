@@ -167,7 +167,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "feature_edges",
                               "curved_fan",
                               "partial_rims",
-                              "mixed_rims"}[scenario],
+                              "mixed_rims",
+                              "perspective"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -199,7 +200,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 101   ? "E04Z"
+      qInfo().noquote() << (scenario == 102   ? "E04AA"
+                            : scenario == 101 ? "E04Z"
                             : scenario == 100 ? "E04Y"
                             : scenario == 99  ? "E04X"
                             : scenario == 98  ? "E04W"
@@ -466,7 +468,7 @@ $EndElements
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
   } else if (scenario != 98 && scenario != 99 && scenario != 100 &&
-             scenario != 101) {
+             scenario != 101 && scenario != 102) {
     viewer_->set_mesh_file(mesh);
     upsert_mesh_item(mesh);
     moose_panel_->set_mesh_path(mesh);
@@ -11550,7 +11552,8 @@ $EndElements
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
       scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45 ||
-      scenario == 98 || scenario == 99 || scenario == 100 || scenario == 101) {
+      scenario == 98 || scenario == 99 || scenario == 100 || scenario == 101 ||
+      scenario == 102) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -11562,30 +11565,36 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
+    const bool perspective = scenario == 102;
     const bool mixed = scenario == 101;
     const bool partial = scenario == 100;
-    const bool curved = scenario == 99 || partial || mixed;
+    const bool curved = scenario == 99 || partial || mixed || perspective;
     const bool features = scenario == 98 || curved;
     if ((scenario >= 23 && scenario <= 27) || features) {
       const bool hex20 = scenario == 27 || features;
       const bool quadratic = scenario == 26 || hex20;
       if (curved) {
-        mark(mixed     ? "导入一次与二次六面体，两个实例隔一条窄缝"
-             : partial ? "导入两个实例，左侧一条长边，右侧两条短边"
-                       : "导入曲面主体和翼块，两个实例各四个二次六面体");
-        importDeck(src, mixed     ? "e04-mixed-rims.inp"
-                        : partial ? "e04-partial-rims.inp"
-                                  : "e04-curved-fan.inp");
+        mark(perspective ? "导入四层二次六面体，两条弧边和两条斜边"
+             : mixed     ? "导入一次与二次六面体，两个实例隔一条窄缝"
+             : partial   ? "导入两个实例，左侧一条长边，右侧两条短边"
+                         : "导入曲面主体和翼块，两个实例各四个二次六面体");
+        importDeck(src, perspective ? "e04-perspective.inp"
+                        : mixed     ? "e04-mixed-rims.inp"
+                        : partial   ? "e04-partial-rims.inp"
+                                    : "e04-curved-fan.inp");
         select("inpModelE", 2);
         button("inpModelOk");
         wait(1120);
         auto grid = viewer_->mesh_grid_;
-        check(grid && grid->GetNumberOfPoints() == (mixed     ? 28
-                                                    : partial ? 64
-                                                              : 122),
+        check(grid && grid->GetNumberOfPoints() == (perspective ? 80
+                                                    : mixed     ? 28
+                                                    : partial   ? 64
+                                                                : 122),
               "curved import");
         QStringList required{"LEFT.BODY", "RIGHT.BODY"};
-        if (!partial && !mixed)
+        if (perspective)
+          required << "CROSSA.BODY" << "CROSSB.BODY";
+        else if (!partial && !mixed)
           required << "LEFT.WING" << "RIGHT.WING";
         for (const auto &name : required)
           check(mesh_snapshot_.has_group(name, 3), "missing region " + name);
@@ -11659,6 +11668,20 @@ $EndElements
         click(join, {9, join->height() / 2});
         button("caeClose");
       }
+      auto setView = [&] {
+        auto renderer = viewer_->renderer_;
+        auto camera = renderer->GetActiveCamera();
+        if (perspective) {
+          camera->ParallelProjectionOff();
+          camera->SetPosition(0, 0, 6);
+          camera->SetFocalPoint(0, 0, 0);
+          camera->SetViewUp(0, 1, 0);
+          camera->SetViewAngle(36);
+          renderer->ResetCameraClippingRange();
+        } else
+          camera->ParallelProjectionOn();
+        viewer_->render_window_->Render();
+      };
       auto topPoint = [&](double x, double y) {
         auto r = viewer_->renderer_;
         auto view = viewer_->vtk_widget_;
@@ -11676,16 +11699,16 @@ $EndElements
         wait(540);
       };
       if (features) {
-        mark(mixed     ? "网格验证，顶视图检查前后两层特征边"
-             : partial ? "顶视图，检查两采样点之间的最大转角"
-             : curved  ? "顶视图，检查中点相切的曲面接缝"
-                       : "网格验证 → 单元面，按角度选择顶层四个单元");
+        mark(perspective ? "切换透视相机，观察两条投影重合的弧边"
+             : mixed     ? "网格验证，顶视图检查前后两层特征边"
+             : partial   ? "顶视图，检查两采样点之间的最大转角"
+             : curved    ? "顶视图，检查中点相切的曲面接缝"
+                         : "网格验证 → 单元面，按角度选择顶层四个单元");
         module(9);
         button("stageTool_top");
         button("stageTool_fit");
         if (curved) {
-          viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
-          viewer_->render_window_->Render();
+          setView();
         }
         button("meshVerify");
         auto tested = [&](const QStringList &expected) {
@@ -11701,7 +11724,58 @@ $EndElements
         };
         select("verifyScope", 4);
         select("verifyPickMethod", 1);
-        if (mixed) {
+        if (perspective) {
+          auto view = viewer_->vtk_widget_;
+          auto arc = [&] { return topPoint(.90625, .5); };
+          auto crossing = [&] { return topPoint(.90625, -.5); };
+          auto hint = [&] {
+            return qobject_cast<QLabel *>(get("verifyEdgeHint"))->text();
+          };
+          mark("按特征边，最近优先点弧线四分之三处");
+          select("verifyScope", 5);
+          select("verifyPickMethod", 1);
+          limit("verifyPickAngle", 20);
+          check(!viewer_->renderer_->GetActiveCamera()->GetParallelProjection(),
+                "perspective expected");
+          click(view, arc());
+          tested({"1"});
+          mark("关闭最近优先，同一条投影弧线命中两层");
+          button("verifyClosest");
+          click(view, arc());
+          check(hint().contains("1 / 2") && hint().contains("节点 6 7 14"),
+                "front " + hint());
+          mark("切换后层弧边，选中单元二");
+          button("verifyNext");
+          check(hint().contains("2 / 2") && hint().contains("节点 26 27 34"),
+                "rear " + hint());
+          button("verifyAccept");
+          tested({"2"});
+          mark("转到下方交点，两条弧边和两条斜边共四项");
+          click(view, crossing());
+          check(hint().contains("1 / 4") && hint().contains("节点 6 7 14"),
+                "crossing " + hint());
+          mark("轮选至第一条斜边，核对第三层节点");
+          button("verifyNext");
+          button("verifyNext");
+          check(hint().contains("3 / 4") && hint().contains("节点 46 47 54"),
+                "diagonal " + hint());
+          mark("确认最深的第二条斜边，只高亮单元四");
+          button("verifyNext");
+          check(hint().contains("4 / 4") && hint().contains("节点 66 67 74"),
+                "last " + hint());
+          button("verifyAccept");
+          tested({"4"});
+          mark("放大透视视图，再点弧边确认前层");
+          viewer_->renderer_->GetActiveCamera()->Zoom(1.24);
+          viewer_->render_window_->Render();
+          click(view, arc());
+          check(hint().contains("1 / 2"), "zoom " + hint());
+          button("verifyAccept");
+          tested({"1"});
+          button("verifyCancel");
+          qInfo() << "E04AA PASS perspective two curves, four crossings, "
+                     "element IDs 1 2 4 and zoom";
+        } else if (mixed) {
           auto view = viewer_->vtk_widget_;
           auto pos = [&] { return topPoint(.99, .5); };
           auto prompt = [&] {
@@ -11975,10 +12049,59 @@ $EndElements
           };
           check(region->currentText() == "全部实体",
                 "region default " + region->currentText());
-          viewer_->renderer_->GetActiveCamera()->ParallelProjectionOn();
-          viewer_->render_window_->Render();
+          setView();
           QString rim;
-          if (mixed) {
+          if (perspective) {
+            auto arc = [&] { return topPoint(.90625, .5); };
+            auto cross = [&] { return topPoint(.90625, -.5); };
+            auto hint = [&] {
+              return qobject_cast<QLabel *>(get("loadEdgeHint"))->text();
+            };
+            mark("集中力沿真实弧边取点，最近优先只取前层");
+            select("loadPickMethod", 2);
+            limit("loadPickAngle", 20);
+            pick(arc());
+            expect("6 7 14");
+            mark("关闭最近优先，选择后层三个节点");
+            button("loadNodeClosest");
+            pick(arc());
+            button("loadNodeNext");
+            check(hint().contains("RIGHT.BODY") && hint().contains("2 / 2"),
+                  "back " + hint());
+            done();
+            expect("26 27 34");
+            mark("在四重交点反向切到最深处，确认第二条斜边");
+            pick(cross());
+            button("loadNodePrevious");
+            check(hint().contains("CROSSB.BODY") && hint().contains("4 / 4"),
+                  "four " + hint());
+            button("loadNodeAccept");
+            expect("66 67 74");
+            mark("切回第三层斜边，中键确认三个节点");
+            pick(cross());
+            button("loadNodePrevious");
+            button("loadNodePrevious");
+            check(hint().contains("CROSSA.BODY") && hint().contains("3 / 4"),
+                  "three " + hint());
+            done();
+            expect("46 47 54");
+            mark("限定右侧实例，点击旧折线位置应未命中");
+            choose("RIGHT.BODY");
+            expect("");
+            pick(topPoint(.6875, .5));
+            expect("");
+            check(message().contains("未命中"), "chord " + message());
+            mark("点后层弧线，只保留两个端点和真实中点");
+            pick(arc());
+            rim = "26 27 34";
+            expect(rim);
+            select("loadPickMethod", 0);
+            check(viewer_->actor_->GetVisibility(),
+                  "mesh not restored after edge mode");
+            select("loadPickMethod", 2);
+            check(!viewer_->actor_->GetVisibility(),
+                  "curved display not restored");
+          } else if (mixed) {
             auto spot = [&] { return topPoint(.99, .5); };
             mark("集中力按特征边点窄缝，检查同深度提示");
             select("loadPickMethod", 2);
@@ -12117,9 +12240,10 @@ $EndElements
           }
           expect(rim);
           done();
-          mark(mixed     ? "每点负八牛，右侧合计负二十四牛"
-               : partial ? "五个节点每点负八牛，合计负四十牛"
-                         : "每点沿第三方向施加负八牛，合计负五十六牛");
+          mark(perspective ? "后层每点负八牛，合计负二十四牛"
+               : mixed     ? "每点负八牛，右侧合计负二十四牛"
+               : partial   ? "五个节点每点负八牛，合计负四十牛"
+                           : "每点沿第三方向施加负八牛，合计负五十六牛");
           select("caeAmplitude", 0);
           input("caeValue", "-8");
           button("caeOK");
@@ -12129,14 +12253,16 @@ $EndElements
             auto targets = params("Loads")["node_targets"].toMap();
             auto labels = rim.split(' ');
             const QString regionName =
-                (mixed || partial) ? "RIGHT.BODY" : "LEFT.BODY";
+                (perspective || mixed || partial) ? "RIGHT.BODY" : "LEFT.BODY";
             check(loads.errors.empty() && targets.size() == labels.size() &&
                       loads.loads.count("type = ConstantPointSource") ==
                           labels.size() &&
                       loads.loads.count("value = -8") == labels.size(),
                   "point sources " + loads.errors.join(",") + loads.loads);
             const QStringList positions =
-                mixed     ? QStringList{"1.00390625 0 1.5", "1.00390625 2 1.5",
+                perspective
+                    ? QStringList{"0.375 -1.5 0", "0.375 1.5 0", "1.6875 0 0"}
+                : mixed   ? QStringList{"1.00390625 0 1.5", "1.00390625 2 1.5",
                                         "1.00390625 1 1.5"}
                 : partial ? QStringList{"2 0.5 2.445068359375",
                                         "2 1.25 2.445068359375", "2 0.875 2.5",
@@ -12156,9 +12282,10 @@ $EndElements
             return loads.loads;
           };
           auto before = verify();
-          mark(mixed     ? "重开工程复核全部实体下的三点归属"
-               : partial ? "保存重开，核对右侧主体和五个节点"
-                         : "保存重开，核对区域和七个节点编号");
+          mark(perspective ? "保存重开，核对后层实例和三个节点"
+               : mixed     ? "重开工程复核全部实体下的三点归属"
+               : partial   ? "保存重开，核对右侧主体和五个节点"
+                           : "保存重开，核对区域和七个节点编号");
           check(save_project(project_path_) && load_project(project_path_) &&
                     before == verify(),
                 "curved reload");
@@ -12168,14 +12295,18 @@ $EndElements
           button("caeEdit");
           expect(rim);
           check(qobject_cast<QComboBox *>(get("caeRegion"))->currentText() ==
-                    (mixed     ? "全部实体"
-                     : partial ? "RIGHT.BODY"
-                               : "LEFT.BODY"),
+                    (mixed                      ? "全部实体"
+                     : (partial || perspective) ? "RIGHT.BODY"
+                                                : "LEFT.BODY"),
                 "reload region");
           wait(980);
           button("caeCancel");
           button("caeClose");
-          if (mixed)
+          if (perspective)
+            qInfo()
+                << "E04AA PASS nodes 6 7 14 vs 26 27 34, crossings 66 67 74 vs "
+                   "46 47 54, old chord excluded, RIGHT.BODY -24 N and reload";
+          else if (mixed)
             qInfo() << "E04Z PASS front 6 7, rear 2 3, RIGHT.BODY 13 16 24, "
                        "modifiers, -24 N and reload";
           else if (partial)
@@ -12192,9 +12323,10 @@ $EndElements
           button("caeExchange");
           checkBridge();
           button("caeClose");
-          qInfo("%s", mixed     ? "cae_ui_e04_mixed_rims PASS"
-                      : partial ? "cae_ui_e04_partial_rims PASS"
-                                : "cae_ui_e04_curved_fan PASS");
+          qInfo("%s", perspective ? "cae_ui_e04_perspective PASS"
+                      : mixed     ? "cae_ui_e04_mixed_rims PASS"
+                      : partial   ? "cae_ui_e04_partial_rims PASS"
+                                  : "cae_ui_e04_curved_fan PASS");
           return;
         }
         if (features) {

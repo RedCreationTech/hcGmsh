@@ -21,7 +21,7 @@ class MeshFeaturePicker {
     QStringList labels;
     QPolygonF line;
     QPointF closestPoint;
-    double depth, distance2;
+    double depth, distance2, parameter = 0;
   };
   struct Overlay : QWidget {
     QLabel *hint;
@@ -42,14 +42,17 @@ class MeshFeaturePicker {
         p.setPen(QPen(QColor("#ffbf24"), 3));
         p.drawPolyline(line);
         p.setBrush(Qt::white);
-        for (const auto &point : line)
-          p.drawEllipse(point, 4, 4);
+        p.drawEllipse(line.first(), 4, 4);
+        if (line.size() > 2)
+          p.drawEllipse(line.at(line.size() / 2), 4, 4);
+        p.drawEllipse(line.last(), 4, 4);
       }
     }
   };
   QPointer<Overlay> overlay;
   QList<Pick> hits;
   int current = -1;
+  bool branch = false;
   vtkWeakPointer<vtkCamera> camera;
   vtkMTimeType stamp = 0;
   QSize size;
@@ -65,11 +68,17 @@ public:
     if (overlay)
       overlay->hide();
     current = -1;
+    branch = false;
     hits.clear();
   }
   // Two parallel rims can have different node IDs and coordinates, but
   // still be indistinguishable at the current zoom. Never weld them.
-  bool tied() const {
+  bool nonManifold() const { return branch; }
+  bool tied(const MeshSurfaceSelection &graph,
+            vtkUnstructuredGrid *mesh) const {
+    if (!hits.isEmpty() &&
+        graph.coincident(mesh, hits.first().edge, hits.first().parameter))
+      return true;
     if (hits.size() < 2)
       return false;
     const auto &a = hits.first();
@@ -127,19 +136,20 @@ public:
     for (vtkIdType i = 0; i < candidates->GetNumberOfIds(); ++i) {
       const int k = int(candidates->GetId(i));
       const auto &e = graph.edges[k];
-      if (e.fold <= degrees + graph.eps)
+      if (e.faces.size() <= 2 && e.fold <= degrees + graph.eps)
         continue;
       Pick hit{k,       graph.faces[e.faces.first()].cell,
                e.nodes, {},
                {},      {},
                0,       radius * radius};
       bool found = false;
-      double previous = 0;
-      for (int j = 0; j < e.nodes.size(); ++j) {
-        const int index = j == 0 ? 0 : j == e.nodes.size() - 1 ? 1 : 2;
-        double p[4], clip[4];
-        mesh->GetPoint(e.nodes[index], p);
-        p[3] = 1;
+      double previous = 0, previousW = 0;
+      MeshSurfaceSelection::Arc arc(mesh, e.nodes);
+      const int count = graph.segments(arc, e.nodes);
+      hit.line.reserve(count + 1);
+      for (int j = 0; j <= count; ++j) {
+        const auto sample = arc.point(double(j) / count);
+        double p[] = {sample.v[0], sample.v[1], sample.v[2], 1.}, clip[4];
         matrix->MultiplyPoint(p, clip);
         if (clip[3] <= 0) {
           found = false;
@@ -161,11 +171,21 @@ public:
               hit.closestPoint = nearPoint;
               hit.distance2 = dist;
               hit.depth = z;
+              // Depth after division is affine on screen. Recover the
+              // original edge parameter with perspective-correct weights.
+              const double u =
+                  t * previousW / ((1 - t) * clip[3] + t * previousW);
+              hit.parameter = (j - 1 + u) / count;
             }
           }
         }
         previous = depth;
+        previousW = clip[3];
         hit.line << b;
+      }
+      if (found && e.faces.size() > 2) {
+        branch = true;
+        continue;
       }
       if (found) {
         if (auto tags = mesh->GetPointData()->GetArray("node_tag")) {
@@ -211,7 +231,7 @@ public:
     } else {
       overlay->lines << pick.line;
       auto detail = pick.labels.empty()
-                        ? QString("%1 节点边").arg(pick.line.size())
+                        ? QString("%1 节点边").arg(pick.nodes.size())
                         : "节点 " + pick.labels.join(" ");
       hint->setText(QString("%1 / %2   %3 · %4")
                         .arg(hover ? 1 : current + 1)

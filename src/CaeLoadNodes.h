@@ -382,6 +382,19 @@ public:
       surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
     surface->drawEdges(mesh, actor);
   }
+  bool drawSkin(vtkActor *actor) const {
+    if (!surface || !surface->curvedDisplay())
+      return false;
+    vtkNew<vtkDataSetMapper> mapper;
+    surface->mapSkin(mesh, mapper);
+    mapper->ScalarVisibilityOff();
+    actor->SetMapper(mapper);
+    actor->PickableOff();
+    auto prop = actor->GetProperty();
+    prop->SetColor(.39, .71, .92);
+    prop->SetAmbient(.40);
+    return true;
+  }
   bool matches(vtkUnstructuredGrid *grid, const QString &hash) const {
     return mesh == grid && !hash.isEmpty() && digest == hash;
   }
@@ -604,12 +617,16 @@ public:
         surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
       const auto count =
           edgePicker.scan(*surface, mesh, view, renderer, pos, angle->value());
-      if (!tools.closest->isChecked() && !count) {
-        message = "未命中特征边，请靠近边段或调整角度";
+      if (tools.closest->isChecked() && edgePicker.tied(*surface, mesh)) {
+        message = "此处有重合边或等深近邻，请指定区域或关闭最近优先后确认候选";
         return true;
       }
-      if (!tools.closest->isChecked() && count) {
-        if (count == 1) {
+      if (hits.isEmpty()) {
+        if (!count) {
+          message = edgePicker.nonManifold()
+                        ? "此边连接两个以上的面，请先指定区域"
+                        : "未命中特征边，请靠近边段或调整角度";
+        } else if (count == 1 || tools.closest->isChecked()) {
           applyExpansion(
               edgePicker.resolve(*surface, mesh, angle->value(), false), field,
               message);
@@ -622,39 +639,18 @@ public:
         }
         return true;
       }
-      if (edgePicker.tied()) {
-        message = "此处有重合边或等深近邻，请指定区域或关闭最近优先后确认候选";
+    }
+    // Keep face snapping for individual nodes. A feature-edge miss must
+    // never fall through and select a vertex of an unrelated coarse cell.
+    if (!drag && hits.isEmpty()) {
+      if (method && method->currentIndex() == 2) {
+        message = "特征边位于外表面，请切换节点位置";
         return true;
       }
-    }
-    // A click inside a coarse element can be farther than eight logical
-    // pixels from its nearest vertex. Snap on that face as for a moment.
-    if (!drag && hits.isEmpty()) {
       auto size = renderer->GetSize();
       if (picker->Pick(double(pos.x()) * size[0] / view->width(),
                        size[1] - 1 - double(pos.y()) * size[1] / view->height(),
                        0, renderer)) {
-        if (method && method->currentIndex() == 2 && picker->GetDataSet() &&
-            picker->GetCellId() >= 0) {
-          if (!surface)
-            surface =
-                std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
-          auto camera = renderer->GetActiveCamera();
-          const auto hit = picker->GetPickPosition();
-          const double height =
-              camera->GetParallelProjection()
-                  ? 2 * camera->GetParallelScale()
-                  : 2 *
-                        std::sqrt(vtkMath::Distance2BetweenPoints(
-                            hit, camera->GetPosition())) *
-                        std::tan(vtkMath::RadiansFromDegrees(
-                            camera->GetViewAngle() * .5));
-          const auto result = surface->fromSegment(
-              mesh, picker->GetDataSet()->GetCell(picker->GetCellId()), hit,
-              8 * height / view->height(), angle->value());
-          applyExpansion(result, field, message);
-          return true;
-        }
         auto id = picker->GetPointId();
         if (id >= 0 && blocks.contains(id) && allowed(id, mode)) {
           auto tag =

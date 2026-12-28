@@ -167,6 +167,7 @@ VOLUMES = [
     ("p0-e04x", "E04X", "曲面与重合边", "比较 14.0° 和 14.1°，区分四面共边、重合实例与七个受力节点。"),
     ("p0-e04y", "E04Y", "曲面峰值与局部重合", "对照 26.4° 与 26.6° 的选区，从长短边两侧点选，核对右侧五个受力节点。"),
     ("p0-e04z", "E04Z", "混阶特征边轮选", "关闭最近优先，切换前后两层候选，核对三点载荷和节点编号。"),
+    ("p0-e04aa", "E04AA", "透视曲边与交叉", "前后两条弧边沿视线重合，另有两条斜边穿过下方交点。核对深度顺序和真实受力节点。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -278,6 +279,7 @@ def build():
                   ROOT / "tools/verify_e04_curved_fan.py", ROOT / "tests/fixtures/cae/e04-curved-fan.inp",
                   ROOT / "tools/verify_e04_partial_rims.py", ROOT / "tests/fixtures/cae/e04-partial-rims.inp",
                   ROOT / "tools/verify_e04_mixed_rims.py", ROOT / "tests/fixtures/cae/e04-mixed-rims.inp",
+                  ROOT / "tools/verify_e04_perspective.py", ROOT / "tests/fixtures/cae/e04-perspective.inp",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

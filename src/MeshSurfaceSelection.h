@@ -13,6 +13,7 @@
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkDataSetMapper.h>
+#include <vtkDataSetSurfaceFilter.h>
 #include <vtkIdList.h>
 #include <vtkMath.h>
 #include <vtkNew.h>
@@ -322,9 +323,19 @@ class MeshSurfaceSelection {
     }
     return false;
   }
-  double edgeParameter(int index, vtkCell *edge, double t) const {
-    return index < 0 || edges[index].nodes[0] == edge->GetPointId(0) ? t
-                                                                     : 1 - t;
+  int surfaceLevel = 1;
+  // A quadratic arc deviates from its chord by |bend|/4 at t=1/2.
+  // Each bisection quarters this deviation. Use exactly the same samples
+  // for rendering, preselection and depth comparisons.
+  static int segments(const Arc &arc, const Nodes &nodes) {
+    if (nodes.size() != 3)
+      return 1;
+    const auto length = vtkMath::Norm(arc.chord.v);
+    const auto bend = vtkMath::Norm(arc.bend.v);
+    int count = 2;
+    while (count < 64 && bend * 512 > count * count * length)
+      count *= 2;
+    return count;
   }
 
 public:
@@ -398,22 +409,60 @@ public:
         f.edges << k;
       }
     }
-    for (auto &e : edges)
+    for (auto &e : edges) {
       e.fold = edgeFold(mesh, e);
+      if (e.nodes.size() == 3) {
+        const int count = segments(Arc(mesh, e.nodes), e.nodes);
+        while ((1 << surfaceLevel) < count)
+          ++surfaceLevel;
+      }
+    }
+    // Bound recursive face tessellation. This is display-only and must
+    // never change the grid used for node IDs or element quality.
+    while (surfaceLevel > 1 &&
+           double(mesh->GetNumberOfCells()) * 12 * (1 << (2 * surfaceLevel)) >
+               1500000)
+      --surfaceLevel;
   }
-  // Renderer-generated triangles on quadratic faces have diagonals that
-  // cannot be picked. Draw only the original surface edges in pick mode.
+  bool curvedDisplay() const { return surfaceLevel > 1; }
+  void mapSkin(vtkUnstructuredGrid *mesh, vtkDataSetMapper *mapper) const {
+    if (!curvedDisplay()) {
+      mapper->SetInputData(mesh);
+      return;
+    }
+    vtkNew<vtkDataSetSurfaceFilter> skin;
+    skin->SetInputData(mesh);
+    skin->SetNonlinearSubdivisionLevel(surfaceLevel);
+    mapper->SetInputConnection(skin->GetOutputPort());
+  }
+  // Keep interpolated samples in a private display grid. Only endpoints
+  // and the original midside node are ever exposed to the load editor.
   void drawEdges(vtkUnstructuredGrid *mesh, vtkActor *actor) const {
     vtkNew<vtkUnstructuredGrid> lines;
+    vtkNew<vtkPoints> samples;
     lines->SetPoints(mesh->GetPoints());
     lines->Allocate(edges.size());
     for (const auto &edge : edges) {
       const auto &n = edge.nodes;
-      if (n.size() == 3) {
-        const Id path[] = {n[0], n[2], n[1]};
-        lines->InsertNextCell(VTK_POLY_LINE, 3, path);
-      } else
+      if (n.size() != 3) {
         lines->InsertNextCell(VTK_LINE, 2, n.constData());
+        continue;
+      }
+      Arc arc(mesh, n);
+      const int count = segments(arc, n);
+      if (count > 2 && lines->GetPoints() != samples.GetPointer()) {
+        samples->SetDataTypeToDouble();
+        samples->DeepCopy(mesh->GetPoints());
+        lines->SetPoints(samples);
+      }
+      Id path[65];
+      path[0] = n[0];
+      path[count] = n[1];
+      path[count / 2] = n[2];
+      for (int j = 1; j < count; ++j)
+        if (j != count / 2)
+          path[j] = samples->InsertNextPoint(arc.point(double(j) / count).v);
+      lines->InsertNextCell(VTK_POLY_LINE, count + 1, path);
     }
     vtkNew<vtkDataSetMapper> mapper;
     mapper->SetInputData(lines);
@@ -425,60 +474,22 @@ public:
     actor->GetProperty()->SetColor(.10, .22, .35);
     actor->GetProperty()->SetLineWidth(1.5);
   }
-  Selection fromCell(vtkUnstructuredGrid *mesh, Id id, const double *hit,
-                     bool feature, double degrees) const {
+  Selection fromFace(vtkUnstructuredGrid *mesh, Id id, const double *hit,
+                     double degrees) const {
     int start = -1;
-    double parameter = 0;
     double best = std::numeric_limits<double>::infinity();
     for (int f : atCell.value(id)) {
       auto face = part(mesh, faces[f]);
-      for (int j = 0; j < (feature ? face->GetNumberOfEdges() : 1); ++j) {
-        auto target = feature ? face->GetEdge(j) : face;
-        std::vector<double> weights(target->GetNumberOfPoints());
-        double p[3], uv[3], d = 0;
-        int sub = 0;
-        if (target->EvaluatePosition(hit, p, sub, uv, d, weights.data()) >= 0 &&
-            d < best) {
-          best = d;
-          start = feature ? faces[f].edges[j] : f;
-          if (feature)
-            parameter = edgeParameter(start, target, uv[0]);
-        }
-      }
-    }
-    if (feature && coincident(mesh, start, parameter))
-      return {{}, {}, false, true};
-    return expand(mesh, start, feature, degrees, true);
-  }
-  // A load region actor has its own cell ordering but keeps the original
-  // mesh point IDs. Resolve the picked segment by connectivity, not cell ID.
-  Selection fromSegment(vtkUnstructuredGrid *mesh, vtkCell *cell,
-                        const double *hit, double tolerance,
-                        double degrees) const {
-    double best = tolerance * tolerance;
-    int start = -1;
-    double parameter = 0;
-    for (int j = 0; j < cell->GetNumberOfEdges(); ++j) {
-      auto edge = cell->GetEdge(j);
+      std::vector<double> weights(face->GetNumberOfPoints());
       double p[3], uv[3], d = 0;
       int sub = 0;
-      std::vector<double> weights(edge->GetNumberOfPoints());
-      if (edge->EvaluatePosition(hit, p, sub, uv, d, weights.data()) < 0 ||
-          d > best)
-        continue;
-      best = d;
-      start = -1;
-      auto key = sorted(ids(edge));
-      for (int k : atNode.value(edge->GetPointId(0)))
-        if (sorted(edges[k].nodes) == key) {
-          start = k;
-          parameter = edgeParameter(start, edge, uv[0]);
-          break;
-        }
+      if (face->EvaluatePosition(hit, p, sub, uv, d, weights.data()) >= 0 &&
+          d < best) {
+        best = d;
+        start = f;
+      }
     }
-    if (coincident(mesh, start, parameter))
-      return {{}, {}, false, true};
-    return expand(mesh, start, true, degrees);
+    return expand(mesh, start, false, degrees, true);
   }
   Selection fromNode(vtkUnstructuredGrid *mesh, Id id, bool feature,
                      double degrees, const double *view,

@@ -627,7 +627,10 @@ class MeshVerification final : public QObject {
       grid->InsertNextCell(cell->GetCellType(), cell->GetPointIds());
     }
     vtkNew<vtkDataSetMapper> mapper;
-    mapper->SetInputData(grid);
+    if (pickingEdges())
+      surfaceSelection->mapSkin(grid, mapper);
+    else
+      mapper->SetInputData(grid);
     mapper->ScalarVisibilityOff();
     actor->SetMapper(mapper);
     actor->PickableOff();
@@ -941,20 +944,11 @@ class MeshVerification final : public QObject {
       tell("未找到所属物理组");
       return;
     }
-    if (kind >= 4 && method->currentIndex() == 1) {
-      auto hits = surfaceSelection->fromCell(data.grid, index, where, kind == 5,
-                                             angle->value());
-      if (hits.overlapping) {
-        tell("此处有重合边，请改选实例或相邻单元面");
-        return;
-      }
-      if (hits.nonManifold) {
-        tell("此边连接两个以上的面，请改用逐个选择或选取相邻单元面");
-        return;
-      }
+    if (kind == 4 && method->currentIndex() == 1) {
+      auto hits =
+          surfaceSelection->fromFace(data.grid, index, where, angle->value());
       if (hits.cells.empty()) {
-        tell(kind == 5 ? "未命中特征边，请选择相邻面夹角大于设定值的边"
-                       : "请点选网格外表面");
+        tell("请点选网格外表面");
         return;
       }
       for (auto cell : hits.cells)
@@ -1073,26 +1067,27 @@ class MeshVerification final : public QObject {
     if (pickingEdges()) {
       auto count = edgePicker.scan(*surfaceSelection, data.grid, v->vtk_widget_,
                                    v->renderer_, e->position(), angle->value());
-      if (!closest->isChecked() && !count) {
-        tell("未命中特征边，请靠近边段或调整角度");
+      if (!count) {
+        tell(edgePicker.nonManifold()
+                 ? "此边连接两个以上的面，请改用逐个选择或选取相邻单元面"
+                 : "未命中特征边，请靠近边段或调整角度");
         return true;
       }
-      if (!closest->isChecked() && count) {
-        pickKeys = e->modifiers();
-        if (count == 1)
-          acceptEdge();
-        else {
-          done->hide();
-          choices->show();
-          previewEdge(0);
-          tell("切换候选边，中键确认");
-        }
-        return true;
-      }
-      if (edgePicker.tied()) {
+      if (closest->isChecked() &&
+          edgePicker.tied(*surfaceSelection, data.grid)) {
         tell("重合边或等深近邻，请关闭最近优先后选择");
         return true;
       }
+      pickKeys = e->modifiers();
+      if (count == 1 || closest->isChecked())
+        acceptEdge();
+      else {
+        done->hide();
+        choices->show();
+        previewEdge(0);
+        tell("切换候选边，中键确认");
+      }
+      return true;
     }
     vtkNew<vtkCellPicker> picker;
     picker->SetTolerance(.0005);
@@ -1629,6 +1624,16 @@ public:
     connect(method, &QComboBox::currentIndexChanged, this, [this](int m) {
       stopCycle();
       closest->setVisible(m && scope->currentIndex() == 5);
+      if (active && surfaceSelection && surfaceSelection->curvedDisplay()) {
+        // Only feature-edge mode picks via projected original edges. All
+        // other modes need the original cell IDs on the pickable mapper.
+        auto mapper = vtkDataSetMapper::SafeDownCast(base->GetMapper());
+        if (pickingEdges())
+          surfaceSelection->mapSkin(data.grid, mapper);
+        else
+          mapper->SetInputData(data.grid);
+        paint({}, selected.values());
+      }
       angle->setVisible(m && scope->currentIndex() >= 4);
       if (active)
         tell(!m ? "逐个选择 · Shift 加选，Ctrl 移除"

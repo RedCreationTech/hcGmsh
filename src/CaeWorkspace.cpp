@@ -350,14 +350,49 @@ class CaeWorkspace : public QObject {
     w->statusBar()->showMessage(s, 6000);
   }
   std::optional<double> surfaceOpacity;
-  vtkSmartPointer<vtkActor> nodeWire;
-  void showNodeEdges() {
-    if (!loadNodes || nodeWire)
+  vtkSmartPointer<vtkActor> nodeWire, nodeSkin;
+  QList<vtkSmartPointer<vtkActor>> hiddenBySkin;
+  void restoreNodeSkin() {
+    if (nodeSkin)
+      nodeSkin->VisibilityOff();
+    for (const auto &actor : hiddenBySkin)
+      actor->VisibilityOn();
+    hiddenBySkin.clear();
+  }
+  void showNodeEdges(int method) {
+    if (!loadNodes)
       return;
-    nodeWire = vtkSmartPointer<vtkActor>::New();
-    loadNodes->drawEdges(nodeWire);
-    v->renderer_->AddActor(nodeWire);
-    overlays << nodeWire;
+    restoreNodeSkin();
+    if (method && !nodeWire) {
+      nodeWire = vtkSmartPointer<vtkActor>::New();
+      loadNodes->drawEdges(nodeWire);
+      v->renderer_->AddActor(nodeWire);
+      overlays << nodeWire;
+    }
+    if (nodeWire)
+      nodeWire->SetVisibility(method != 0);
+    if (method == 2) {
+      if (!nodeSkin) {
+        auto skin = vtkSmartPointer<vtkActor>::New();
+        if (loadNodes->drawSkin(skin)) {
+          nodeSkin = skin;
+          v->renderer_->AddActor(skin);
+          overlays << skin;
+        }
+      }
+      if (nodeSkin) {
+        auto hide = [this](vtkActor *actor) {
+          if (actor && actor->GetVisibility()) {
+            hiddenBySkin << actor;
+            actor->VisibilityOff();
+          }
+        };
+        hide(v->actor_);
+        for (auto actor : targets.keys())
+          hide(actor);
+        nodeSkin->VisibilityOn();
+      }
+    }
     v->render_window_->Render();
   }
   vtkSmartPointer<vtkActor> exteriorNodes;
@@ -373,6 +408,8 @@ class CaeWorkspace : public QObject {
       v->renderer_->RemoveActor(loadNodes->actor());
       loadNodes.reset();
     }
+    restoreNodeSkin();
+    nodeSkin = nullptr;
     nodeWire = nullptr;
     clearExteriorNodes();
     if (surfaceOpacity && v->actor_) {
@@ -1997,7 +2034,11 @@ class CaeWorkspace : public QObject {
           QFileInfo(v->current_file()) !=
               QFileInfo(w->mesh_snapshot_.mesh_path))
         return QVariantMap{};
-      return loadNodes->resolve(firstNode->text(), highlight);
+      auto points = loadNodes->resolve(firstNode->text(), highlight);
+      // A confirmed rear edge must remain legible through the front skin.
+      if (highlight && nodeSkin)
+        nodeSkin->GetProperty()->SetOpacity(points.empty() ? 1. : .23);
+      return points;
     };
     firstNode->setMaxLength(std::numeric_limits<int>::max());
     if (p.contains("node_selection") &&
@@ -2120,7 +2161,7 @@ class CaeWorkspace : public QObject {
               w->mesh_snapshot_.group(block).tags);
           loadNodes->setPrompt(prompt, method, angle);
           if (method->currentIndex())
-            showNodeEdges();
+            showNodeEdges(method->currentIndex());
           selectedNodes(true);
           v->renderer_->AddActor(loadNodes->actor());
           v->render_window_->Render();
@@ -2354,8 +2395,7 @@ class CaeWorkspace : public QObject {
           reset();
           int m = method->currentIndex();
           angle->setVisible(m > 0);
-          if (m)
-            showNodeEdges();
+          showNodeEdges(m);
           notice(!m       ? "点选或拖框选择节点 · Shift 追加，Ctrl 移除"
                  : m == 1 ? "点选外表面节点，沿转角小于设定值的面扩选。"
                           : "点选特征边上的节点，面间转角须大于设定值。交叉处请"
