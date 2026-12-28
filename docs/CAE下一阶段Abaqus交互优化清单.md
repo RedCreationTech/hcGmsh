@@ -306,7 +306,8 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E06BB](p0-e06bb/verification.md) 真实 hc_moose-opt 单进程、检查点六文件校验、等长改写和缺网格拒绝、受控半程恢复、九帧场值及 CSV 对照。
 - [x] [E06BC](p0-e06bc/verification.md) 多处理器开关和数量、MPI 双进程故障注入、状态头与分片校验、恢复后九帧结果和 MCP 读回。
 - [x] [E06BD](p0-e06bd/verification.md) 检查点状态头真实写入中断、数据截断、上一步复核与确认、重复时刻保留原件、九帧和 MCP 回读。
-- 待验 MOOSE 压缩网格写入中断、多个时程的边界处理、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
+- [x] [E06BE](p0-e06be/verification.md) 中断压缩分片写入，区分 CRC 错误和截断。三份 CSV 分别核对重算边界，历史输出侧栏切换请求，多选同名变量绘图并核对 MCP。
+- 待验 MOOSE 整片缺失、连续中断和多步时程对齐、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
 
@@ -816,6 +817,14 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BD / TASK-020 | 复核重算步和恢复起点 | 待录 | [00:34.50～00:41.55](p0-e06bd/index.html#E06BD-12) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
 | E06BD / TASK-020 | 拦截漂移并取消重算 | 待录 | [00:41.55～00:48.75](p0-e06bd/index.html#E06BD-14) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
 | E06BD / TASK-020 | 时程重复边界、九帧与 MCP | 待录 | [00:48.75～01:03.05](p0-e06bd/index.html#E06BD-17) | [复测](p0-e06bd/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 压缩网格写入中断 | 待录 | [00:00.00～00:19.30](p0-e06be/index.html#E06BE-01) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 截断提示和数据长度 | 待录 | [00:19.30～00:27.10](p0-e06be/index.html#E06BE-06) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 进程目录、CRC 与分片缺失 | 待录 | [00:27.10～00:36.70](p0-e06be/index.html#E06BE-09) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 提交页、摘要和取消确认 | 待录 | [00:36.70～00:50.85](p0-e06be/index.html#E06BE-13) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 三份时程和九帧对照 | 待录 | [00:50.85～01:00.40](p0-e06be/index.html#E06BE-18) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 侧栏切换历史输出请求 | 待录 | [01:00.40～01:04.65](p0-e06be/index.html#E06BE-21) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 选取同名变量与不同采样间隔的曲线 | 待录 | [01:04.65～01:12.95](p0-e06be/index.html#E06BE-22) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BE / TASK-020 | 独立 MCP 和三份输出引用 | 待录 | [01:12.95～01:17.30](p0-e06be/index.html#E06BE-25) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
 | R23 / TASK-020、023 | B · 重启重连、结果平铺、质量和时程换算 | 待录 | 70.95–133.20 秒 | [后处理与 MCP](p0-r23/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 双面取底部与同号节点 | 待录 | [00:00.00～00:19.80](p0-e06az/index.html#E06AZ-01) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |
 | E06AZ / TASK-020 | 特征边界、角度、取消及阈值 | 待录 | [00:19.80～00:56.10](p0-e06az/index.html#E06AZ-05) | [复测](p0-e06az/verification.md) | 通过 | 待核 | 待签 |

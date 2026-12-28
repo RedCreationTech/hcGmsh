@@ -297,7 +297,11 @@ const QStringList kPortableFileKeys = {QStringLiteral("path"),
 QStringList portable_keys(const ProjectModelEntry& entry) {
   if (entry.kind == "Mesh") return kPortableFileKeys + QStringList{"parent_brep"};
   if (entry.kind != "Jobs") return kPortableFileKeys;
-  return kPortableFileKeys + QStringList{"log", "input"};
+  auto keys = kPortableFileKeys + QStringList{"log", "input"};
+  for (auto it = entry.params.cbegin(); it != entry.params.cend(); ++it)
+    if (it.key().startsWith("history_path_"))
+      keys << it.key();
+  return keys;
 }
 
 // 模型条目中带文件语义的 params 键（跨 kind 通用：Mesh/Results/Input

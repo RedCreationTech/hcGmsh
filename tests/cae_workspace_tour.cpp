@@ -172,7 +172,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "clipping",
                               "checkpoint",
                               "mpi_checkpoint",
-                              "torn_checkpoint"}[scenario],
+                              "torn_checkpoint",
+                              "mesh_checkpoint"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -204,7 +205,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 106   ? "E06BD"
+      qInfo().noquote() << (scenario == 107   ? "E06BE"
+                            : scenario == 106 ? "E06BD"
                             : scenario == 105 ? "E06BC"
                             : scenario == 104 ? "E06BB"
                             : scenario == 103 ? "E04AB"
@@ -423,7 +425,7 @@ $EndElements
                        {"project_uuid", state["project_uuid"]}};
   };
   if (scenario == 8 || scenario == 13 || scenario == 97 || scenario == 104 ||
-      scenario == 105 || scenario == 106) {
+      scenario == 105 || scenario == 106 || scenario == 107) {
     project_path_ = dir + (scenario == 13 ? "/R13.gmp.yaml" : "/R11.gmp.yaml");
     active_model_name_ = "Model-A";
     check(save_project(project_path_), "empty project");
@@ -579,7 +581,7 @@ $EndElements
   };
   module(scenario == 43 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
-                 scenario == 105 || scenario == 106
+                 scenario == 105 || scenario == 106 || scenario == 107
              ? 10
          : scenario >= 10                 ? 9
          : scenario >= 8                  ? 10
@@ -19109,7 +19111,7 @@ $EndElements
     return;
   }
   if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
-      scenario != 105 && scenario != 106) {
+      scenario != 105 && scenario != 106 && scenario != 107) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -19716,6 +19718,11 @@ $EndElements
                         .toObject()["job_id"]
                         .toString() == params("Jobs")["job_id"].toString(),
             "MCP job");
+      if (scenario == 107)
+        check(history::additionalOutputs(
+                  jobs.first().toObject()["params"].toObject().toVariantMap())
+                      .size() == 3,
+              "MCP histories");
       button("caeClose");
     };
     auto relay = qEnvironmentVariable("GMP_R23_RELAY");
@@ -19728,7 +19735,7 @@ $EndElements
       button(key);
     };
     if (scenario == 8 || scenario == 97 || scenario == 104 || scenario == 105 ||
-        scenario == 106) {
+        scenario == 106 || scenario == 107) {
       auto create = [&](QString name) {
         button("caeJobs");
         button("caeNew");
@@ -19773,16 +19780,21 @@ $EndElements
         return d;
       };
       if (scenario == 97 || scenario == 104 || scenario == 105 ||
-          scenario == 106) {
-        const bool writing = scenario == 106;
+          scenario == 106 || scenario == 107) {
+        const bool meshFault = scenario == 107;
+        const bool writing = scenario == 106 || meshFault;
         const bool mpi = scenario == 105 || writing;
         const bool native = scenario == 104 || mpi;
-        const auto batch = writing ? "E06BD" : mpi ? "E06BC" : "E06BB";
+        const auto batch = meshFault ? "E06BE"
+                           : writing ? "E06BD"
+                           : mpi     ? "E06BC"
+                                     : "E06BB";
         const auto solver =
-            qEnvironmentVariable(writing  ? "GMP_E06_WRITE_SOLVER"
-                                 : mpi    ? "GMP_E06_MPI_SOLVER"
-                                 : native ? "GMP_E06_SOLVER"
-                                          : "GMP_R11_SOLVER");
+            qEnvironmentVariable(meshFault ? "GMP_E06_MESH_SOLVER"
+                                 : writing ? "GMP_E06_WRITE_SOLVER"
+                                 : mpi     ? "GMP_E06_MPI_SOLVER"
+                                 : native  ? "GMP_E06_SOLVER"
+                                           : "GMP_R11_SOLVER");
         check(QFileInfo(solver).isExecutable(), "missing test solver");
         mark("创建热膨胀作业，在提交页检查默认作业类型");
         create("Heat-20");
@@ -19803,6 +19815,11 @@ $EndElements
         if (mpi)
           args += " Mesh/parallel_type=DISTRIBUTED -pc_factor_mat_solver_type "
                   "mumps";
+        if (meshFault)
+          args +=
+              " Outputs/ux_only/type=CSV Outputs/ux_only/show=ux_right "
+              "Outputs/temperature/type=CSV Outputs/temperature/show=T_mean "
+              "Outputs/temperature/time_step_interval=2";
         input("caeArgs", args);
         if (mpi) {
           mark("打开并行化，单进程时处理器数量不可编辑");
@@ -19838,17 +19855,19 @@ $EndElements
         };
         if (mpi)
           distributed(normal);
-        mark(writing  ? "写入第五步状态头时中断零号进程"
-             : mpi    ? "再提交同一作业，第五步开始时中断零号进程"
-             : native ? "编辑作业，调用 MOOSE 半程测试并在第四步停止"
-                      : "编辑原作业，让参考程序写出检查点后中断");
+        mark(meshFault ? "写第五步压缩网格分片时中断零号进程"
+             : writing ? "写入第五步状态头时中断零号进程"
+             : mpi     ? "再提交同一作业，第五步开始时中断零号进程"
+             : native  ? "编辑作业，调用 MOOSE 半程测试并在第四步停止"
+                       : "编辑原作业，让参考程序写出检查点后中断");
         button("caeBack");
         button("caeEdit");
         check(!get("caeRecoverAnalysis")->isEnabled(), "completed recovery");
-        input("caeArgs", writing  ? args + " --gmp-stop-writing"
-                         : mpi    ? args + " --gmp-stop-step5"
-                         : native ? args + " --gmp-half"
-                                  : "--interrupt");
+        input("caeArgs", meshFault ? args + " --gmp-stop-mesh"
+                         : writing ? args + " --gmp-stop-writing"
+                         : mpi     ? args + " --gmp-stop-step5"
+                         : native  ? args + " --gmp-half"
+                                   : "--interrupt");
         button("caeOK");
         button("caeSubmit");
         until([&] { return !active_job_item_; }, "interrupt");
@@ -19869,8 +19888,9 @@ $EndElements
                     (read(before["log"].toString()).contains("Time Step 5,") ==
                      mpi) &&
                     (!mpi || (read(before["log"].toString())
-                                  .contains(writing ? "E06BD SIGKILL"
-                                                    : "E06BC SIGKILL") &&
+                                  .contains(meshFault ? "E06BE SIGKILL"
+                                            : writing ? "E06BD SIGKILL"
+                                                      : "E06BC SIGKILL") &&
                               !read(before["log"].toString())
                                    .contains("Time Step 6,"))) &&
                     read(normal["input"].toString()) == read(path) &&
@@ -19884,9 +19904,11 @@ $EndElements
         if (mpi)
           distributed(before);
         if (writing) {
-          mark("核对第五步状态头写入中断，只能从第四步恢复");
-          const auto head =
-              folder.filePath("model_out_cp/0005-restart-0.rd/header");
+          mark(meshFault ? "核对第五步网格压缩流截断和第四步恢复提示"
+                         : "核对第五步状态头写入中断，只能从第四步恢复");
+          const auto head = folder.filePath(
+              meshFault ? "model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz"
+                        : "model_out_cp/0005-restart-0.rd/header");
           check(before["incomplete_checkpoint"] == "model_out_cp/0005" &&
                     QFileInfo(head).size() == 4096 &&
                     QFile::copy(head, dir + "/incomplete.header"),
@@ -19898,7 +19920,11 @@ $EndElements
                     message.contains("0005 写入不完整") &&
                     message.contains("0004"),
                 message);
-          qInfo().noquote() << "E06BD truncated" << message;
+          if (meshFault)
+            check(message.contains("网格压缩流截断") &&
+                      message.contains("split-2-0.gz"),
+                  message);
+          qInfo().noquote() << batch << "truncated" << message;
           wait(1050);
           button("caeCancel");
         }
@@ -19962,11 +19988,35 @@ $EndElements
           replace(1, 2);
         }
         if (native) {
-          mark(writing ? "移走第四步网格分片，禁止恢复"
-                       : "移走最新网格分片，不能静默退回第三步");
           const auto split = folder.filePath(
               mpi ? "model_out_cp/0004-mesh.cpa.gz/2/split-2-1.gz"
                   : "model_out_cp/0004-mesh.cpa.gz/1/split-1-0.gz");
+          if (meshFault) {
+            mark("仅改第四步网格的校验值，拒绝读取损坏分片");
+            QFile file(split);
+            const auto offset = file.size() - 8;
+            auto flip = [&] {
+              char b;
+              check(file.open(QIODevice::ReadWrite) && file.seek(offset) &&
+                        file.getChar(&b) && file.seek(offset) &&
+                        file.putChar(b ^ 1) && file.flush(),
+                    "flip CRC");
+              file.close();
+            };
+            flip();
+            button("caeEdit");
+            auto problem = qobject_cast<QLabel *>(get("caeMessage"))->text();
+            check(!get("caeRecoverAnalysis")->isEnabled() &&
+                      problem.contains("网格压缩流校验失败") &&
+                      problem.contains("split-2-1.gz"),
+                  problem);
+            qInfo().noquote() << batch << "CRC" << problem;
+            wait(980);
+            button("caeCancel");
+            flip();
+          }
+          mark(writing ? "移走第四步网格分片，禁止恢复"
+                       : "移走最新网格分片，不能静默退回第三步");
           check(QFile::rename(split, folder.filePath("backup")),
                 "hold mesh split");
           button("caeEdit");
@@ -20083,7 +20133,23 @@ $EndElements
                           read(after["csv"].toString()) &&
                       QFile::copy(raw, dir + "/raw.csv"),
                   "CSV replay boundary");
-            qInfo().noquote() << "E06BD replay" << lines[6];
+            qInfo().noquote() << batch << "replay" << lines[6];
+            if (meshFault) {
+              for (const auto &tag : QStringList{"ux_only", "temperature"}) {
+                const auto file = "model_" + tag + ".csv";
+                const auto path = folder.filePath(file);
+                const auto recovered = after["history_path_" + file].toString();
+                const auto full = normal["history_path_" + file].toString();
+                check(!recovered.isEmpty() &&
+                          (recovered == path) == (tag == "temperature") &&
+                          read(recovered) == read(full) &&
+                          QFile::copy(path, dir + "/raw-" + tag + ".csv") &&
+                          QFile::copy(full, dir + "/normal-" + tag + ".csv") &&
+                          QFile::copy(recovered,
+                                      dir + "/resumed-" + tag + ".csv"),
+                      tag);
+              }
+            }
             wait(800);
           }
           mark("核对从第五步继续到第八步，一共九帧");
@@ -20112,7 +20178,10 @@ $EndElements
                     QFile::copy(after[key].toString(), dir + "/resumed" + ext),
                 "evidence");
         }
-        if (writing)
+        if (meshFault)
+          qInfo("E06BE PASS interrupted gzip, bad CRC, previous step, three "
+                "histories");
+        else if (writing)
           qInfo("E06BD PASS interrupted header, payload, prior step "
                 "confirmation, output replay");
         else if (mpi)
@@ -20127,9 +20196,75 @@ $EndElements
         wait(1050);
         button("caeBack");
         check(get("caeWrite")->isEnabled(), "consumed");
-        button("caeClose");
+        if (meshFault) {
+          mark("打开恢复结果，切换位移和隔步温度请求");
+          button("caeResults");
+          check(viewer_->current_file() == after["exodus"].toString(),
+                "active result");
+          auto request = qobject_cast<QComboBox *>(get("caeHistoryRequest"));
+          check(request->count() == 3 &&
+                    request->currentText() == "model_history_csv.csv",
+                "default output");
+          for (const auto &tag : QStringList{"ux_only", "temperature"}) {
+            int idx = request->findText("model_" + tag + ".csv");
+            check(idx >= 0, "history output request");
+            select("caeHistoryRequest", idx);
+            check(get("caeHistoryCurve")->property("samples").toInt() ==
+                      (tag == "temperature" ? 5 : 9),
+                  "independent history samples");
+            wait(700);
+          }
+          mark("结果菜单打开历史输出，核对五个变量条目");
+          auto action = findChild<QAction *>("resultHistoryAction");
+          check(action && action->isEnabled(), "history command");
+          action->trigger();
+          wait(810);
+          auto list = qobject_cast<QListWidget *>(get("historyVariables"));
+          check(list->count() == 5, "five variables from three requests");
+          mark("按来源选取两条同名位移和一条隔步温度");
+          QStringList labels{"ux_right · model_history_csv.csv",
+                             "ux_right · model_ux_only.csv",
+                             "T_mean · model_temperature.csv"};
+          for (const auto &label : labels) {
+            const auto found = list->findItems(label, Qt::MatchExactly);
+            check(found.size() == 1, label);
+            list->scrollToItem(found.first());
+            if (label == labels.first())
+              click(list->viewport(),
+                    list->visualItemRect(found.first()).center());
+            else
+              found.first()->setSelected(true);
+            wait(560);
+          }
+          mark("绘制三条曲线，分别核对九点、九点和五点");
+          button("historyPlot");
+          const auto plots = cae_xy_->plotted();
+          check(plots.size() == 3 && get("xyChart")->isVisible(),
+                "three curves");
+          for (int i = 0; i < 3; ++i) {
+            const auto curve = cae_xy_->data().value(plots[i]);
+            check(curve.yLabel.startsWith(labels[i]) &&
+                      curve.points.size() == (i == 2 ? 5 : 9),
+                  curve.yLabel);
+            for (int j = 0; j < curve.points.size(); ++j) {
+              const double t = j * (i == 2 ? .5 : .25);
+              const double y = i == 2 ? (j ? 293.15 + 10 * t : 0) : t * 1.e-4;
+              check(curve.points[j].x() == t &&
+                        std::abs(curve.points[j].y() - y) < 1.e-10,
+                    "samples");
+            }
+            qInfo().noquote()
+                << "E06BE curve" << curve.yLabel << curve.points.size();
+          }
+          wait(1550);
+          button("historyClose");
+          module(10);
+        } else
+          button("caeClose");
         bridge();
-        if (writing)
+        if (meshFault)
+          qInfo("cae_ui_e06_mesh_checkpoint PASS");
+        else if (writing)
           qInfo("cae_ui_e06_torn_checkpoint PASS");
         else if (mpi)
           qInfo("cae_ui_e06_mpi_checkpoint PASS");

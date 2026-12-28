@@ -50,6 +50,7 @@ if(GMP_ENABLE_VTK_VIEWER)
     RenderingCore
     RenderingFreeType
     RenderingOpenGL2
+    zlib
   )
 endif()
 

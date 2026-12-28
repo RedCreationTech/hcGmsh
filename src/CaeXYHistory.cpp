@@ -460,36 +460,87 @@ void CaeViewports::historyOutput() {
     return path;
   };
   auto csv = historyPath(job, file);
-  QFile input(csv);
-  auto unavailable = [this](QString msg) {
-    w->statusBar()->showMessage(msg, 6000);
+  struct Channel {
+    QString path, field;
+    bool paired;
+    std::shared_ptr<history::ActiveFrames> frames;
   };
-  if (!input.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    unavailable("请先打开含历史输出的作业结果。");
+  // A single job may have several history output requests. Never impose
+  // the primary CSV sampling rate on the other requests.
+  auto inventory = [=](const ResultJob &entry, const QString &path,
+                       bool headersOnly, QString &axis, QString &error) {
+    QMap<QString, Channel> channels;
+    auto files = history::additionalOutputs(entry.params);
+    if (files.isEmpty())
+      files.insert(QString(), path);
+    for (auto it = files.cbegin(); it != files.cend(); ++it) {
+      QFile input(it.value());
+      if (!input.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        error = "请先打开含历史输出的作业结果。";
+        return channels;
+      }
+      history::Columns columns(
+          QString::fromUtf8(input.readLine()).trimmed().split(','));
+      if (!columns.error.isEmpty()) {
+        error = columns.error;
+        return channels;
+      }
+      if (axis.isEmpty())
+        axis = columns.axis;
+      if (axis != columns.axis) {
+        error = "历史输出横坐标类型不同";
+        return channels;
+      }
+      std::shared_ptr<history::ActiveFrames> frames;
+      if (!headersOnly) {
+        const auto field = columns.names.first();
+        history::Reader source(it.value(), field, axis,
+                               columns.paired.contains(field));
+        std::vector<double> times;
+        for (; source.valid; source.next())
+          times.push_back(source.point.x());
+        if (times.empty() || !source.error.isEmpty()) {
+          error =
+              source.error.isEmpty() ? QString("无历史输出样本") : source.error;
+          return channels;
+        }
+        frames = std::make_shared<history::ActiveFrames>(
+            columns.frequency()
+                ? QByteArray()
+                : entry.params.value("step_times").toByteArray(),
+            times);
+      }
+      for (const auto &name : columns.names) {
+        const auto label = it.key().isEmpty() ? name : name + " · " + it.key();
+        channels.insert(label, Channel{it.value(), name,
+                                       columns.paired.contains(name), frames});
+      }
+    }
+    return channels;
+  };
+  QString axis, error;
+  const auto channels = inventory(job, csv, false, axis, error);
+  if (!error.isEmpty() || channels.isEmpty()) {
+    w->statusBar()->showMessage(error, 6000);
     return;
   }
-  history::Columns columns(
-      QString::fromUtf8(input.readLine()).trimmed().split(','));
-  if (!columns.error.isEmpty()) {
-    unavailable(columns.error);
-    return;
-  }
-  auto fields = columns.names;
+  auto fields = channels.keys();
   fields.sort(Qt::CaseInsensitive);
-  const bool frequency = columns.frequency();
-  history::Reader source(csv, fields.first(), columns.axis,
-                         columns.paired.contains(fields.first()));
-  std::vector<double> times;
-  for (; source.valid; source.next())
-    times.push_back(source.point.x());
-  if (times.empty() || !source.error.isEmpty()) {
-    unavailable(source.error.isEmpty() ? QString("无历史输出样本")
-                                       : source.error);
-    return;
+  const bool frequency = axis == "frequency";
+  const auto data = channels.first().frames;
+  int maxSamples = 0;
+  bool hasPairs = false;
+  for (const auto &channel : channels) {
+    hasPairs |= channel.paired;
+    maxSamples = std::max(maxSamples, int(channel.frames->samples.size()));
+    bool match = data->steps.size() == channel.frames->steps.size();
+    for (int k = 0; match && k < data->steps.size(); ++k)
+      match = data->steps[k].range.name == channel.frames->steps[k].range.name;
+    if (!match) {
+      w->statusBar()->showMessage("历史输出分析步范围不匹配", 6000);
+      return;
+    }
   }
-  auto data = std::make_shared<history::ActiveFrames>(
-      frequency ? QByteArray() : job.params.value("step_times").toByteArray(),
-      times);
   const auto contract =
       QJsonDocument::fromJson(job.params.value("units").toByteArray()).object();
   auto d = new QDialog(w, Qt::Tool);
@@ -507,7 +558,7 @@ void CaeViewports::historyOutput() {
   title->setTextFormat(Qt::PlainText);
   title->setToolTip(csv);
   layout->addWidget(title);
-  if (!columns.paired.empty()) {
+  if (hasPairs) {
     auto formLabel = new QLabel;
     formLabel->setObjectName("historyNumericForm");
     auto updateForm = [=] {
@@ -557,7 +608,7 @@ void CaeViewports::historyOutput() {
   list->addItems(fields);
   for (int i = 0; i < list->count(); ++i) {
     auto item = list->item(i);
-    if (columns.paired.contains(item->text()))
+    if (channels.value(item->text()).paired)
       item->setToolTip("复数分量 · 在结果 → 选项中选择数值形式");
   }
   auto orderOfSelection = std::make_shared<QStringList>();
@@ -588,7 +639,7 @@ void CaeViewports::historyOutput() {
   rows->addRow(selection);
   auto stride = new QSpinBox;
   stride->setObjectName("historyStride");
-  stride->setRange(1, int(times.size()));
+  stride->setRange(1, maxSamples);
   rows->addRow("帧增量", stride);
   auto basis = new QComboBox;
   basis->setObjectName("historyBasis");
@@ -654,21 +705,20 @@ void CaeViewports::historyOutput() {
       for (int id : ids) {
         auto &peer = peers[id];
         auto source = peer.viewer->current_file();
-        QFile input(historyPath(lookup(peer.model, source), source));
-        QStringList header;
-        if (input.open(QIODevice::ReadOnly | QIODevice::Text))
-          header = QString::fromUtf8(input.readLine()).trimmed().split(',');
-        history::Columns other(header);
-        if (!other.error.isEmpty() || other.axis != columns.axis) {
+        auto peerJob = lookup(peer.model, source);
+        auto peerAxis = axis;
+        QString problem;
+        const auto other = inventory(peerJob, historyPath(peerJob, source),
+                                     true, peerAxis, problem);
+        if (!problem.isEmpty()) {
           common->setToolTip(
               QString("视口 %1 的历史输出不可用或横坐标类型不同").arg(id + 1));
           shared->clear();
           break;
         }
-        const QSet<QString> names(other.names.cbegin(), other.names.cend());
         shared->removeIf([&](const QString &name) {
-          return !names.contains(name) ||
-                 other.paired.contains(name) != columns.paired.contains(name);
+          return !other.contains(name) ||
+                 other.value(name).paired != channels.value(name).paired;
         });
       }
     }
@@ -703,14 +753,17 @@ void CaeViewports::historyOutput() {
     QMap<QString, xy::Series> draft;
     QStringList order;
     for (auto name : names) {
-      bool paired = columns.paired.contains(name);
-      auto yUnit = history::unit(contract, name);
-      history::Reader reader(csv, name, columns.axis, paired, numeric);
+      const auto channel = channels.value(name);
+      const auto &frames = channel.frames;
+      bool paired = channel.paired;
+      auto yUnit = history::unit(contract, channel.field);
+      history::Reader reader(channel.path, channel.field, axis, paired,
+                             numeric);
       QList<QPointF> raw;
       QList<QPointF> values;
       for (; reader.valid; reader.next()) {
-        if (values.size() >= qsizetype(data->samples.size()) ||
-            reader.point.x() != data->samples[values.size()]) {
+        if (values.size() >= qsizetype(frames->samples.size()) ||
+            reader.point.x() != frames->samples[values.size()]) {
           info->setText("历史输出的横坐标已变化，请重新打开。");
           return;
         }
@@ -719,7 +772,7 @@ void CaeViewports::historyOutput() {
           raw << reader.pair;
       }
       if (!reader.error.isEmpty() ||
-          values.size() != qsizetype(data->samples.size())) {
+          values.size() != qsizetype(frames->samples.size())) {
         info->setText(reader.error.isEmpty() ? QString("历史输出不完整")
                                              : reader.error);
         return;
@@ -727,7 +780,7 @@ void CaeViewports::historyOutput() {
       for (int k = 0; k < selection->count(); ++k) {
         if (selection->item(k)->checkState() != Qt::Checked)
           continue;
-        const auto &r = data->steps[k].range;
+        const auto &r = frames->steps[k].range;
         auto key = timed ? name + " / " + r.name : name;
         if (!draft.contains(key))
           order << key;
@@ -766,7 +819,7 @@ void CaeViewports::historyOutput() {
   };
   connect(plot, &QPushButton::clicked, d, [=] { read(false); });
   connect(save, &QPushButton::clicked, d, [=] { read(true); });
-  if (!columns.paired.empty())
+  if (hasPairs)
     d->move(w->mapToGlobal(QPoint(395, 112)));
   d->show();
 }

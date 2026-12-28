@@ -12,6 +12,15 @@
 #include <vector>
 
 namespace gmp::history {
+// Preserve the original output request name even for recovered CSV copies.
+inline QMap<QString, QString> additionalOutputs(const QVariantMap &params) {
+  QMap<QString, QString> outputs;
+  const QString prefix = "history_path_";
+  for (auto it = params.cbegin(); it != params.cend(); ++it)
+    if (it.key().startsWith(prefix))
+      outputs.insert(it.key().mid(prefix.size()), it.value().toString());
+  return outputs;
+}
 inline double timeScale(QString unit) {
   if (unit == "s")
     return 1.;

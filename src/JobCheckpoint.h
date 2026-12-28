@@ -7,7 +7,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QVariantMap>
+#include <vtk_zlib.h>
 
 namespace gmp {
 
@@ -19,7 +21,7 @@ struct JobCheckpoint {
   QStringList files;
   bool legacy = false;
   int meshParts = 0;
-  QString interrupted;
+  QString interrupted, interruptionReason;
   QStringList interruptedFiles;
 
   bool valid() const { return !base.isEmpty() && problem.isEmpty(); }
@@ -72,6 +74,7 @@ struct JobCheckpoint {
       return latest;
     }
     prior.interrupted = latest.base;
+    prior.interruptionReason = latest.problem;
     prior.interruptedFiles = latest.files;
     return prior;
   }
@@ -148,6 +151,43 @@ private:
     if (remaining || !file.atEnd())
       return "状态文件长度不符";
     return {};
+  }
+
+  // Stream the complete gzip member, including the CRC and ISIZE trailer.
+  // EOF before Z_STREAM_END is distinct from a corrupt stream or read error.
+  static QString validateMesh(const QString &path, bool &shortWrite) {
+    QFile file(path);
+    z_stream stream{};
+    if (!file.open(QIODevice::ReadOnly) ||
+        inflateInit2(&stream, 16 + MAX_WBITS) != Z_OK)
+      return "压缩流不可读";
+    auto end = qScopeGuard([&] { inflateEnd(&stream); });
+    unsigned char input[32768], output[32768];
+    bool produced = false;
+    for (;;) {
+      if (!stream.avail_in) {
+        auto count = file.read(reinterpret_cast<char *>(input), sizeof input);
+        if (count < 0)
+          return "压缩流读取失败";
+        stream.next_in = input;
+        stream.avail_in = static_cast<uInt>(count);
+      }
+      stream.next_out = output;
+      stream.avail_out = sizeof output;
+      const auto result = inflate(&stream, Z_NO_FLUSH);
+      produced |= stream.avail_out != sizeof output;
+      if (result == Z_STREAM_END) {
+        if (!produced || stream.avail_in || !file.atEnd())
+          return "压缩流长度异常";
+        return {};
+      }
+      if (result == Z_BUF_ERROR && !stream.avail_in && file.atEnd()) {
+        shortWrite = produced;
+        return "压缩流截断";
+      }
+      if (result != Z_OK)
+        return "压缩流校验失败";
+    }
   }
 
   static JobCheckpoint scan(const QVariantMap &job,
@@ -230,19 +270,9 @@ private:
                           : 1;
     if (ranks < 1 || ranks > 1024)
       return fail("检查点的原进程数无效");
-    for (int rank = 0; rank < ranks; ++rank) {
-      const auto name = QString("-restart-%1.rd").arg(rank);
-      if (!state(prefix + name, false))
-        return fail("状态文件缺失或损坏 · " + cp.base + name);
-    }
-    if (QDir(root.filePath(folder))
-            .entryList({step + "-restart-*.rd"},
-                       QDir::AllEntries | QDir::System)
-            .size() != ranks)
-      return fail("多余的进程状态 · " + cp.base);
     const auto mesh = prefix + "-mesh.cpa.gz";
-    if (!directory(mesh) || !state(mesh + "/meta_data_mesh.rd", true))
-      return fail("网格元数据缺失或损坏 · " + cp.base);
+    if (!directory(mesh))
+      return fail("网格目录缺失或损坏 · " + cp.base);
     // A replicated mesh has only one split even for parallel jobs.
     const int parts = QDir(mesh).exists(QString::number(ranks)) ? ranks : 1;
     cp.meshParts = parts;
@@ -266,6 +296,60 @@ private:
             .entryList({"split-*.gz"}, QDir::AllEntries | QDir::System)
             .size() != parts)
       return fail("多余的网格分片 · " + cp.base);
+    // libMesh writes the mesh before MOOSE's metadata. Other ranks may
+    // already have partial state files when a split write is interrupted.
+    const auto meshFiles = cp.files;
+    cp.files.clear();
+    QString tornMesh;
+    for (const auto &file : meshFiles) {
+      bool shortWrite = false;
+      const auto error = validateMesh(file, shortWrite);
+      if (error.isEmpty())
+        continue;
+      const auto issue = "网格" + error + " · " + root.relativeFilePath(file);
+      if (!shortWrite)
+        return fail(issue);
+      tornMesh = issue;
+    }
+    if (!tornMesh.isEmpty()) {
+      // Fingerprint every existing fragment, even empty rank headers.
+      auto remember = [&](const QString &dir) {
+        if (QFileInfo(dir).isSymLink())
+          return false;
+        if (!QFileInfo::exists(dir))
+          return true;
+        if (!directory(dir))
+          return false;
+        for (const auto &entry :
+             QDir(dir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot |
+                                 QDir::System | QDir::Hidden))
+          if ((entry != "header" && entry != "data") ||
+              !add(dir + "/" + entry, {}, true))
+            return false;
+        return true;
+      };
+      for (int rank = 0; rank < ranks; ++rank)
+        if (!remember(prefix + QString("-restart-%1.rd").arg(rank)))
+          return fail("中断的状态目录异常 · " + cp.base);
+      if (!remember(mesh + "/meta_data_mesh.rd"))
+        return fail("中断的网格元数据异常 · " + cp.base);
+      cp.files << meshFiles;
+      cp.torn = true;
+      return fail(tornMesh);
+    }
+    for (int rank = 0; rank < ranks; ++rank) {
+      const auto name = QString("-restart-%1.rd").arg(rank);
+      if (!state(prefix + name, false))
+        return fail("状态文件缺失或损坏 · " + cp.base + name);
+    }
+    if (QDir(root.filePath(folder))
+            .entryList({step + "-restart-*.rd"},
+                       QDir::AllEntries | QDir::System)
+            .size() != ranks)
+      return fail("多余的进程状态 · " + cp.base);
+    if (!state(mesh + "/meta_data_mesh.rd", true))
+      return fail("网格元数据缺失或损坏 · " + cp.base);
+    cp.files << meshFiles;
     for (int rank = 0; rank <= ranks; ++rank) {
       const auto stateDir = rank == ranks
                                 ? mesh + "/meta_data_mesh.rd"

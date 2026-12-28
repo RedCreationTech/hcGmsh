@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""Opt-in two-rank MOOSE fault injection for cae_ui_e06_mpi_checkpoint."""
+"""Opt-in two-rank MOOSE fault injection for CAE checkpoint recovery tests."""
 import os
 import subprocess
 import sys
 
 
-def interrupt_checkpoint(command):
-    """Linux fixture. Block the fifth header write in a small pipe."""
+def interrupt_checkpoint(command, mesh):
+    """Linux fixture. Block the fifth mesh split or header write in a small pipe."""
     import fcntl
     from pathlib import Path
     import select
 
-    folder = Path("model_out_cp/0005-restart-0.rd")
+    folder = Path("model_out_cp/0005-mesh.cpa.gz/2" if mesh
+                  else "model_out_cp/0005-restart-0.rd")
     folder.mkdir(parents=True, exist_ok=False)
-    path = folder / "header"
+    path = folder / ("split-2-0.gz" if mesh else "header")
+    magic = b"\x1f\x8b" if mesh else b"RD"
     os.mkfifo(path, 0o600)
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     try:
@@ -26,15 +28,16 @@ def interrupt_checkpoint(command):
                 child.kill()
                 status = child.wait()
             prefix = os.read(fd, 4096) if ready else b""
-            if status != -9 or not prefix.startswith(b"RD") or len(prefix) != 4096:
-                raise RuntimeError("Did not interrupt the intended header write")
+            if status != -9 or not prefix.startswith(magic) or len(prefix) != 4096:
+                raise RuntimeError("Did not interrupt the intended checkpoint write")
     finally:
         os.close(fd)
         path.unlink()
     # Keep exactly the bytes produced before SIGKILL for inspection.
     with path.open("xb") as output:
         output.write(prefix)
-    print("E06BD SIGKILL rank 0 writing 0005 header, 4096 bytes", flush=True)
+    print("E06BE SIGKILL rank 0 writing 0005 mesh, 4096 bytes" if mesh else
+          "E06BD SIGKILL rank 0 writing 0005 header, 4096 bytes", flush=True)
     return 75
 
 
@@ -49,9 +52,12 @@ def main(args):
     writing = "--gmp-stop-writing" in args
     if writing:
         args.remove("--gmp-stop-writing")
+    mesh = "--gmp-stop-mesh" in args
+    if mesh:
+        args.remove("--gmp-stop-mesh")
     command = [solver, *args]
-    if writing and rank == "0" and "--recover" not in args:
-        return interrupt_checkpoint(command)
+    if (writing or mesh) and rank == "0" and "--recover" not in args:
+        return interrupt_checkpoint(command, mesh)
     if not inject or "--recover" in args or rank != "0":
         os.execv(solver, command)
 

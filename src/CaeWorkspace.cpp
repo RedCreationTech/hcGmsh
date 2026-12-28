@@ -3670,7 +3670,7 @@ class CaeWorkspace : public QObject {
       }
       if (recovery->isEnabled() && !cp.interrupted.isEmpty()) {
         notice(cp.interrupted + " 写入不完整。选择恢复分析可从 " + cp.base +
-               " 续算。");
+               " 续算。\n" + cp.interruptionReason);
         return;
       }
       if (!cp.valid() && !p.value("queue").toBool() &&
@@ -3821,6 +3821,7 @@ class CaeWorkspace : public QObject {
                    "incomplete_checkpoint", "replay_csv_offset", "recoveries"})
       p.remove(k);
     p.remove("submitted_settings");
+    clearHistories(p);
     p["status"] = "Created";
     p["mesh"] = folder.filePath(mesh);
     p["input"] = folder.filePath(out.result.input_file);
@@ -3888,6 +3889,12 @@ class CaeWorkspace : public QObject {
       if (arg == "--recover" || arg.startsWith("--recover="))
         return false;
     return true;
+  }
+  static void clearHistories(Data &p) {
+    p.remove("replay_csv_offsets");
+    for (const auto &key : p.keys())
+      if (key.startsWith("history_path_"))
+        p.remove(key);
   }
   // A solver may append the last completed output twice when its matching
   // checkpoint was interrupted. Only skip a byte-identical row at the known
@@ -3968,8 +3975,11 @@ class CaeWorkspace : public QObject {
       const auto dir = QFileInfo(p["input"].toString()).absoluteDir();
       const auto files =
           dir.entryInfoList({"model_*.csv"}, QDir::Files | QDir::NoSymLinks);
-      if (files.size() == 1)
-        p["replay_csv_offset"] = files.first().size();
+      QJsonObject offsets;
+      for (const auto &file : files)
+        offsets.insert(file.fileName(), file.size());
+      p["replay_csv_offsets"] = QString::fromUtf8(
+          QJsonDocument(offsets).toJson(QJsonDocument::Compact));
     }
     p.insert(settings);
     p["workdir"] = QFileInfo(p["input"].toString()).absolutePath();
@@ -4205,10 +4215,16 @@ class CaeWorkspace : public QObject {
     auto log = page("日志"), errors = page("错误"), warnings = page("警告");
     auto input = p["input"].toString(), mesh = p["mesh"].toString();
     page("输入文件", input + "\n" + readText(input));
+    QStringList histories;
+    const auto extra = history::additionalOutputs(p);
+    for (auto it = extra.cbegin(); it != extra.cend(); ++it)
+      histories << it.key() + "  " + it.value();
     page("数据", QString("网格  %1\n%2 bytes\n场结果  %3\n历史结果  %4")
                      .arg(mesh)
                      .arg(QFileInfo(mesh).size())
-                     .arg(p["exodus"].toString(), p["csv"].toString()));
+                     .arg(p["exodus"].toString(), histories.empty()
+                                                      ? p["csv"].toString()
+                                                      : histories.join("\n")));
     auto a = line(l);
     auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
     auto detach = button(a, "断开监控", "caeDetach", [this, name] {
@@ -4864,18 +4880,31 @@ class CaeWorkspace : public QObject {
       history::Columns columns(fields);
       auto col = new QComboBox;
       col->setObjectName("caeCurve");
-      if (columns.error.isEmpty())
-        col->addItems(columns.names);
+      const auto requests = history::additionalOutputs(current.params);
+      auto request = new QComboBox;
+      request->setObjectName("caeHistoryRequest");
+      request->setAccessibleName("历史输出请求");
+      for (auto it = requests.cbegin(); it != requests.cend(); ++it)
+        request->addItem(it.key(), it.value());
+      request->setCurrentIndex(request->findData(csv));
+      request->setVisible(requests.size() > 1);
+      h->addWidget(request);
       h->addWidget(col);
       auto curve = new Curve;
+      curve->setObjectName("caeHistoryCurve");
       h->addWidget(curve);
       auto summary = new QLabel;
       summary->setObjectName("caeCurveValue");
       h->addWidget(summary);
+      auto active = std::make_shared<history::Columns>(columns);
       auto update = [=] {
+        const auto &columns = *active;
         bool paired = columns.paired.contains(col->currentText());
         auto numeric = w->cae_xy_->numericForm();
-        history::Reader reader(csv, col->currentText(), columns.axis, paired,
+        history::Reader reader(request->currentData().toString().isEmpty()
+                                   ? csv
+                                   : request->currentData().toString(),
+                               col->currentText(), columns.axis, paired,
                                numeric);
         auto points = reader.plot();
         curve->set(points);
@@ -4892,12 +4921,31 @@ class CaeWorkspace : public QObject {
                       .arg(paired && numeric.mode == history::NumericForm::Phase
                                ? QString("°")
                                : current.unit(col->currentText()),
-                           fields.value(0))
+                           columns.axis)
                       .arg(points.last().x()));
       };
+      auto loadRequest = [=] {
+        QSignalBlocker guard(col);
+        col->clear();
+        if (request->currentIndex() >= 0) {
+          QFile source(request->currentData().toString());
+          if (!source.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            curve->set({});
+            curve->setProperty("samples", 0);
+            summary->setText("未找到历史输出文件");
+            return;
+          }
+          *active = history::Columns(
+              QString::fromUtf8(source.readLine()).trimmed().split(','));
+        }
+        if (active->error.isEmpty())
+          col->addItems(active->names);
+        update();
+      };
+      connect(request, &QComboBox::currentIndexChanged, box, loadRequest);
       connect(col, &QComboBox::currentIndexChanged, box, update);
       connect(w->cae_xy_, &CaeXYWorkspace::numericFormChanged, box, update);
-      update();
+      loadRequest();
     } else
       h->addWidget(new QLabel("未找到配套 CSV"));
     auto query = new QWidget;
@@ -5673,11 +5721,17 @@ class CaeWorkspace : public QObject {
     QStringList labels, paths;
     QList<ResultSource> cases;
     for (auto src : sources()) {
-      if (!QFileInfo(src.csv()).isFile())
-        continue;
-      labels << src.label() + " · " + QFileInfo(src.csv()).fileName();
-      paths << src.csv();
-      cases << src;
+      auto requests = history::additionalOutputs(src.params);
+      if (requests.isEmpty())
+        requests.insert(QFileInfo(src.csv()).fileName(), src.csv());
+      for (auto it = requests.cbegin(); it != requests.cend(); ++it) {
+        if (!QFileInfo(it.value()).isFile())
+          continue;
+        labels << src.label() + " · " + it.key();
+        paths << it.value();
+        src.params["csv"] = it.value();
+        cases << src;
+      }
     }
     QStringList files;
     for (const auto &src : cases)
@@ -8331,7 +8385,10 @@ public:
         p["status"] = "Terminated";
       p.remove("checkpoint_stamp");
       p.remove("incomplete_checkpoint");
-      auto offset = p.take("replay_csv_offset").toLongLong();
+      const auto offsets =
+          QJsonDocument::fromJson(p.take("replay_csv_offsets").toByteArray())
+              .object();
+      const auto singleOffset = p.take("replay_csv_offset").toLongLong();
       if (p["status"] == "Failed" || p["status"] == "Terminated") {
         const auto stopped = JobCheckpoint::inspect(p, true);
         if (!stopped.interrupted.isEmpty())
@@ -8340,20 +8397,47 @@ public:
           p["checkpoint_stamp"] = stopped.fingerprint();
       }
       if (p["status"] == "Completed") {
-        auto files = dir.entryList({"model_*.csv"}, QDir::Files, QDir::Time);
-        if (!files.empty()) {
-          const auto path = dir.filePath(files.first());
-          p["csv"] =
-              files.size() == 1 ? historyAfterReplay(path, offset) : path;
+        clearHistories(p);
+        auto files = dir.entryList({"model_*.csv"},
+                                   QDir::Files | QDir::NoSymLinks, QDir::Time);
+        // Keep the generated default stable even when the last writer was
+        // another output request. Vector postprocessor tables are not
+        // histories.
+        QMap<QString, QString> paths;
+        for (const auto &file : files) {
+          const auto path = dir.filePath(file);
+          QFile input(path);
+          if (files.size() > 1) {
+            if (!input.open(QIODevice::ReadOnly))
+              continue;
+            const auto header = input.readLine();
+            if (!header.startsWith("time,") && !header.startsWith("frequency,"))
+              continue;
+          }
+          const auto offset = offsets.value(file).toInteger(
+              files.size() == 1 ? singleOffset : 0);
+          const auto result = historyAfterReplay(path, offset);
+          if (paths.isEmpty() || file == "model_history_csv.csv")
+            p["csv"] = result;
+          paths.insert(file, result);
         }
+        if (paths.size() > 1)
+          for (auto it = paths.cbegin(); it != paths.cend(); ++it)
+            p["history_path_" + it.key()] = it.value();
+        if (paths.isEmpty() && !files.isEmpty())
+          p["csv"] = dir.filePath(files.first());
       }
       w->commit_object_edit(r, name, p);
       if (p["status"] == "Completed") {
         QSignalBlocker treeGuard(w->model_tree_);
         QSignalBlocker listGuard(w->results_list_);
-        for (auto key : {"exodus", "csv"})
-          if (QFileInfo(p[key].toString()).isFile())
-            w->upsert_result_item(p[key].toString(), name);
+        QStringList outputs{p.value("exodus").toString(),
+                            p.value("csv").toString()};
+        outputs << history::additionalOutputs(p).values();
+        outputs.removeDuplicates();
+        for (const auto &path : outputs)
+          if (QFileInfo(path).isFile())
+            w->upsert_result_item(path, name);
         w->refresh_results_navigation();
       }
       refreshJob(name);

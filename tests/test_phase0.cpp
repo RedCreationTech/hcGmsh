@@ -2021,6 +2021,42 @@ void test_project_store_contract(TestContext& test) {
     test.expect(count == 2, "two review databases");
   }
 
+  {
+    QTemporaryDir external;
+    gmp::ProjectData original, reopened;
+    original.model_roots = {"Jobs"};
+    gmp::ProjectModelEntry job;
+    job.kind = "Jobs";
+    job.id = "history-job";
+    job.name = "Heat-20";
+    job.params["status"] = "Completed";
+    const QMap<QString, QByteArray> contents{
+        {"model_history_csv.csv", "time,T_mean,ux_right\n0,0,0\n1,303,0.0001\n"},
+        {"model_temperature.csv", "time,T_mean\n0,0\n1,303\n"},
+        {"model_ux_only.csv", "time,ux_right\n0,0\n0.5,0.00005\n1,0.0001\n"}};
+    for (auto it = contents.cbegin(); it != contents.cend(); ++it) {
+      const auto file = external.filePath(it.key());
+      test.expect(write_file(file, it.value()), "write history request");
+      job.params["history_path_" + it.key()] = file;
+    }
+    job.params["csv"] = job.params["history_path_model_history_csv.csv"];
+    original.model_entries = {job};
+    const auto path = workspace.filePath("history.gmp.yaml");
+    QString error;
+    test.expect(store.save_file(path, original, &error) &&
+                    !read_file(path).contains(external.path().toUtf8()) &&
+                    external.remove() && store.load_file(path, &reopened, &error),
+                "history output files must travel with the project");
+    const auto params = reopened.model_entries.value(0).params;
+    auto files = gmp::history::additionalOutputs(params);
+    test.expect(files.size() == 3 &&
+                    params.value("csv").toString() == files.value("model_history_csv.csv"),
+                "restore all requests and the primary history");
+    for (auto it = contents.cbegin(); it != contents.cend(); ++it)
+      test.expect(read_file(files.value(it.key())) == it.value(),
+                  "independent data and sampling for each restored history");
+  }
+
   // A geometry set may span different source instances and dimensions.
   // Keep one selection in storage and expand only for assembly meshing.
   {
