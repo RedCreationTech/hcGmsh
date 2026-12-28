@@ -58,6 +58,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool oblique = mode == NativeTour::ObliquePreview;
   const bool directions = mode == NativeTour::RevolutionPreview;
   const bool lineage = mode == NativeTour::CellHistory;
   const bool branches = mode == NativeTour::SharedFailures;
@@ -99,7 +100,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const bool rebuild = directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const bool rebuild = oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
     const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
@@ -120,7 +121,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -169,8 +170,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (directions || mode == NativeTour::Pitch) {
-      QFile file(":/examples/mcp/pitch.json");
+    if (oblique || directions || mode == NativeTour::Pitch) {
+      QFile file(oblique ? ":/examples/mcp/oblique.json" : ":/examples/mcp/pitch.json");
       check(file.open(QIODevice::ReadOnly), "missing pitch inputs");
       const auto data = QJsonDocument::fromJson(file.readAll()).object();
       const QString turn = "cae_part_revolve";
@@ -240,6 +241,229 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         });
         modalGate.start(110);
       };
+      if (oblique) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+        const double pi = std::acos(-1.), root = std::sqrt(2.);
+        const gp_Pnt origin(2,1,0);
+        const gp_Vec axis(1/root,1/root,0), radial(1/root,-1/root,0);
+        const gp_Vec tangent = axis.Crossed(radial);
+        const double radii[] = {6*root, 12*root}, sizes[] = {2., 2.5};
+        mark("接口绘制四十五度斜轴和两个不同半径的圆");
+        auto profile = write(draw, data["profile"].toObject());
+        check(profile["closed_loops"] == 2, "two closed sections");
+        viewer_->set_sketch_size(46);
+        hold(3200);
+        mark("绕斜轴旋转一百三十五度，生成两个法向截面");
+        auto args = data["body"].toObject();
+        args["sketch_id"] = profile["sketch_id"];
+        const auto body = write(turn, args);
+        const auto fid = body["feature_id"].toString();
+        check(body["axial_travel"] == 11.25 && body["axis_entity_id"] == 1, "oblique receipt");
+        std::vector<gp_Pnt> samples[2];
+        auto measure = [&](double angle, double pitch, bool compare) {
+          auto feature = read(fid);
+          auto path = feature["brep"].toString();
+          BRep_Builder builder;
+          TopoDS_Shape solid;
+          check(feature["axis_entity_id"] == 1 && feature["distance"] == angle &&
+                feature["pitch"] == pitch && feature["normal_to_path"].toBool() &&
+                BRepTools::Read(solid, path.toUtf8().constData(), builder), "oblique feature data");
+          double theta = angle*pi/180., advance = std::abs(angle)*pitch/360.;
+          int caps[2][2]{};
+          for (TopExp_Explorer face(solid,TopAbs_FACE); face.More(); face.Next()) {
+            BRepAdaptor_Surface s(TopoDS::Face(face.Current()));
+            if (s.GetType() != GeomAbs_Plane) continue;
+            GProp_GProps props;
+            BRepGProp::SurfaceProperties(face.Current(), props);
+            for (int i : {0,1}) for (int end : {0,1}) {
+              double a = end*theta;
+              auto c = origin.Translated((radial*std::cos(a)+tangent*std::sin(a))*radii[i]+axis*(end*advance));
+              if (c.Distance(props.CentreOfMass()) > 1.e-5) continue;
+              ++caps[i][end];
+              gp_Dir normal((tangent*std::cos(a)-radial*std::sin(a))*(radii[i]*theta)+axis*advance);
+              check(std::abs(normal.Dot(s.Plane().Axis().Direction())) > 1.-1.e-7 &&
+                    std::abs(props.Mass()-pi*sizes[i]*sizes[i]) < 1.e-5, "cap orientation or area");
+              if (compare && !end) {
+                check(samples[i].size() >= 96, "preview contour missing");
+                for (const auto &point : samples[i])
+                  check(s.Plane().Distance(point) < 1.e-5 &&
+                        std::abs(c.Distance(point)-sizes[i]) < 1.e-5, "preview and cap disagree");
+              }
+            }
+          }
+          for (auto &pair : caps) check(pair[0]==1 && pair[1]==1, "expected two cap pairs");
+          qInfo("E07AR PASS four caps, angle %g pitch %g axial %g, matched preview samples %d/%d",
+                angle,pitch,advance,int(samples[0].size()),int(samples[1].size()));
+        };
+        measure(135,30,false);
+        hold(3250);
+        auto command = [&](QString name) {
+          auto action = findChild<QAction *>(name);
+          check(action && action->isEnabled(), "missing viewport action " + name);
+          action->trigger();
+          flush();
+        };
+        auto settle = [&] {
+          QEventLoop loop;
+          QTimer::singleShot(160,&loop,&QEventLoop::quit);
+          loop.exec();
+        };
+        mark("创建并联动两个视口，转动当前视图");
+        command("viewportCreate");
+        auto peer = findChild<VtkViewer *>("caePeerViewer");
+        check(peer && peer->isVisible() && peer->current_file()==viewer_->current_file(), "missing peer");
+        auto pose = [&](VtkViewer *view) {
+          auto camera = view->renderer_->GetActiveCamera();
+          QList<double> values;
+          for (auto p : {camera->GetPosition(),camera->GetViewUp(),camera->GetFocalPoint()})
+            for (int i=0; i<3; ++i) values << p[i];
+          return values << camera->GetParallelScale() << camera->GetParallelProjection();
+        };
+        auto link = findChild<QAction *>("linkViewports");
+        check(link && !link->isChecked(), "viewport link state");
+        command("linkViewports");
+        auto rotate = [&] {
+          const auto prior = pose(peer);
+          viewer_->orbit_camera(23,11,1.);
+          settle();
+          check(pose(peer) != prior && pose(peer)==pose(viewer_), "linked orbit did not propagate");
+        };
+        rotate();
+        hold(3100);
+        auto visible = [](VtkViewer *v, const char *key) -> vtkPolyData* {
+          auto actors = v->renderer_->GetActors();
+          actors->InitTraversal();
+          while (auto actor=actors->GetNextActor()) {
+            auto mapper = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+            auto poly = mapper && actor->GetVisibility() ? mapper->GetInput() : nullptr;
+            if (poly && poly->GetPoints() && QByteArray(poly->GetPoints()->GetData()->GetName())==key)
+              return poly;
+          }
+          return nullptr;
+        };
+        auto edit = [&](bool commit) {
+          auto current = pose(viewer_), other = pose(peer);
+          const auto mesh = peer->current_file();
+          const auto revision = call("cae_session_get",{}).value("model_revision");
+          auto otherStable = [&] {
+            return mesh==peer->current_file() && other==pose(peer) && !visible(peer,"RevolveProfile") &&
+                   !visible(peer,"PitchDirection") && !visible(peer,"RevolveDirection");
+          };
+          bool valid = false;
+          onRevolutionDialog([&](QDialog *box) {
+            auto normal = box->findChild<QCheckBox *>("normalToPath");
+            auto reverse = box->findChild<QToolButton *>("featureFlip");
+            auto flip = box->findChild<QToolButton *>("flipPitch");
+            auto pitch = box->findChild<QDoubleSpinBox *>("revolvePitch");
+            auto buttons = box->findChild<QDialogButtonBox *>();
+            if (!normal || !reverse || !flip || !pitch || !buttons) { box->reject(); return; }
+            auto click = [&](QAbstractButton *button) {
+              pointer = mapFromGlobal(button->mapToGlobal(button->rect().center()));
+              hold(280);
+              button->click();
+            };
+            auto preview = [&](int sign, double travel, bool tilted) {
+              settle();
+              auto poly = visible(viewer_, "RevolveProfile");
+              auto rotation = visible(viewer_, "RevolveDirection");
+              auto shift = visible(viewer_, "PitchDirection");
+              if (!poly || !rotation || !shift || !otherStable() ||
+                  bool(visible(viewer_,"SketchReference")) != tilted) return false;
+              for (auto view : {viewer_, peer}) {
+                auto surface = view->findChild<QWidget *>("sketchSurface");
+                if (!surface) surface = view;
+                const auto inset = surface->width()/10;
+                QRect area(surface->mapToGlobal(QPoint()), surface->size());
+                if (box->frameGeometry().intersects(area.adjusted(inset,0,-inset,0))) return false;
+              }
+              auto point = [](vtkPolyData *data, int k) {
+                double p[3]; data->GetPoint(k,p);
+                return gp_Pnt(p[0],p[1],p[2]);
+              };
+              auto a = gp_Vec(origin,point(rotation,0)), b = gp_Vec(origin,point(rotation,1));
+              auto d = gp_Vec(point(shift,0),point(shift,1)).Normalized();
+              if (a.Crossed(b).Dot(axis)*sign <= 0 || d.Dot(axis)*std::copysign(1.,travel) < .999999)
+                return false;
+              for (auto &row : samples) row.clear();
+              if (poly->GetNumberOfLines()!=2) return false;
+              for (int i : {0,1}) {
+                auto c = origin.Translated(radial*radii[i]);
+                auto n = (tangent*(sign*radii[i]) + axis*(tilted ? travel/(2*pi) : 0.)).Normalized();
+                auto cell = poly->GetCell(i);
+                for (int k=0; k<cell->GetNumberOfPoints(); ++k) {
+                  auto p = point(poly,cell->GetPointId(k));
+                  if (std::abs(gp_Vec(c,p).Dot(n)) > 1.e-6 ||
+                      std::abs(c.Distance(p)-sizes[i]) > 1.e-6) return false;
+                  samples[i].push_back(p);
+                }
+              }
+              qInfo("E07AR preview turn %d pitch %g normal %d, peer unchanged",sign,travel,int(tilted));
+              return true;
+            };
+            if (!commit) mark("编辑斜轴特征，另一视口保留原实体");
+            valid = preview(1,30,true);
+            if (!commit) {
+              hold(3200);
+              mark("关闭法向选项，两条轮廓同时回到草图平面");
+              click(normal);
+              valid &= preview(1,30,false);
+              hold(3200);
+              mark("改为每转四十八毫米，内外两圈分别倾转");
+              click(normal);
+            } else mark("在切换后的视口反转旋向，保存新螺距");
+            pitch->setValue(48);
+            valid &= preview(1,48,true);
+            if (!commit) {
+              hold(3200);
+              mark("单独反转平移，截面向相反方向倾转");
+              click(flip);
+              valid &= preview(1,-48,true);
+              hold(3100);
+              mark("再反转旋转方向，检查倾角和两个箭头");
+            }
+            click(reverse);
+            valid &= preview(-1,commit ? 48 : -48,true);
+            hold(3200);
+            buttons->button(commit && valid ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+          });
+          auto row = model_tree_adapter_->item_for_id(core::ObjectId(fid));
+          check(row, "missing oblique feature");
+          feature_action_(row,"edit");
+          settle();
+          check(valid && otherStable() && !visible(viewer_,"RevolveProfile") &&
+                !visible(viewer_,"RevolveDirection"), "preview or peer changed");
+          if (!commit) {
+            check(current == pose(viewer_) && call("cae_session_get",{}).value("model_revision")==revision,
+                  "cancel changed camera or model");
+          }
+        };
+        edit(false);
+        mark("取消回到原视角，检查联动可以继续使用");
+        rotate();
+        hold(3200);
+        mark("关闭联动，切换当前视口并独立调整方向");
+        command("linkViewports");
+        auto pane = capture_viewports_()["active_side"].toInt();
+        command("viewportNext");
+        check(pane != capture_viewports_()["active_side"].toInt(), "active pane unchanged");
+        auto stable = pose(peer);
+        viewer_->orbit_camera(-44,12,1.);
+        settle();
+        check(stable == pose(peer) && stable != pose(viewer_), "independent orbit");
+        hold(3200);
+        edit(true);
+        mark("对照两件，逐点核对预览轮廓和实体端面");
+        measure(-135,48,true);
+        hold(3650);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "stdio shutdown");
+        qInfo("E07AR PASS MCP oblique profile, unobstructed linked and independent views, cancellation and cap match");
+        qInfo("native_oblique_preview_contract PASS");
+#else
+        check(false, "requires VTK and Gmsh");
+#endif
+        return;
+      }
       if (directions) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
         auto scene = viewer_->renderer_;

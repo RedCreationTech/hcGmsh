@@ -3,6 +3,7 @@
     <file alias="examples/mcp/dogbone.json">../docs/p0-e07ad/dogbone.json</file>
     <file alias="examples/mcp/plate.json">../docs/p0-e07ae/plate.json</file>
     <file alias="examples/mcp/shared.json">../docs/p0-e07af/shared.json</file>
+    <file alias="examples/mcp/oblique.json">../docs/p0-e07ar/oblique.json</file>
     <file alias="examples/mcp/pitch.json">../docs/p0-e07ap/pitch.json</file>
     <file alias="examples/mcp/guides.json">../docs/p0-e07ao/guides.json</file>
     <file alias="examples/mcp/axis.json">../docs/p0-e07an/axis.json</file>

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SketchPolyline.h"
+#include "RevolutionSection.h"
 #include <QWidget>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
@@ -22,7 +23,15 @@ class RevolutionPreview final : public QObject {
   vtkRenderer *scene_;
   vtkGenericOpenGLRenderWindow *window_;
   QWidget *overlay_;
-  vtkNew<vtkCamera> saved_;
+  vtkSmartPointer<vtkCamera> saved_;
+  vtkNew<vtkPoints> original_, displayed_;
+  struct Region {
+    RevolutionSection frame;
+    vtkIdType first, end;
+  };
+  std::vector<Region> regions_;
+  vtkActor *reference_ = nullptr;
+  double lastAdvance_ = 0.;
   std::vector<vtkSmartPointer<vtkProp>> hidden_;
   std::vector<vtkSmartPointer<vtkActor>> actors_;
   vtkActor *rotation_[2]{}, *travel_[2]{};
@@ -79,8 +88,12 @@ public:
                     const double *view, const double *up)
       : scene_(scene), window_(window),
         overlay_(overlay && overlay->isVisible() ? overlay : nullptr) {
-    auto camera = scene_->GetActiveCamera();
-    saved_->DeepCopy(camera);
+    // Keep the live camera (and its modification time) untouched. Linked
+    // viewports must never adopt this temporary fit or its projection.
+    saved_ = scene_->GetActiveCamera();
+    vtkNew<vtkCamera> camera;
+    camera->DeepCopy(saved_);
+    scene_->SetActiveCamera(camera);
     if (overlay_) overlay_->hide();
     auto props = scene_->GetViewProps();
     vtkCollectionSimpleIterator it;
@@ -90,12 +103,27 @@ public:
       hidden_.emplace_back(prop);
       prop->VisibilityOff();
     }
-    vtkNew<vtkPoints> points;
+    auto points = original_.GetPointer();
     points->SetDataTypeToDouble();
     vtkNew<vtkCellArray> lines, vertices;
-    for (const auto &e : doc.entities())
-      if (!e.is_construction()) append_sketch_entity(e, points, lines, vertices);
-    add(points, lines, nullptr, "RevolveProfile", 1., 1., .46, 3);
+    // Cache the exact area centroid of each section once. Holes move with
+    // their outer boundary, while disconnected sections tilt independently.
+    for (const auto &contour : revolution_contours(doc, axisId)) {
+      const auto first = points->GetNumberOfPoints();
+      for (const int id : contour.entities)
+        if (auto entity = doc.entity(id))
+          append_sketch_entity(*entity, points, lines, vertices);
+      regions_.push_back({contour.section, first, points->GetNumberOfPoints()});
+    }
+    if (regions_.empty())
+      for (const auto &e : doc.entities())
+        if (!e.is_construction()) append_sketch_entity(e, points, lines, vertices);
+    displayed_->SetDataTypeToDouble();
+    displayed_->DeepCopy(points);
+    add(displayed_, lines, nullptr, "RevolveProfile", 1., 1., .46, 3);
+    reference_ = add(points, lines, nullptr, "SketchReference", .9, .94, 1., 1);
+    reference_->GetProperty()->SetOpacity(.45);
+    reference_->VisibilityOff();
     const auto *axis = doc.entity(axisId);
     const auto a = axis ? axis->p1 : SketchPoint2d{0,0};
     const auto b = axis ? axis->p2 : SketchPoint2d{0,1};
@@ -167,7 +195,27 @@ public:
     scene_->ResetCameraClippingRange();
   }
 
-  void show(bool reverse, bool translate, bool reversePitch) {
+  void show(bool reverse, bool translate, bool reversePitch, double normalPitch) {
+    const double advance = translate && !regions_.empty()
+                               ? (reverse == reversePitch ? normalPitch : -normalPitch)
+                               : 0.;
+    if (advance != lastAdvance_) {
+      // Always start from the same plane. Reversing twice must not
+      // accumulate rotations or change the underlying sketch.
+      for (const auto &region : regions_) {
+        const auto tilt = region.frame.tilt(advance);
+        for (auto i = region.first; i < region.end; ++i) {
+          double p[3];
+          original_->GetPoint(i, p);
+          const auto q = gp_Pnt(p[0], p[1], p[2]).Transformed(tilt);
+          displayed_->SetPoint(i, q.X(), q.Y(), q.Z());
+        }
+      }
+      displayed_->Modified();
+      reference_->SetVisibility(advance != 0.);
+      scene_->ResetCameraClippingRange();
+      lastAdvance_ = advance;
+    }
     for (int i : {0,1}) {
       if (rotation_[i]) rotation_[i]->SetVisibility(i == int(reverse));
       if (travel_[i]) travel_[i]->SetVisibility(translate && i == int(reversePitch));
@@ -178,7 +226,7 @@ public:
   ~RevolutionPreview() {
     for (auto &actor : actors_) scene_->RemoveActor(actor);
     for (auto &prop : hidden_) prop->VisibilityOn();
-    scene_->GetActiveCamera()->DeepCopy(saved_);
+    scene_->SetActiveCamera(saved_);
     if (overlay_) overlay_->show();
     window_->Render();
   }

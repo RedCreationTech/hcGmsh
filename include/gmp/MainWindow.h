@@ -104,6 +104,7 @@ class MainWindow : public QMainWindow {
                          const QString& editing = {});
   QVariantMap draft_definition_;
   // Preserve the part view orientation while the Sketcher looks down Z.
+  bool revolution_preview_active_ = false;
   double part_view_direction_[3] = {0., 0., -1.}, part_view_up_[3] = {0., 1., 0.};
   QString editing_feature_id_;
   std::function<void(QMenu*, QTreeWidgetItem*)> feature_menu_;
@@ -160,7 +161,7 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction, Pitch, RevolutionPreview };
+  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild, SketchKeep, Machining, MultiCell, ProfileForms, SharedEditor, SharedFailures, CellHistory, SketchAxis, Construction, Pitch, RevolutionPreview, ObliquePreview };
   void run_native_prism_contract(NativeTour mode);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;

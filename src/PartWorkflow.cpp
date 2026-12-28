@@ -1252,7 +1252,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
       pitch->setValue(translate->isChecked() ? values["pitch"].toDouble() : 10.);
       reverse = directionButton(&dialog, "flipPitch", "反转平移方向");
       reverse->setChecked(values.value("flip_pitch").toBool());
-      normal = new QCheckBox("沿路径法向扫掠草图", &dialog);
+      normal = new QCheckBox(feature ? "将草图调整至路径法向" : "沿路径法向扫掠草图", &dialog);
       normal->setObjectName("normalToPath");
       normal->setChecked(values.value("normal_to_path").toBool());
       layout->addRow(translate);
@@ -1304,6 +1304,7 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     }
     {
 #ifdef GMP_ENABLE_VTK_VIEWER
+      QScopedValueRollback<bool> localPreview(revolution_preview_active_, revolving);
       std::unique_ptr<RevolutionPreview> preview;
       if (revolving && viewer_->renderer_ && viewer_->render_window_) {
         auto camera = viewer_->renderer_->GetActiveCamera();
@@ -1314,19 +1315,26 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
             fromSketch ? part_view_up_ : camera->GetViewUp());
         auto redraw = [=, current = preview.get()] {
           current->show(flip->isChecked(), translate && translate->isChecked(),
-                        reverse && reverse->isChecked());
+                        reverse && reverse->isChecked(),
+                        normal && normal->isChecked() ? pitch->value() : 0.);
         };
         for (auto button : {flip, static_cast<QAbstractButton *>(translate),
-                            static_cast<QAbstractButton *>(reverse)})
+                            static_cast<QAbstractButton *>(reverse),
+                            static_cast<QAbstractButton *>(normal)})
           if (button) connect(button, &QAbstractButton::toggled, preview.get(), redraw);
+        if (pitch) connect(pitch, &QDoubleSpinBox::valueChanged, preview.get(), redraw);
         redraw();
-        // Keep the central viewport clear, even with a tall translated form.
+        // Anchor beside the whole viewport desktop. Centering on one tile
+        // can cover both its profile and the comparison model next door.
         dialog.adjustSize();
         const auto screen = viewer_->screen()->availableGeometry();
+        auto desktop = findChild<QWidget *>("viewportDesktop");
+        const auto canvas = desktop ? desktop : viewer_;
+        const auto left = canvas->mapToGlobal(QPoint(0,0)).x();
         const auto at = viewer_->mapToGlobal(viewer_->rect().center());
         const auto size = dialog.size();
-        dialog.move(qBound(screen.left(), at.x() - size.width() - viewer_->width()/4,
-                           qMax(screen.left(), screen.right() - size.width())),
+        const auto x = qMax(mapToGlobal(QPoint(0,0)).x() + 6, left - size.width() - 10);
+        dialog.move(qBound(screen.left(), x, qMax(screen.left(), screen.right() - size.width())),
                     qBound(screen.top(), at.y() - size.height()/2,
                            qMax(screen.top(), screen.bottom() - size.height())));
       }

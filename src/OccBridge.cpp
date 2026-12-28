@@ -1,5 +1,6 @@
 #include "gmp/OccBridge.h"
 #include "SketchSections.h"
+#include "RevolutionSection.h"
 #include "SketchSpline.h"
 #include <Geom_BSplineCurve.hxx>
 #include <NCollection_Array1.hxx>
@@ -217,7 +218,8 @@ bool point_in_polygon(const SketchPoint2d& p,
 // 嵌套环按奇偶层: 偶数层为实体区域, 奇数层作其最近偶数层容器的内孔。
 std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
                                            QString* error,
-                                           QStringList* keys = nullptr) {
+                                           QStringList* keys = nullptr,
+                                           std::vector<std::vector<int>>* contours = nullptr) {
   const auto loops = doc.closed_loops();
   if (loops.empty()) {
     *error = "no closed profile in sketch";
@@ -269,6 +271,7 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
     }
     face_index[i] = static_cast<int>(faces.size());
     faces.push_back(mf.Face());
+    if (contours) contours->push_back(infos[i].ids);
   }
   // Canonical entity sets preserve ownership under dimension changes,
   // traversal reversal and reordering, including a hole within an island.
@@ -304,6 +307,10 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
                                   TopoDS::Wire(hole.Reversed()));
     if (adder.IsDone()) {
       faces[face_index[parent]] = adder.Face();
+      if (contours) {
+        auto& ids = (*contours)[face_index[parent]];
+        ids.insert(ids.end(), infos[i].ids.begin(), infos[i].ids.end());
+      }
       if (keys)
         holes[face_index[parent]].append(loopKey(infos[i].ids));
     } else {
@@ -703,11 +710,7 @@ FeatureResult section_sketch(const SketchDocument& doc, const QString& shape,
   return result;
 }
 
-// A line in the unwrapped cylinder gives a helical spine through the
-// section centroid. The Frenet frame rotates about the axis at constant
-// advance. Reversing rotation must not reverse the chosen axial travel.
-static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
-                                double angle_deg, RevolutionPitch pitch) {
+static RevolutionSection section_frame(const TopoDS_Face& face, const gp_Ax1& axis) {
   GProp_GProps area;
   BRepGProp::SurfaceProperties(face, area);
   const gp_Pnt center = area.CentreOfMass();
@@ -718,6 +721,36 @@ static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
   const double radius = radial.Magnitude();
   if (radius <= 1e-7)
     throw std::invalid_argument("螺旋截面中心过于接近旋转轴");
+  return {center, radial};
+}
+
+std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, int axisId) {
+  try {
+    const auto axis = sketch_axis(doc, axisId);
+    QString error;
+    std::vector<std::vector<int>> groups;
+    const auto faces = faces_from_sketch(doc, &error, nullptr, &groups);
+    std::vector<RevolutionContour> result;
+    for (size_t i = 0; i < faces.size(); ++i)
+      result.push_back({section_frame(faces[i], axis), std::move(groups[i])});
+    return result;
+  } catch (const Standard_Failure&) {
+    return {};
+  } catch (const std::exception&) {
+    return {};
+  }
+}
+
+// A line in the unwrapped cylinder gives a helical spine through the
+// section centroid. The Frenet frame rotates about the axis at constant
+// advance. Reversing rotation must not reverse the chosen axial travel.
+static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
+                                double angle_deg, RevolutionPitch pitch) {
+  const auto initial = section_frame(face, axis);
+  const gp_Vec direction(axis.Direction());
+  const auto radial = initial.radial;
+  const auto foot = initial.center.Translated(-radial);
+  const double radius = radial.Magnitude();
   const double sign = angle_deg < 0 ? -1. : 1.;
   const double theta = std::abs(angle_deg) * kTwoPi / 360.;
   const double rise = pitch.advance / kTwoPi;
@@ -730,9 +763,7 @@ static TopoDS_Shape screw_solid(const TopoDS_Face& face, const gp_Ax1& axis,
   const auto spine = BRepBuilderAPI_MakeWire(edge).Wire();
   TopoDS_Shape section = face;
   if (pitch.normal) {
-    gp_Trsf tilt;
-    tilt.SetRotation(gp_Ax1(center, gp_Dir(radial)), sign * std::atan2(rise, radius));
-    section = BRepBuilderAPI_Transform(face, tilt, true).Shape();
+    section = BRepBuilderAPI_Transform(face, initial.tilt(sign * pitch.advance), true).Shape();
   }
   BRepOffsetAPI_MakePipe pipe(spine, section, GeomFill_IsFrenet);
   if (!pipe.IsDone() || pipe.Shape().IsNull() ||

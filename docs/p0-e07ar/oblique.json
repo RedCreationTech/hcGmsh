@@ -1,0 +1,8 @@
+{
+  "profile":{"name":"Inclined","entities":[
+    {"type":"construction_line","points":[[2,1],[12,11]]},
+    {"type":"circle","center":[8,-5],"radius":2},
+    {"type":"circle","center":[14,-11],"radius":2.5}
+  ]},
+  "body":{"name":"DoubleCoil","angle_deg":135,"pitch":30,"normal_to_path":true}
+}

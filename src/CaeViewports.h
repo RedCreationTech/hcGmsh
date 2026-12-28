@@ -719,7 +719,8 @@ class CaeViewports final : public QObject {
            !w->viewer_->is_2d_mode() && !peers.value(id).viewer->is_2d_mode();
   }
   void watchActiveCamera() {
-    if (!shareCamera || peers.empty() || busy || w->teardown_ ||
+    // A transient feature preview is not a user navigation command.
+    if (w->revolution_preview_active_ || !shareCamera || peers.empty() || busy || w->teardown_ ||
         !w->viewer_->renderer_)
       return;
     auto from = w->viewer_->renderer_->GetActiveCamera();

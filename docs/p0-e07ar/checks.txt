@@ -1,0 +1,16 @@
+native_oblique_preview_contract
+E07AR PASS four caps, angle 135 pitch 30 axial 11.25, matched preview samples 0/0
+E07AR PASS four caps, angle -135 pitch 48 axial 18, matched preview samples 97/97
+E07AR PASS MCP oblique profile, unobstructed linked and independent views, cancellation and cap match
+native_oblique_preview_contract PASS
+100% tests passed out of 1
+E07AR PASS stdio 2025-03-26 54 tools
+E07AR PASS axis on draw, edit and revolve
+E07AR PASS construction_line on draw and axis_entity_id on revolve
+E07AR PASS keep_changes_for advertises failure details and exact IDs
+E07AR PASS machining parent IDs advertised
+E07AR PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AR PASS pitch, flip_pitch, normal_to_path optional
+E07AR PASS on-disk MSH, two nonempty TET4 volumes per file [[3029, 4265], [3429, 4509]]
