@@ -2,6 +2,7 @@
 #include "CaeComplexField.h"
 #include "CaeElementReader.h"
 #include "CaeViewports.h"
+#include "gmp/IconFactory.h"
 #include "gmp/ResultViewport.h"
 #include <cmath>
 #include <vtkActor.h>
@@ -13,6 +14,8 @@
 
 namespace gmp {
 namespace {
+constexpr int GroupsFolder = QTreeWidgetItem::UserType + 670;
+constexpr int SavedGroup = GroupsFolder + 1;
 using Sets = QMap<QString, QSet<QString>>;
 QPushButton *control(QBoxLayout *row, QString label, QString id,
                      std::function<void()> run) {
@@ -461,6 +464,7 @@ void CaeViewports::saveProbeGroup(QDialog *dialog, const QSet<QString> &keys) {
     return;
   nameGroup(dialog, resultGroups, "创建显示组", {}, [this, keys](QString name) {
     resultGroups.insert(name, keys);
+    w->refresh_results_navigation();
     updateGroupPlots();
   });
 }
@@ -469,8 +473,8 @@ void CaeViewports::syncGroupHistory() {
   if (!undoGroup)
     return;
   const auto history = groupHistory.value(w->viewer_);
-  undoGroup->setEnabled(!history.undo.isEmpty());
-  redoGroup->setEnabled(!history.redo.isEmpty());
+  undoGroup->defaultAction()->setEnabled(!history.undo.isEmpty());
+  redoGroup->defaultAction()->setEnabled(!history.redo.isEmpty());
 }
 CaeViewports::GroupPlot CaeViewports::snapshotGroup(VtkViewer *v) const {
   auto p = groupPlots.value(v);
@@ -1387,6 +1391,7 @@ void CaeViewports::editResultGroup(QString editing) {
       nameGroup(d, resultGroups, onlySelected ? "选择另存为" : "显示组另存为",
                 {}, [=](QString name) {
                   resultGroups.insert(name, members);
+                  w->refresh_results_navigation();
                   if (kind->currentRow() == 2)
                     refresh();
                   status->setText("已保存到当前会话 · " + name);
@@ -1531,6 +1536,7 @@ void CaeViewports::manageResultGroups() {
                       if (item == old)
                         item = name;
                 }
+                w->refresh_results_navigation();
                 refresh(name);
               });
   };
@@ -1556,6 +1562,7 @@ void CaeViewports::manageResultGroups() {
           state.names.removeAll(name);
       }
       updateGroupPlots();
+      w->refresh_results_navigation();
       refresh();
       confirm->accept();
     });
@@ -1785,6 +1792,7 @@ void CaeViewports::transferResultGroups(bool save) {
           return;
         }
       resultGroups.insert(imported);
+      w->refresh_results_navigation();
       updateGroupPlots();
     }
     w->statusBar()->showMessage(save ? "显示组已保存" : "显示组已加载", 4000);
@@ -1795,26 +1803,125 @@ void CaeViewports::transferResultGroups(bool save) {
   d->open();
 }
 
+void CaeViewports::appendGroupTree(QTreeWidget *tree) {
+  auto folder = new QTreeWidgetItem(
+      tree, QStringList{"显示组", QString::number(resultGroups.size())},
+      GroupsFolder);
+  folder->setToolTip(0, "双击创建显示组");
+  for (const auto &name : resultGroups.keys()) {
+    auto row = new QTreeWidgetItem(folder, QStringList{name}, SavedGroup);
+    row->setToolTip(0, name);
+  }
+  folder->setExpanded(true);
+}
+
+bool CaeViewports::activateGroupRow(QTreeWidgetItem *item) {
+  if (!item || (item->type() != GroupsFolder && item->type() != SavedGroup))
+    return false;
+  if (w->module_tabs_->currentIndex() != 11)
+    w->statusBar()->showMessage("请在可视化模块打开场结果。", 4000);
+  else
+    editResultGroup(item->type() == SavedGroup ? item->text(0) : QString());
+  return true;
+}
+
+void CaeViewports::plotSavedGroups(const QStringList &names) {
+  if (!changeGroup(w->viewer_, {false, {}, names}))
+    w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
+  else
+    for (auto target : groupPeers())
+      changeGroup(target, {false, {}, names});
+}
+
+bool CaeViewports::groupTreeMenu(QMenu *menu, QTreeWidgetItem *item) {
+  if (item->type() != GroupsFolder && item->type() != SavedGroup)
+    return false;
+  const bool folder = item->type() == GroupsFolder;
+  QStringList names;
+  if (!folder) {
+    for (auto row : item->treeWidget()->selectedItems())
+      if (row->type() == SavedGroup)
+        names << row->text(0);
+    if (!names.contains(item->text(0)))
+      names = {item->text(0)};
+  }
+  // The tree may be rebuilt by a frame change while the popup is open.
+  auto add = [this, menu, names](QString label, QString id, auto fn) {
+    auto a = menu->addAction(label);
+    a->setObjectName("treeGroup" + id);
+    a->setEnabled(w->module_tabs_->currentIndex() == 11);
+    connect(a, &QAction::triggered, this, [this, names, fn] {
+      if (w->module_tabs_->currentIndex() != 11)
+        return;
+      for (const auto &name : names)
+        if (!resultGroups.contains(name))
+          return;
+      fn();
+    });
+    return a;
+  };
+  if (folder)
+    menu->setDefaultAction(
+        add("创建…", "Create", [this] { editResultGroup(); }));
+  else {
+    if (names.size() == 1)
+      menu->setDefaultAction(add(
+          "编辑…", "Edit", [this, names] { editResultGroup(names.first()); }));
+    auto apply = [this, names](QString op) {
+      if (groupEditor || groupManager || w->cae_xy_->plotting() ||
+          blockKeys(w->viewer_).empty()) {
+        w->statusBar()->showMessage("请关闭显示组窗口并打开场结果。", 4000);
+        return;
+      }
+      endMovie();
+      if (op.isEmpty()) {
+        plotSavedGroups(names);
+        return;
+      }
+      const auto members = definitions({false, {}, names});
+      if (!applyGroupOp(w->viewer_, op, members)) {
+        w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
+        return;
+      }
+      for (auto target : groupPeers())
+        applyGroupOp(target, op, members);
+    };
+    add("绘制", "Plot", [apply] { apply({}); });
+    menu->addSeparator();
+    int i = 0;
+    for (QString op : {"替换", "添加", "移除", "相交", "异或"})
+      add(op, "Op" + QString::number(i++), [apply, op] { apply(op); });
+    menu->addSeparator();
+  }
+  add("管理器…", "Manager", [this] { manageResultGroups(); });
+  return true;
+}
+
 void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
   auto bar = new QToolBar("显示组", w);
   bar->setObjectName("caeResultGroupBar");
   w->addToolBar(bar);
   if (auto tools = w->findChild<QMenu *>("toolbarVisibilityMenu"))
     tools->addAction(bar->toggleViewAction());
-  auto tool = [&](QString text, QString id, QString tip,
+  // Use toolbar actions so narrow windows can still expose every command
+  // in the overflow menu. Keep the button IDs for keyboard and tour clients.
+  bar->setIconSize(QSize(16, 16));
+  bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+  auto tool = [&](QString text, QString id, QString icon, QString tip,
                   std::function<void()> run) {
-    auto b = new QToolButton;
+    auto action = bar->addAction(icons::get(icon), text);
+    action->setToolTip(tip);
+    auto b = qobject_cast<QToolButton *>(bar->widgetForAction(action));
     b->setObjectName(id);
-    b->setText(text);
-    b->setToolTip(tip);
-    bar->addWidget(b);
-    connect(b, &QToolButton::clicked, this, std::move(run));
+    b->setAccessibleName(tip);
+    connect(action, &QAction::triggered, this, std::move(run));
     return b;
   };
   for (bool remove : {false, true}) {
     QString text = remove ? "移除所选" : "替换所选";
     tool(text, remove ? "groupPickRemove" : "groupPickReplace",
-         text + " · 从视口拾取", [=] {
+         remove ? "remove_selected" : "tree_selections", text + " · 从视口拾取",
+         [=] {
            if (groupEditor)
              groupEditor->reject();
            if (groupManager)
@@ -1837,7 +1944,7 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
                {}, text);
          });
   }
-  tool("反转", "groupInvert", "反转显示组", [this] {
+  tool("反转", "groupInvert", "preview_merge", "反转显示组", [this] {
     auto v = w->viewer_;
     auto keys = blockKeys(v);
     if (keys.empty() || w->cae_xy_->plotting())
@@ -1846,17 +1953,17 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
       for (auto other : groupPeers())
         applyGroupOp(other, "反转", {});
   });
-  tool("全部显示", "groupAll", "替换为全部对象", [this] {
+  tool("全部显示", "groupAll", "apply_view", "替换为全部对象", [this] {
     if (!blockKeys(w->viewer_).empty() && !w->cae_xy_->plotting() &&
         changeGroup(w->viewer_, {}))
       for (auto other : groupPeers())
         changeGroup(other, {});
   });
   bar->addSeparator();
-  undoGroup =
-      tool("撤销", "groupUndo", "撤销显示组操作", [this] { stepGroup(false); });
-  redoGroup =
-      tool("重做", "groupRedo", "重做显示组操作", [this] { stepGroup(true); });
+  undoGroup = tool("撤销", "groupUndo", "undo", "撤销显示组操作",
+                   [this] { stepGroup(false); });
+  redoGroup = tool("重做", "groupRedo", "redo", "重做显示组操作",
+                   [this] { stepGroup(true); });
   syncGroupHistory();
   connect(w->module_tabs_, &QTabBar::currentChanged, bar,
           [bar](int tab) { bar->setVisible(tab == 11); });
@@ -1881,11 +1988,8 @@ void CaeViewports::setupResultGroups(QMenu *menu, QMenu *file) {
         connect(a, &QAction::triggered, this, [=] {
           if (m == edit)
             editResultGroup(id);
-          else if (!changeGroup(w->viewer_, {false, {}, {id}}))
-            w->statusBar()->showMessage("此结果中没有匹配的成员。", 4000);
           else
-            for (auto target : groupPeers())
-              changeGroup(target, {false, {}, {id}});
+            plotSavedGroups({id});
         });
       }
     }

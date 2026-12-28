@@ -1,0 +1,43 @@
+cae_ui_e05_group_tree
+E05X PASS tree create, save, edit rollback, replace/add/remove/either/intersect, undo redo, two plotted groups, rename copy delete, filter Return, frame 1
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+cae_ui_e05_group_tree PASS
+E05X PASS stdio 2025-03-26 54 tools
+E05X PASS axis on draw, edit and revolve
+E05X PASS construction_line on draw and axis_entity_id on revolve
+E05X PASS keep_changes_for advertises failure details and exact IDs
+E05X PASS machining parent IDs advertised
+E05X PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05X PASS pitch, flip_pitch, normal_to_path optional
+E05X PASS optional shape Solid/Shell
+E05X PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05X PASS mixed face groups and shell area advertised
+E05X PASS optional allow_shell_split and shell_face_count
+E05X PASS stdio face identity, effective section and change map advertised
+E05X PASS stdio regeneration shell region list and migration map advertised
+E05X PASS shell conflict rule advertised
+E05X PASS reference axis, additional rotation and linked feature advertised
+E05X PASS pure shell query, normal and projected directions advertised
+E05X PASS curved shell reference samples, local axes and material_error advertised
+E05X PASS cell orientation, datum, rotation and material diagnostics advertised
+E05X PASS three datum system types and defining axes advertised
+E05X PASS optional material_probe accepts 1 to 32 triples on read only
+E05X PASS shell datum link, system and varying reference axes advertised
+E05X PASS face-level polar contacts and segment endpoints advertised
+E05X PASS effective shell normal and original geometry advertised
+E05X PASS orphan shell metadata advertised
+E05X PASS M3D membrane metadata advertised
+E05X PASS mixed surfaces and solids metadata advertised
+E05X PASS section fields and source units advertised
+E05X PASS composite shell metadata advertised
+E05X PASS preintegration metadata advertised
+E05X PASS nodal thickness metadata advertised
+E05X PASS element thickness metadata advertised
+E05X PASS ply-specific thickness metadata advertised
+E05X PASS ply rotation metadata advertised
+E05X PASS named orientation metadata advertised
+E05X PASS polar orientation metadata advertised
+E06AK PASS dynamic Boolean groups, history, inverse, source deletion, averaging, XML and MCP
+cae_ui_e06_boolean PASS

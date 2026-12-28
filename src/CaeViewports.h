@@ -518,6 +518,10 @@ class CaeViewports final : public QObject {
   };
   using GroupLibrary = QMap<QString, Members>;
   GroupLibrary resultGroups;
+  void appendGroupTree(QTreeWidget *);
+  bool groupTreeMenu(QMenu *, QTreeWidgetItem *);
+  bool activateGroupRow(QTreeWidgetItem *);
+  void plotSavedGroups(const QStringList &);
   QHash<VtkViewer *, GroupPlot> groupPlots;
   struct GroupHistory {
     QList<GroupPlot> undo, redo;
@@ -1433,6 +1437,13 @@ class CaeViewports final : public QObject {
   bool eventFilter(QObject *o, QEvent *e) override {
     if (busy || w->teardown_)
       return false;
+    if (o == w->results_navigation_tree_ && e->type() == QEvent::KeyPress) {
+      auto key = static_cast<QKeyEvent *>(e);
+      if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+          !(key->modifiers() & ~Qt::KeypadModifier) &&
+          activateGroupRow(w->results_navigation_tree_->currentItem()))
+        return true;
+    }
     // Some native menus and tab widgets consume Ctrl+Tab as focus traversal.
     // Limit the fallback to this workspace, leaving dialogs and popups alone.
     if (e->type() == QEvent::KeyPress && nextPane->isEnabled() &&
@@ -1589,14 +1600,17 @@ public:
     title = active->findChild<QLabel *>("caeViewportTitle");
     w->append_result_frames_ = [this](auto tree) {
       appendAxes(tree);
+      appendGroupTree(tree);
       appendFrames(tree);
     };
+    connect(w->results_navigation_tree_, &QTreeWidget::itemDoubleClicked, this,
+            &CaeViewports::activateGroupRow);
     connect(w->results_navigation_tree_, &QTreeWidget::itemSelectionChanged,
             this, &CaeViewports::highlightAxes);
     connect(w->navigation_tabs_, &QTabWidget::currentChanged, this,
             [this](int) { highlightAxes(); });
     w->result_frames_menu_ = [this](auto m, auto item) {
-      return axesMenu(m, item) || frameMenu(m, item);
+      return groupTreeMenu(m, item) || axesMenu(m, item) || frameMenu(m, item);
     };
     connect(w->viewer_, &VtkViewer::viewportSourceChanging, this,
             [this] { historyJob.clear(); });

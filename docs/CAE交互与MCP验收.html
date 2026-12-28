@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05w/E05W.mp4">E05W　结果显示组与绑定内部节点集</a><small><a href="p0-e05w/index.html" aria-label="E05W 分章播放">分章播放</a></small></span><span><a href="p0-e05v/E05V.mp4">E05V　部分覆盖绑定与未绑定节点检查</a><small><a href="p0-e05v/index.html" aria-label="E05V 分章播放">分章播放</a></small></span><span><a href="p0-e05u/E05U.mp4">E05U　绑定面初始间隙与位置容差</a><small><a href="p0-e05u/index.html" aria-label="E05U 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05x/E05X.mp4">E05X　结果树与显示组</a><small><a href="p0-e05x/index.html" aria-label="E05X 分章播放">分章播放</a></small></span><span><a href="p0-e05w/E05W.mp4">E05W　结果显示组与绑定内部节点集</a><small><a href="p0-e05w/index.html" aria-label="E05W 分章播放">分章播放</a></small></span><span><a href="p0-e05v/E05V.mp4">E05V　部分覆盖绑定与未绑定节点检查</a><small><a href="p0-e05v/index.html" aria-label="E05V 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1116,6 +1116,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05w/verification.md">E05W 复测</a> · <a href="p0-e05w/field.e">场文件</a> · <a href="p0-e05w/index.html#E05W-23">01:06.30～01:34.55</a></td>
 <td>使用 212 新生成的两端结果。工具 → 显示组 → 创建 → 节点 → 内部集。对比名称、预览、替换、另存为 FreeEnd、添加和切帧重调。按坐标核对 8、5、13、5 个节点和位移。另测结果树双击及真实 ODB 内部集。</td>
 </tr>
+<tr>
+<td>214</td>
+<td><a href="p0-e05x/verification.md">E05X 复测</a> · <a href="p0-e05w/field.e">场文件</a> · <a href="p0-e05x/index.html#E05X-01">00:00.00～01:01.85</a></td>
+<td>沿用 213。双击结果树中的显示组，保存 Bound 和 FreeEnd。比较双击子项及回车时默认命令、取消恢复、右键五种运算、撤销重做、跨帧多选绘制和管理器同步。记录各端节点数、帧号与菜单差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1132,7 +1137,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～213 逐行复制</td>
+<td>01～214 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1808,7 +1813,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05v/E05V.mp4">整片播放</a>　<a href="p0-e05v/timeline.json">时间索引</a></small></article><article><span>E05W</span><h2>结果显示组与绑定内部节点集</h2>
         <small>1 章　·　31 段　·　约 01:35</small>
         <p>结果节点集分组高亮、替换与合并，保存未绑定组，跨帧核对节点位移。</p><a href="p0-e05w/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05w/E05W.mp4">整片播放</a>　<a href="p0-e05w/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05w/E05W.mp4">整片播放</a>　<a href="p0-e05w/timeline.json">时间索引</a></small></article><article><span>E05X</span><h2>结果树与显示组</h2>
+        <small>1 章　·　19 段　·　约 01:02</small>
+        <p>从结果树创建和编辑组，右键布尔运算，跨帧绘制两组并在管理器中改名。</p><a href="p0-e05x/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05x/E05X.mp4">整片播放</a>　<a href="p0-e05x/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3026,6 +3034,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05w/index.html">E05W 实录</a> · <a href="p0-e05w/verification.md">复测</a> · <a href="p0-e05w/sets.csv">显示节点及位移</a></td>
 <td>138 节点实算生成两个内部节点集。显示组高亮、合并、保存与半载复用，逐点对照 Exodus 坐标与位移。ODB 仅验证接口夹具。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05x/index.html">E05X 实录</a> · <a href="p0-e05x/verification.md">复测</a></td>
+<td>结果树双击创建和编辑，五种布尔运算、撤销重做、多选绘制和管理器同步，半载下取消编辑和恢复全部。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3943,6 +3956,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-t-displayingasubsetofthemodel.htm">显示组与内部集</a></td>
 <td>结果中按节点内部集高亮和替换，保存显示组后切帧再次调用。</td>
 <td><a href="p0-e05w/verification.md">E05W</a> 原生 Exodus 已验。真实 ODB、结果树双击和双端待验</td>
+</tr>
+<tr>
+<td>A139</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-bmspostprocessing.htm">结果树与显示组</a></td>
+<td>双击创建和编辑，按回车，右键布尔运算、多组绘制与管理器联动。</td>
+<td><a href="p0-e05x/verification.md">E05X</a> 已验原生结果。真实 ODB 和双端待验</td>
 </tr>
 </tbody>
 </table>

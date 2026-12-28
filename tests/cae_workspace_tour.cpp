@@ -183,7 +183,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "tied_balance",
                               "gap_balance",
                               "partial_balance",
-                              "tie_sets"}[scenario],
+                              "tie_sets",
+                              "group_tree"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -215,7 +216,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 114   ? "E05W"
+      qInfo().noquote() << (scenario == 115   ? "E05X"
+                            : scenario == 114 ? "E05W"
                             : scenario == 113 ? "E05V"
                             : scenario == 112 ? "E05U"
                             : scenario == 111 ? "E05T"
@@ -765,6 +767,219 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  if (scenario == 115) {
+    auto tree = results_navigation_tree_;
+    auto viewport = tree->viewport();
+    auto row = [&](QString name) {
+      auto entries =
+          tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+      check(entries.size() == 1 && !entries.first()->isHidden(),
+            "tree " + name);
+      auto item = entries.first();
+      if (item->parent())
+        item->parent()->setExpanded(true);
+      tree->scrollToItem(item);
+      return item;
+    };
+    auto focus = [&](QString name) {
+      auto item = row(name);
+      QPoint p = tree->visualItemRect(item).center();
+      click(viewport, p);
+      check(tree->currentItem() == item, "select " + name);
+      return p;
+    };
+    auto twice = [&](QString name) {
+      auto pt = focus(name);
+      for (auto t : {QEvent::MouseButtonDblClick, QEvent::MouseButtonRelease}) {
+        QMouseEvent event(t, pt, viewport->mapToGlobal(pt), Qt::LeftButton,
+                          t == QEvent::MouseButtonDblClick ? Qt::LeftButton
+                                                           : Qt::NoButton,
+                          Qt::NoModifier);
+        QApplication::sendEvent(viewport, &event);
+      }
+      wait(1050);
+    };
+    auto context = [&](QString name, QString id, bool multi = false) {
+      auto p = focus(name);
+      if (multi)
+        row("Bound")->setSelected(true);
+      // Render and click the production popup without a nested QMenu::exec
+      // loop, as in the result-axis tour.
+      bool selected = false;
+      QMenu menu(this);
+      build_results_navigation_menu(&menu, tree->currentItem());
+      auto action = menu.findChild<QAction *>("treeGroup" + id);
+      check(action && action->isEnabled(), "menu " + id);
+      if (!multi)
+        check(menu.defaultAction() &&
+                  menu.defaultAction()->objectName() ==
+                      (name == "显示组" ? "treeGroupCreate" : "treeGroupEdit"),
+              "default action");
+      connect(action, &QAction::triggered, &menu, [&] { selected = true; });
+      menu.popup(viewport->mapToGlobal(p));
+      wait(650);
+      menu.setActiveAction(action);
+      wait(650);
+      click(&menu, menu.actionGeometry(action).center());
+      check(selected, "context " + id);
+      wait(800);
+    };
+    auto pick = [&](QString id, QString name) {
+      auto list = qobject_cast<QListWidget *>(get(id));
+      auto entries = list->findItems(name, Qt::MatchExactly);
+      check(entries.size() == 1 && !entries.first()->isHidden(),
+            id + " " + name);
+      list->scrollToItem(entries.first());
+      click(list->viewport(), list->visualItemRect(entries.first()).center());
+    };
+    auto counts = [&](int bound, int free) {
+      viewer_->geom_->Update();
+      auto grid = viewer_->geom_->GetOutput();
+      check(grid->GetNumberOfPoints() == bound + free &&
+                grid->GetNumberOfVerts() == bound + free &&
+                grid->GetNumberOfCells() == bound + free,
+            "node count " + QString::number(grid->GetNumberOfPoints()));
+      QSet<QPair<double, double>> xy;
+      for (int i = 0; i < grid->GetNumberOfPoints(); ++i) {
+        double p[3];
+        grid->GetPoint(i, p);
+        check(std::abs(p[2]) < 1e-10, "interface");
+        xy.insert({p[0], p[1]});
+        if (p[0] > .5)
+          --free;
+        else
+          --bound;
+      }
+      check(!free && !bound && xy.size() == grid->GetNumberOfPoints(),
+            "distinct nodes");
+    };
+    mark("可视化模块，打开上一批外伸试件的场结果");
+    module(11);
+    auto file = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e05w/field.e";
+    viewer_->set_exodus_file(file);
+    wait();
+    check(viewer_->time_steps_.size() == 3, "field");
+    viewer_->time_slider_->setValue(2);
+    viewer_->apply_stage_view(4);
+    wait(950);
+    mark("切换到结果树，双击显示组");
+    navigation_tabs_->setCurrentIndex(1);
+    wait();
+    twice("显示组");
+    check(!get("resultGroupEditor")->property("editingGroup").toBool(),
+          "create");
+    mark("节点，内部集，选中绑定节点");
+    pick("resultGroupKind", "节点");
+    pick("resultGroupMethod", "内部集");
+    pick("resultGroupItems", "gmp_tied");
+    button("resultGroupOp0");
+    counts(8, 0);
+    mark("另存当前显示为 Bound");
+    button("resultGroupSave");
+    input("resultGroupName", "Bound");
+    button("groupNameOK");
+    mark("未绑定节点选择另存为 FreeEnd");
+    pick("resultGroupItems", "gmp_untied");
+    button("resultGroupSaveSelection");
+    input("resultGroupName", "FreeEnd");
+    button("groupNameOK");
+    counts(8, 0);
+    button("resultGroupDismiss");
+    check(row("显示组")->childCount() == 2 &&
+              row("Bound")->parent() == row("FreeEnd")->parent(),
+          "saved definitions");
+    mark("双击 FreeEnd 编辑，取消后回到原来的八个节点");
+    twice("FreeEnd");
+    check(get("resultGroupEditor")->property("editingGroup").toBool(), "edit");
+    counts(0, 5);
+    button("resultGroupDismiss");
+    counts(8, 0);
+    mark("右键 FreeEnd，替换为五个节点");
+    context("FreeEnd", "Op0");
+    counts(0, 5);
+    mark("右键 Bound，添加至十三个节点");
+    context("Bound", "Op1");
+    counts(8, 5);
+    mark("移除 FreeEnd，仅留八个绑定节点");
+    context("FreeEnd", "Op2");
+    counts(8, 0);
+    mark("与 FreeEnd 异或，恢复十三个节点");
+    context("FreeEnd", "Op4");
+    counts(8, 5);
+    mark("与 FreeEnd 相交，保留五个节点");
+    context("FreeEnd", "Op3");
+    counts(0, 5);
+    mark("撤销相交，再重做");
+    button("groupUndo");
+    counts(8, 5);
+    wait(900);
+    button("groupRedo");
+    counts(0, 5);
+    wait(850);
+    mark("切换半载帧，多选两组一起绘制");
+    viewer_->time_slider_->setValue(1);
+    wait();
+    context("FreeEnd", "Plot", true);
+    counts(8, 5);
+    check(viewer_->current_time_step_index() == 1, "half load");
+    mark("打开显示组管理器，核对两个已绘制实例");
+    context("显示组", "Manager");
+    check(qobject_cast<QListWidget *>(get("plottedResultGroups"))->count() == 2,
+          "plotted instances");
+    wait(950);
+    mark("将 FreeEnd 改名为 Tip");
+    pick("savedResultGroups", "FreeEnd");
+    button("resultGroupRename");
+    input("resultGroupName", "Tip");
+    button("groupNameOK");
+    check(tree->findItems("FreeEnd", Qt::MatchExactly | Qt::MatchRecursive)
+                  .empty() &&
+              row("Tip"),
+          "rename");
+    mark("复制 Tip，再删除副本");
+    button("resultGroupCopy");
+    input("resultGroupName", "Temp");
+    button("groupNameOK");
+    check(row("显示组")->childCount() == 3, "copy");
+    button("resultGroupDelete");
+    button("deleteGroupsYes");
+    button("resultManagerClose");
+    check(row("显示组")->childCount() == 2 &&
+              tree->findItems("Temp", Qt::MatchExactly | Qt::MatchRecursive)
+                  .empty(),
+          "remove");
+    counts(8, 5);
+    mark("过滤 Tip，按回车编辑后取消");
+    results_tree_filter_->setText("Tip");
+    wait();
+    focus("Tip");
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(tree, &key);
+    wait(950);
+    counts(0, 5);
+    button("resultGroupDismiss");
+    counts(8, 5);
+    results_tree_filter_->clear();
+    mark("恢复完整模型，确认仍在半载帧");
+    button("groupAll");
+    check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0 &&
+              viewer_->current_time_step_index() == 1,
+          "restore");
+    wait(1600);
+    qInfo("E05X PASS tree create, save, edit rollback, "
+          "replace/add/remove/either/intersect, undo redo, two plotted groups, "
+          "rename copy delete, filter Return, frame 1");
+    mark("启动独立进程，核对 MCP 工具和工程版本");
+    QString reason;
+    check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason),
+          "bridge " + reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    button("caeClose");
+    qInfo("cae_ui_e05_group_tree PASS");
+    return;
+  }
   // Saving regenerates the input deck. A subsequent material write invalidates
   // exactly that deck even when the temporary material is deleted afterwards.
   auto expectInputInvalidation = [&](QJsonArray &before,
