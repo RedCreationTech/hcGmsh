@@ -327,7 +327,7 @@ class AssemblyWorkflow final : public QObject {
   QPointer<QListWidget> localList;
   QPointer<QWidget> sideBar;
   QPointer<QPushButton> flipSide;
-  enum { FaceOwners = Qt::UserRole + 6, ReverseSide, MirrorSide };
+  enum { FaceOwners = Qt::UserRole + 6, ReverseSide, MirrorSide, ShellMembers };
   bool pickingSide() const { return sideBar && !sideBar->isHidden(); }
   void flipSurface(QListWidgetItem *item) {
     if (!item || !item->isSelected() || item->data(FaceOwners) == 1)
@@ -936,7 +936,21 @@ class AssemblyWorkflow final : public QObject {
           const auto &map = volume ? solids : faces;
           int index = volume ? ++solid : ++face;
           check(index <= map.Extent(), "源区域已改变");
-          auto sub = tessellate(map(index));
+          TopoDS_Shape region = map(index);
+          const int members = item->data(ShellMembers).toInt();
+          if (!volume && members > 1) {
+            // A slot can leave several free faces in the same source set.
+            // Render them as one actor so every fragment picks the same row.
+            check(face + members - 1 <= faces.Extent(), "壳面组成员数量已改变");
+            BRep_Builder builder;
+            TopoDS_Compound group;
+            builder.MakeCompound(group);
+            builder.Add(group, region);
+            for (int i = 1; i < members; ++i)
+              builder.Add(group, faces(++face));
+            region = group;
+          }
+          auto sub = tessellate(region);
           Actor a = Actor::New(), b = Actor::New();
           a->SetMapper(sub.faces);
           b->SetMapper(sub.edges);
@@ -2382,11 +2396,24 @@ class AssemblyWorkflow final : public QObject {
             cells->item(cells->count() - 1)
                 ->setToolTip("源部件坐标系下的体质心，单位 mm");
           }
-          for (const auto &face : leaf["source_shells"].toString().split(
-                   ' ', Qt::SkipEmptyParts)) {
-            for (auto list : {regions, cells})
+          const auto shells = leaf["source_shells"].toString().split(' ', Qt::SkipEmptyParts);
+          const auto owners = leaf["source_shell_faces"].toString().split(' ', Qt::SkipEmptyParts);
+          int cursor = 0;
+          for (const auto &face : shells) {
+            int first = cursor;
+            while (cursor < owners.size() && owners[cursor] == face)
+              ++cursor;
+            check(owners.empty() || cursor > first, "源壳面组顺序不一致，请检查部件");
+            for (auto list : {regions, cells}) {
               appendRegion(list, m.id, prefix + face, path + face, 2);
+              if (cursor - first > 1) {
+                auto item = list->item(list->count() - 1);
+                item->setData(ShellMembers, cursor - first);
+                item->setToolTip(QString("原面组包含 %1 片壳面，选择任一片可选中整组").arg(cursor - first));
+              }
+            }
           }
+          check(cursor == owners.size(), "源壳面组缺少区域，请检查部件");
         }
         if (valid)
           partIds[m.id] = source;

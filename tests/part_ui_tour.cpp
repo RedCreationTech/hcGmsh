@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35) {
+    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8301,7 +8301,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35) {
+      if (batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);
           auto menu =
@@ -8313,7 +8313,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(900);
           click(menu, menu->actionGeometry(action).center());
           wait(560);
-          if (batchB == 33 || batchB == 34 || batchB == 35) {
+          if (batchB == 33 || batchB == 34 || batchB == 35 || batchB == 36) {
             choice("sketchOrigin", 1);
             pick(0,0,z);
             location("0, 0, 60");
@@ -8346,7 +8346,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "original part undo");
           wait(580);
         };
-        if (batchB == 34 || batchB == 35) {
+        if (batchB == 34 || batchB == 35 || batchB == 36) {
           auto drawAxis = [&] {
             tool("axis");
             coord(0,-20);
@@ -8382,7 +8382,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "lost mixed areas or groups " + hint());
           };
           retained(54*M_PI);
-          if (batchB == 35) {
+          if (batchB == 35 || batchB == 36) {
             auto slot = [&](double from, double to) {
               view();
               shapeAction("cutExtrude",60);
@@ -8425,6 +8425,81 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             verifyMembers(3,45*M_PI);
             viewer_->orbit_camera(27,29,1.5);
             wait(2500);
+            if (batchB == 36) {
+              mark("切换装配，创建包含三片壳的独立实例");
+              beginInstance();
+              button("instanceIndependent");
+              button("instanceOk");
+              check(instances()->childCount()==1,"missing split instance");
+              const auto member = key(instances()->child(0));
+              wait(1800);
+              mark("创建几何集，选择实例，命名为 ShellSlots");
+              button("instanceSet");
+              click(surface,assemblyPoint(30,10,60));
+              wait(650);
+              doneTool();
+              qobject_cast<QLineEdit *>(formChild("instanceSetName"))->setText("ShellSlots");
+              wait(1300);
+              mark("切换到局部区域，筛选面，核对三片共用一行");
+              button("instanceLocal");
+              auto list=qobject_cast<QListWidget *>(formChild("instanceRegions"));
+              check(list && list->count()==2 &&
+                    list->item(1)->toolTip().contains("3 片壳面"),"missing shell group row");
+              choice("instanceRegionFilter",2);
+              check(list->item(0)->isHidden() && !list->item(1)->isHidden(), "filter failed");
+              wait(1550);
+              mark("在视口点选开槽后的壳面，整组高亮后中键完成");
+              const double r=18./std::sqrt(2.);
+              click(surface,assemblyPoint(r,3.,60.+r));
+              wait(2500);
+              check(list->selectedItems().size()==1 &&
+                    list->selectedItems().first()->data(Qt::UserRole+1).toString()==group,
+                    "wrong grouped shell selection");
+              doneTool();
+              const auto owner=key(find_root_item("Selections")->child(0));
+              auto verifySet = [&] {
+                auto fields=rpcFields("Selections",owner);
+                check(fields["group_dim"]==2 && fields["instance_regions"].toObject()[member].toArray()==QJsonArray{group},
+                      "MCP set did not retain single group");
+                button("instanceBuild");
+                gmsh::vectorpair physical;
+                gmsh::model::getPhysicalGroups(physical,2);
+                int found=0;
+                double total=0.;
+                for (auto [dim,tag] : physical) {
+                  std::string name;
+                  gmsh::model::getPhysicalName(dim,tag,name);
+                  if (name!="ShellSlots") continue;
+                  ++found;
+                  std::vector<int> ids;
+                  gmsh::model::getEntitiesForPhysicalGroup(dim,tag,ids);
+                  check(ids.size()==3,"incomplete mixed set");
+                  for (int id : ids) {
+                    double a;
+                    gmsh::model::occ::getMass(2,id,a);
+                    std::vector<int> up,down;
+                    gmsh::model::getAdjacencies(2,id,up,down);
+                    check(up.empty() && a>0,"solid boundary included");
+                    total+=a;
+                  }
+                }
+                qInfo("E03N assembly groups %d area %.9f",found,total);
+                check(found==1 && std::abs(total-45*M_PI)<.005,
+                      "wrong assembly group " + findChild<QLabel *>("assemblyHint")->text());
+                wait(2200);
+              };
+              mark("生成装配，验证集合只含三片独立壳面");
+              verifySet();
+              mark("保存重开，再次生成装配并回读面组与实例编号");
+              reload("shell-members");
+              module_tabs_->setCurrentIndex(5);
+              wait(700);
+              verifySet();
+              mcpCheck();
+              qInfo("E03N PASS split shell assembly picking, physical group, reload and MCP");
+              qInfo("part_ui_e03_shell_groups PASS");
+              return;
+            }
             mark("撤销第二条槽，恢复两片壳的面组和网格");
             check(action_undo_->isEnabled(),"slot undo unavailable");
             action_undo_->trigger();

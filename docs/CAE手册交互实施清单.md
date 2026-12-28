@@ -98,6 +98,7 @@
 | A92 | P1 [面上旋转加料](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 选面、定位原点、选定向边。草图完成后可选构造线、反向、设螺距并保留内部边界。 | [E07AV](p0-e07av/verification.md) 加料、切削与壳面共享交线通过。多体内部边界待核 |
 | A93 | P1 [路径法向旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 设定螺距，启用截面法向，核对倾转后与原板相交的体积。 | [E07AW](p0-e07aw/verification.md) 单体混合加工和修剪通过。壳面分割待做 |
 | A94 | P1 [拉伸切削](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm) | 选择草图面、原点和方向，绘制槽轮廓，指定深度，反转箭头后提交。 | [E07AX](p0-e07ax/verification.md) 连续开槽与面组继承通过。独立指派待核 |
+| A95 | P1 [集合工具](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-setintro.htm) | 选几何面、检查高亮、完成并复核集合成员。 | [E03N](p0-e03n/verification.md) 同组多片选中和重开通过。分片独立指派待核 |
 
 ## 后续核验范围
 

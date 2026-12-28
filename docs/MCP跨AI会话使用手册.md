@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AX · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E03N · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -157,7 +157,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 补充检查可以这样要求 AI 处理。
 
-> 只读查询 TwinWeb。按 instance_ids 遍历每个成员，用 region_parts 将实例 ID 对应到源部件 ID，检查 instance_regions 里的区域名仍在源部件 cell_groups 或 region_groups 中。分别报告装配成员数和去重后的源部件区域数。读取 material_angles，按区域名核对 material_axes 的附加角度，缺省角度为零。不要改写模型。
+> 只读查询 TwinWeb。按 instance_ids 遍历每个成员，用 region_parts 将实例 ID 对应到源部件 ID，检查 instance_regions 里的区域名仍在源部件 cell_groups、region_groups 或 shell_groups 中。分别报告装配成员数和去重后的源部件区域数。读取 material_angles，按区域名核对 material_axes 的附加角度，缺省角度为零。不要改写模型。
 
 [R19 补充示例](p0-r19b/verification.md) 的 TwinWeb 包含两个腹板，映射到同一源部件的一条指派。整实例集没有 `instance_regions` 字段。读到局部集但成员缺失时应提示复核，不要推断为整个实例。圆柱壳按度保存转角，三维样条梁保留参考向量。无需新增工具或修改 MCP 客户端配置。
 
@@ -170,6 +170,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 既无分维度字段又无局部区域字段时，按完整实例集处理。对一个已声明的局部集，若任一成员缺失应报告异常，不能自行扩大到整个实例。
 
 集合记录表示成员关系，实际物理组要在构建装配后核对。材料重绑需从属性模块确认，同一截面的多处指派会一起更新。[本轮自测](p0-r19/verification.md)覆盖集成员与梁轴读回、独立进程只读测试及隔离会话材料写入。沿用既有接口，未增加视口点选命令。
+
+**核对分片后的装配局部集（E03N）**
+
+> 用只读 MCP 找到 ShellSlots，核对它引用的实例、源部件和面组。请分别报告组名数量、壳面片数、总面积，检查是否混入实体外壁。不要修改工程。
+
+先用 `cae_model_read` 读取 Selections。样例的 group_dim 为 2，instance_regions 中该实例只对应一个组名。按 region_parts 找到源部件，再用 `cae_part_faces` 分页取得全部 faces。只统计 shell_group 等于目标组且 cell_groups 为空的面。样例应为 3 片，面积合计约 141.372 mm²。shell_face_count 是整个源部件的独立面总数，存在多个面组时应分别统计。装配物理组的实际成员由桌面生成装配后另行验证。[从选择实例开始](p0-e03n/index.html#E03N-09) · [复测说明](p0-e03n/verification.md)。
+
 
 **装配几何混选（E03E）**　按[工字梁复测步骤](p0-e03e/verification.md)保存重开，在切换工程之前发出以下请求。
 

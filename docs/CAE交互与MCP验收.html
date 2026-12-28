@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ax/E07AX.mp4">E07AX　壳面连续开槽与面组继承</a><small><a href="p0-e07ax/index.html" aria-label="E07AX 分章播放">分章播放</a></small></span><span><a href="p0-e07aw/E07AW.mp4">E07AW　带壳面实体的连续加工</a><small><a href="p0-e07aw/index.html" aria-label="E07AW 分章播放">分章播放</a></small></span><span><a href="p0-e07av/E07AV.mp4">E07AV　面上旋转加料、切削与壳</a><small><a href="p0-e07av/index.html" aria-label="E07AV 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e03n/E03N.mp4">E03N　装配局部集与分片壳面</a><small><a href="p0-e03n/index.html" aria-label="E03N 分章播放">分章播放</a></small></span><span><a href="p0-e07ax/E07AX.mp4">E07AX　壳面连续开槽与面组继承</a><small><a href="p0-e07ax/index.html" aria-label="E07AX 分章播放">分章播放</a></small></span><span><a href="p0-e07aw/E07AW.mp4">E07AW　带壳面实体的连续加工</a><small><a href="p0-e07aw/index.html" aria-label="E07AW 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -896,6 +896,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07ax/verification.md">E07AX 连续开槽</a> 在壳面上连开两条半毫米宽的槽，撤销第二条槽并重开。参见 <a href="p0-e07ax/index.html#E07AX-01">00:00.00～01:59.70</a>。</td>
 <td>Windows 核对面数、组名、MCP 重建和三段共享边。Abaqus 对照选面、草图方向、翻转、撤销以及集合成员。</td>
 </tr>
+<tr>
+<td>170</td>
+<td>按 <a href="p0-e03n/verification.md">E03N 分片壳面集</a> 创建独立实例，在局部区域筛选面并点选壳。参见 <a href="p0-e03n/index.html#E03N-01">00:00.00～01:18.95</a>。</td>
+<td>Windows 核对三个独立面、总面积及 MCP 区域名。Abaqus 对照集合创建、选面反馈、中键完成和重开。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -912,7 +917,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～169 逐行复制</td>
+<td>01～170 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1456,7 +1461,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07aw/E07AW.mp4">整片播放</a>　<a href="p0-e07aw/timeline.json">时间索引</a></small></article><article><span>E07AX</span><h2>壳面连续开槽与面组继承</h2>
         <small>2 章　·　22 段　·　约 02:00</small>
         <p>同一片壳连切两槽，检查原面组和网格。用 MCP 延长源线段后重建六个特征。</p><a href="p0-e07ax/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ax/E07AX.mp4">整片播放</a>　<a href="p0-e07ax/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ax/E07AX.mp4">整片播放</a>　<a href="p0-e07ax/timeline.json">时间索引</a></small></article><article><span>E03N</span><h2>装配局部集与分片壳面</h2>
+        <small>1 章　·　15 段　·　约 01:19</small>
+        <p>点选壳面组，检查完整的三片面、总面积及重开后的 MCP 引用。</p><a href="p0-e03n/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e03n/E03N.mp4">整片播放</a>　<a href="p0-e03n/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2454,6 +2462,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07ax/index.html">E07AX 实录</a> · <a href="p0-e07ax/verification.md">复测</a> · <a href="p0-e07ax/split.json">输入</a></td>
 <td>桌面连切两槽，撤销后重开。MCP 核对 3 片壳归入原组、删除保护、6 个特征重建和三段共享边。</td>
 </tr>
+<tr>
+<td>E03</td>
+<td><a href="p0-e03n/index.html">E03N 实录</a> · <a href="p0-e03n/verification.md">复测</a></td>
+<td>单个独立实例，连开两槽后三片壳面沿用同一组。视口点选、装配生成与重开、MCP 引用核对通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2527,7 +2540,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、分片独立指派、装配和截面继承复核、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>旋转网格中的构造线对齐、重合构造线消歧、附加壳切开实体、多体内部边界、分片独立指派、嵌套装配和截面继承复核、密集样条嵌套和多圈螺旋自交、三维罗盘沿模型轴联动、混合投影及不同旋转中心、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -3107,6 +3120,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutextrudebtn.htm">拉伸切削</a></td>
 <td>选择草图面、原点和方向，绘制槽轮廓，指定深度，反转箭头后提交。</td>
 <td><a href="p0-e07ax/verification.md">E07AX</a> 连续开槽与面组继承通过。独立指派待核</td>
+</tr>
+<tr>
+<td>A95</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-setintro.htm">集合工具</a></td>
+<td>选几何面、检查高亮、完成并复核集合成员。</td>
+<td><a href="p0-e03n/verification.md">E03N</a> 同组多片选中和重开通过。分片独立指派待核</td>
 </tr>
 </tbody>
 </table>
