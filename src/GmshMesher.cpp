@@ -571,7 +571,10 @@ MeshJobPlan GmshMesher::prepare(
     // libgmsh 是进程级全局状态，不能安全地从 Qt 后台线程调用。把当前
     // model 序列化后交给独立 gmsh 进程：GUI 可响应、stdout 提供真实阶段/
     // 百分比，取消也只终止子进程，不会损坏应用内 OCC model。
-    const bool customWorker = !spec.edge_fractions.empty() ||
+    const bool reverseStacks =
+        std::any_of(spec.layers.cbegin(), spec.layers.cend(),
+                    [](const auto &layer) { return layer.reverseStack; });
+    const bool customWorker = reverseStacks || !spec.edge_fractions.empty() ||
                               !spec.region_orders.empty() ||
                               mixedSweepShapes(spec);
     QString gmsh_executable = !customWorker
@@ -774,7 +777,7 @@ MeshJobPlan GmshMesher::prepare(
       }
     }
     QMap<int, QString> generated;
-    QJsonArray sweepShapes;
+    QJsonArray sweepShapes, reversedStacks;
     if (!spec.layers.isEmpty()) {
       // Extrude connected source faces together. Separate components can
       // use different translation vectors, layer counts and seed biases.
@@ -826,10 +829,12 @@ MeshJobPlan GmshMesher::prepare(
       }
       // Extrusion changes volume tags. Resolve the same expressions as the
       // physical groups, including regions with no named group.
-      if (mixedSweepShapes(spec)) {
+      if (mixedSweepShapes(spec) || reverseStacks) {
         QStringList refs;
         for (auto it = spec.layers.cbegin(); it != spec.layers.cend(); ++it) {
           refs << generated.value(it.key());
+          if (it->reverseStack)
+            reversedStacks.append(sweepShapes.size());
           sweepShapes.append(it->recombine);
         }
         worker_directives
@@ -959,6 +964,7 @@ MeshJobPlan GmshMesher::prepare(
           QJsonDocument(QJsonObject{{"edges", pins},
                                     {"regionOrders", regionOrders},
                                     {"sweepShapes", sweepShapes},
+                                    {"reversedStacks", reversedStacks},
                                     {"source", plan.source_path},
                                     {"output", plan.generated_path},
                                     {"options", options},

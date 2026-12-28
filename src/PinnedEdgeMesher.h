@@ -237,6 +237,39 @@ inline void elevateRegions(int dim, const QJsonArray &orders) {
   }
 }
 
+// Swap the two end polygons AND reflect each ring. Their combined transform
+// preserves the signed Jacobian and all lateral node identities. Do this on
+// first-order cells so Gmsh can create shared midside and face nodes normally.
+inline void reverseStacks(const QJsonArray &indices) {
+  std::vector<double> tags;
+  gmsh::parser::getNumber("gmpSweepRegions", tags);
+  std::set<int> seen;
+  for (auto value : indices) {
+    const int index = value.toInt(-1);
+    if (index < 0 || size_t(index) >= tags.size())
+      throw std::runtime_error("Invalid reversed sweep region");
+    const int tag = int(tags[index]);
+    std::vector<int> types;
+    std::vector<std::vector<size_t>> elements, nodes;
+    gmsh::model::mesh::getElements(types, elements, nodes, 3, tag);
+    if (!seen.insert(tag).second || types.empty())
+      throw std::runtime_error("Expected a unique nonempty sweep region");
+    for (size_t i = 0; i < types.size(); ++i) {
+      const size_t ring = types[i] == 5 ? 4 : types[i] == 6 ? 3 : 0;
+      if (!ring || nodes[i].size() != 2 * ring * elements[i].size())
+        throw std::runtime_error("Expected a linear swept brick or wedge");
+      for (size_t p = 0; p < nodes[i].size(); p += 2 * ring) {
+        for (size_t k = 0; k < ring; ++k)
+          std::swap(nodes[i][p + k], nodes[i][p + ring + (ring - k) % ring]);
+      }
+    }
+    gmsh::model::mesh::removeElements(3, tag);
+    for (size_t i = 0; i < types.size(); ++i)
+      gmsh::model::mesh::addElementsByType(tag, types[i], elements[i],
+                                           nodes[i]);
+  }
+}
+
 inline void checkSweepShapes(const QJsonArray &shapes) {
   std::vector<double> tags;
   gmsh::parser::getNumber("gmpSweepRegions", tags);
@@ -294,6 +327,9 @@ inline int run(const QString &filename) {
       relocate(i.key().toInt(), i.value().toArray(), expected);
     gmsh::option::setNumber("Mesh.MeshOnlyEmpty", 1);
     gmsh::model::mesh::generate(dim);
+    const auto reverse = spec["reversedStacks"].toArray();
+    if (!reverse.isEmpty())
+      reverseStacks(reverse);
     if (!orders.empty())
       elevateRegions(dim, orders);
     else if (order == 2)

@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool oppositeSweep = tour == MeshTour::OppositeSweep;
   const bool pathSweep = tour == MeshTour::PathSweep;
   const bool shapeSweep = tour == MeshTour::ShapeSweep;
   const bool mixedSweep = tour == MeshTour::MixedSweep;
@@ -34,14 +35,15 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = pathSweep    ? "path_sweep"
-                  : shapeSweep ? "shape_sweep"
-                  : mixedOrder ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
-                  : reopen     ? "reopen"
-                  : swept      ? family.toLower()
-                  : deviation  ? "deviation"
-                  : extended   ? (hole ? "quality" : "seeds")
-                               : (hole ? "free" : "sweep"),
+  QString stage = oppositeSweep ? "opposite_sweep"
+                  : pathSweep   ? "path_sweep"
+                  : shapeSweep  ? "shape_sweep"
+                  : mixedOrder  ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
+                  : reopen      ? "reopen"
+                  : swept       ? family.toLower()
+                  : deviation   ? "deviation"
+                  : extended    ? (hole ? "quality" : "seeds")
+                                : (hole ? "free" : "sweep"),
           clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
@@ -61,14 +63,15 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (pathSweep    ? "E04M"
-                            : shapeSweep ? "E04L"
-                            : mixedOrder ? "E04J"
-                            : reopen     ? "E04G"
-                            : swept      ? "E04I"
-                            : quadratic  ? "E04H"
-                            : deviation  ? "E04F"
-                                         : "R21")
+      qInfo().noquote() << (oppositeSweep ? "E04N"
+                            : pathSweep   ? "E04M"
+                            : shapeSweep  ? "E04L"
+                            : mixedOrder  ? "E04J"
+                            : reopen      ? "E04G"
+                            : swept       ? "E04I"
+                            : quadratic   ? "E04H"
+                            : deviation   ? "E04F"
+                                          : "R21")
                         << title;
     if (!recording)
       return;
@@ -428,9 +431,11 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     button("mcAll");
     done();
     combo("mcShape", 1);
-    mark("重新定义路径，接受第一处高亮，翻转相邻体的方向");
+    mark("接受左区路径，中区另选与左区垂直的长边并反向");
     button("mcRedefine");
     acceptPath(false);
+    button("mcNewEdge");
+    pick(54, 0, 10);
     button("mcFlip");
     acceptPath(true);
     mark("接受第三处高亮，检查相邻体共边冲突提示");
@@ -438,10 +443,11 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     check(message().contains("共用边") && !get("mcOK")->isEnabled(),
           "joined sweep mismatch");
     wait(1250);
-    mark("重新逐区指定，将第二处翻回相同方向");
+    mark("重新逐区指定，中区改选与左区同向的厚度边");
     button("mcRedefine");
     acceptPath(false);
-    button("mcFlip");
+    button("mcNewEdge");
+    pick(60, 0, 8);
     acceptPath(true);
     mark("独立体另选顶部长边，点击靠近右端的位置");
     button("mcNewEdge");
@@ -547,6 +553,120 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     button("verifyDismiss");
     mcp();
     qInfo("mesh_ui_e04_path_sweep PASS");
+    return;
+  }
+  if (oppositeSweep) {
+    mark("全选相邻两区，选择六面体主导扫掠");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcShape", 1);
+    mark("重定义路径，接受左区高亮，右区反向后确认");
+    button("mcRedefine");
+    button("mcAccept");
+    button("mcFlip");
+    check(qobject_cast<QPushButton *>(get("mcAccept"))->text() == "是",
+          "confirm flip");
+    button("mcAccept");
+    check(get("mcOK")->isEnabled() && message().contains("反向路径分层一致"),
+          "opposite paths blocked " + message());
+    wait(1100);
+    button("mcOK");
+    mark("右区试设四层，检查共边层位冲突");
+    button("mcControls");
+    pick(45, 10, 10);
+    done();
+    combo("mcTechnique", 3);
+    auto layers = qobject_cast<QSpinBox *>(get("mcLayers"));
+    check(layers->value() == 4 && !get("mcOK")->isEnabled() &&
+              message().contains("共用边"),
+          "unequal layers accepted");
+    wait(1000);
+    mark("改回两层，确认冲突解除后取消预览");
+    layers->setValue(2);
+    wait(1330);
+    check(get("mcOK")->isEnabled() && message().contains("分层一致"),
+          "matching layers rejected");
+    button("mcCancel");
+    auto buildStack = [&](bool quadratic) {
+      QString target = quadratic ? path : dir + "/opposite_linear.msh";
+      gmsh_panel_->set_mesh_output_path(target);
+      button("mcGenerate");
+      button("mcYes");
+      check(viewer_->current_file() == target && viewer_->mesh_grid_ &&
+                !viewer_->mapper_->GetScalarVisibility(),
+            "reversed sweep generation");
+      auto grid = viewer_->mesh_grid_;
+      auto groups = grid->GetCellData()->GetArray("phys_id");
+      check(groups, "no region ids");
+      int counts[2][2] = {};
+      QSet<vtkIdType> shared[2];
+      for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+        auto cell = grid->GetCell(i);
+        if (cell->GetCellDimension() != 3)
+          continue;
+        int side = int(groups->GetTuple1(i)) - 1;
+        check(side == 0 || side == 1, "region id");
+        auto type = cell->GetCellType();
+        bool brick =
+            type == (quadratic ? VTK_TRIQUADRATIC_HEXAHEDRON : VTK_HEXAHEDRON);
+        check(brick || type == (quadratic ? VTK_BIQUADRATIC_QUADRATIC_WEDGE
+                                          : VTK_WEDGE),
+              "sweep element order");
+        ++counts[side][brick];
+        int k = brick ? 4 : 3;
+        for (int j = 0; j < k; ++j) {
+          double a[3], b[3];
+          cell->GetPoints()->GetPoint(j, a);
+          cell->GetPoints()->GetPoint(j + k, b);
+          check(std::hypot(b[0] - a[0], b[1] - a[1],
+                           b[2] - a[2] - (side ? -5. : 5.)) < 1.e-5,
+                "element direction lost");
+        }
+        for (int j = 0; j < cell->GetNumberOfPoints(); ++j)
+          if (std::abs(cell->GetPoints()->GetPoint(j)[0] - 30) < 1.e-6)
+            shared[side].insert(cell->GetPointId(j));
+      }
+      check(shared[0] == shared[1] && shared[0].size() >= (quadratic ? 9 : 4),
+            "interface split");
+      check(counts[1][1] > counts[1][0] && counts[1][0] > 0 &&
+                counts[0][0] > 0 &&
+                (quadratic ? counts[0][1] == 0 : counts[0][1] > counts[0][0]),
+            "region types");
+      qInfo() << "E04N PASS order" << (quadratic ? 2 : 1) << "left hex wedge"
+              << counts[0][1] << counts[0][0] << "right hex wedge"
+              << counts[1][1] << counts[1][0] << "shared" << shared[0].size();
+      return counts[0][0] + counts[0][1] + counts[1][0] + counts[1][1];
+    };
+    mark("生成线性网格，两区保留相反堆叠方向");
+    const int linear = buildStack(false);
+    mark("验证线性网格，核对六面体和楔形数量");
+    check(verify(0) == linear, "linear verification");
+    button("verifyDismiss");
+    mark("仅左区改为楔形，保留右区反向路径");
+    button("mcControls");
+    pick(15, 10, 10);
+    done();
+    combo("mcShape", 3);
+    check(message().contains("分层一致"), "opposite direction lost");
+    button("mcOK");
+    mark("全选两个区域，统一切换为二次单元");
+    button("mcType");
+    button("mcAll");
+    done();
+    combo("mcOrder", 1);
+    button("mcOK");
+    mark("重新生成，复核二次单元的方向和共面连接");
+    const int quadratic = buildStack(true);
+    mark("验证整件网格，再单独核对左区楔形");
+    check(verify(0) == quadratic, "quadratic verification");
+    button("verifyDismiss");
+    check(verify(1) > 0 &&
+              get("verifySummary")->property("tested").toInt() < quadratic,
+          "regional verification");
+    button("verifyDismiss");
+    mcp();
+    qInfo("mesh_ui_e04_opposite_sweep PASS");
     return;
   }
   if (shapeSweep) {

@@ -345,27 +345,54 @@ class MeshControls final : public QObject {
       visited.insert(root);
       while (!pending.empty()) {
         const int r = pending.takeLast();
-        auto &here = plans[r];
-        here.component = root;
+        plans[r].component = root;
+        const auto &base = plans[root];
+        const Point axis(base.dx, base.dy, base.dz);
         for (int e : g.regionEdges(r)) {
           for (int next : owners.take(e)) {
-            if (next == r)
+            if (visited.contains(next))
               continue;
-            const auto &other = plans[next];
-            const Point diff(here.dx - other.dx, here.dy - other.dy,
-                             here.dz - other.dz);
-            if (diff.length() > 1.e-5 || here.heights != other.heights) {
+            auto &other = plans[next];
+            const Point delta(other.dx, other.dy, other.dz);
+            const bool opposed = Point::dotProduct(axis, delta) < 0;
+            const int n = base.heights.size();
+            // Compare the physical position of every internal layer. A
+            // reversed path starts at the other face, not at fraction zero.
+            bool matches = (opposed ? axis + delta : axis - delta).length() <=
+                               1.e-6 * axis.length() &&
+                           other.heights.size() == n;
+            for (int k = 0; matches && k + 1 < n; ++k) {
+              const double h =
+                  opposed ? 1. - other.heights[n - 2 - k] : other.heights[k];
+              matches = std::abs(h - base.heights[k]) < 1.e-10;
+            }
+            if (!matches) {
               failures.insert(e);
               return QString("体 %1 和 %2 共用边 "
-                             "%3。请统一扫掠方向、层数和偏置，或重新选择路径。")
+                             "%3。请使用平行路径，并使两侧层数和分层位置一致。")
                   .arg(r)
                   .arg(next)
                   .arg(e);
             }
-            if (!visited.contains(next)) {
-              visited.insert(next);
-              pending.append(next);
+            if (opposed) {
+              // Use the common geometric source for the conforming mesh.
+              // The worker restores each cell's requested stacking direction.
+              const auto path = settings.paths.value(next);
+              for (int edge : g.faces[path.from]) {
+                if (settings.seeds.contains(edge) ||
+                    g.instanceSizes.contains(edge)) {
+                  failures.insert(edge);
+                  return QString(
+                             "反向扫掠的源面边 %1 "
+                             "有局部种子，无法自动转移。请统一方向或修改种子。")
+                      .arg(edge);
+                }
+              }
+              other.source = path.to;
+              other.reverseStack = true;
             }
+            visited.insert(next);
+            pending.append(next);
           }
         }
       }
@@ -1509,6 +1536,10 @@ class MeshControls final : public QObject {
     if (problem.isEmpty() && layer) {
       QMap<int, MeshJobSpec::Sweep> plans;
       problem = sweepPlan(draft, counts, plans, bad);
+      if (problem.isEmpty() &&
+          std::any_of(plans.cbegin(), plans.cend(),
+                      [](const auto &plan) { return plan.reverseStack; }))
+        routes << "反向路径分层一致，保留各区方向并共享节点";
     }
     if (!problem.isEmpty())
       note(problem, false);

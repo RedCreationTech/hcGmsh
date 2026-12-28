@@ -6,8 +6,3 @@ Left 58 HEX27 8 WEDGE18 volume 6000.0
 Right 0 HEX27 128 WEDGE18 volume 6000.0
 Separate 110 WEDGE6 along -X, 5 layers, volume 6000.0
 E04M PASS 8 nine-node faces, 8 hex/wedge pairs, 45 shared nodes, area 200.0
-
-mesh_ui_e04_mixed_sweep
-MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
-E04J PASS mixed_sweep linear=1956 quadratic=1956 mixed labels=184
-mesh_ui_e04_mixed_sweep PASS

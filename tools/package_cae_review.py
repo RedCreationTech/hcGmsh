@@ -153,6 +153,7 @@ VOLUMES = [
     ("p0-e04k", "E04K", "工字梁切分后的单元类型继承", "两次切分整梁，只修改上翼缘的分析族。重开并重新生成，逐区核对单元类型和二次网格。"),
     ("p0-e04l", "E04L", "相邻区域的六面体主导与楔形扫掠", "为两区指定不同形状，取消统一设置，检查单侧升阶限制。两区一起升阶后逐区检查网格。"),
     ("p0-e04m", "E04M", "逐区指定扫掠方向和层数", "按序接受、反向或另选路径。修正共边冲突，保留独立体的另一方向和层数，分区复核网格。"),
+    ("p0-e04n", "E04N", "共用界面的反向扫掠", "两区沿相反方向扫掠，预览层数冲突并修正。核对线性和二次网格的单元方向、体积及共享面。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -251,6 +252,7 @@ def build():
                   ROOT / "tools/verify_e04_partition.py", DOCS / "p0-e04k/project.zip",
                   ROOT / "tools/verify_e04_shapes.py", DOCS / "p0-e04l/shape_sweep.geo",
                   DOCS / "p0-e04m/path_sweep.geo",
+                  ROOT / "tools/verify_e04_opposite.py", DOCS / "p0-e04n/opposite_sweep.geo",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

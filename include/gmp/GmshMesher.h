@@ -58,6 +58,7 @@ struct MeshJobSpec {
     double dx, dy, dz;
     QList<double> heights;
     bool recombine;
+    bool reverseStack = false;  // Restore the chosen source-to-target order after shared extrusion.
     int component = 0;  // Regions joined by CAD edges must be swept together.
   };
   QMap<int, Sweep> layers;
