@@ -1868,6 +1868,44 @@ int main(int argc, char** argv) {
         "*Shell Section,elset=S,material=A,section integration=Gauss\n0.5\n");
     CHECK(single.error.isEmpty() && single.sections[0].gauss &&
           single.sections[0].points == 3);
+    const auto general = QByteArray("*Shell General Section,elset=S,");
+    for (const auto &option : shell_plies::idealizations()) {
+      auto header = general + "composite, symmetric, layup=Panel";
+      if (!option.keyword.isEmpty())
+        header += ", " + option.keyword.toUtf8();
+      auto model = InpProperties::read(
+          m + header + "\n0.25,99,A,30,Face\n0.125,,A,-30,Inner\n");
+      CHECK(model.error.isEmpty() && model.sections.size() == 1);
+      auto &section = model.sections[0];
+      CHECK(section.preintegrated && section.composite &&
+            section.thickness == .75 && section.idealization == option.id &&
+            !section.plies[0].toMap().contains("integration_points"));
+      auto data = section.parameters({}, "S");
+      CHECK(!data.contains("section_integration") &&
+            !data.contains("material"));
+      auto deck = shell_plies::keywords(data, "S").join("\n").toUtf8();
+      CHECK(deck.contains("0.25, , A, 30, Face") && !deck.contains("99"));
+      auto restored = InpProperties::read(m + deck);
+      CHECK(restored.error.isEmpty() &&
+            restored.sections.front().stack() == section.stack());
+    }
+    for (auto invalid : {"material=A,smear all layers\n1",
+                         "material=A,bending only,membrane only\n1",
+                         "material=A,section integration=gauss\n1",
+                         "composite,material=A\n1,,A", "material=A\n1,5",
+                         "composite,layup=X\n1,,A", "user\n1",
+                         "composite,bending only=YES\n1,,A"})
+      CHECK(!InpProperties::read(m + general + invalid + "\n").error.isEmpty());
+    CHECK(!InpProperties::read(m + "*Plastic\n1,0\n" + general +
+                               "composite\n1,,A\n")
+               .error.isEmpty());
+    auto hom =
+        InpProperties::read(m + general + "material=A,membrane only\n0.75\n");
+    CHECK(hom.error.isEmpty() && hom.sections[0].points == 0 &&
+          hom.sections[0].idealization == "MEMBRANE" &&
+          !hom.sections[0].composite);
+    qInfo("E07BV PASS general shell, four idealizations, reserved column and "
+          "incompatible options");
     qInfo("E07BU PASS ordered layers, symmetry, materials, names, integration "
           "and roundtrip");
     const QMap<QString, QSet<int>> sets{{"E:S", {1}}, {"E:M", {2}}};

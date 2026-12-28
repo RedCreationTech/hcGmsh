@@ -171,6 +171,10 @@ QStringList FieldContext::validate(const QString& kind,
     if (!ok || !std::isfinite(initial)) missing << "initial_condition must be finite";
   } else if (kind == "Sections") {
     require_key("type");
+    if (!params.contains("plies")) {
+      auto issue=shell_plies::methodError(params);
+      if (!issue.isEmpty()) missing << issue;
+    }
     if (params.contains("plies")) {
       double total = 0;
       auto why = shell_plies::validate(params, total);
@@ -618,11 +622,16 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
         else
           check_group("Sections", entry.name, "block", group, volume_dim);
       }
-      for (const auto& material : shell_plies::materials(params))
-      if (!material.isEmpty() && !material_names.contains(material)) {
-        add_issue("error", "Sections", entry.name, "material",
-                  QString("Referenced Material '%1' does not exist.")
-                      .arg(material));
+      for (const auto& material : shell_plies::materials(params)) {
+        if (!material.isEmpty() && !material_names.contains(material)) {
+          add_issue("error", "Sections", entry.name, "material",
+                    QString("Referenced Material '%1' does not exist.").arg(material));
+        } else if (shell_plies::before(params)) {
+          for (const auto& m : entries_by_kind.value("Materials"))
+            if (m.name == material && !shell_plies::linearElastic(m.params))
+              add_issue("error", "Sections", entry.name, "material",
+                        "分析前积分要求线弹性材料 · " + material);
+        }
       }
   }
   for (const ProjectModelEntry& entry : entries_by_kind.value("Physics")) {

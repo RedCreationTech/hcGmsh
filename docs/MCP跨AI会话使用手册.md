@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BU · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BV · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -350,6 +350,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 对照[源文件](p0-e07bu/StackTest.inp)和[修改后](p0-e07bu/changed.inp)。在每个模型重取 cae_session_get，再以 cae_model_read 读取 Sections。查 block 包含 SKIN 的 ShellSection。plies 是实际输入行，按 material、thickness、angle、integration_points 和 name 逐行读回。layup 为 Shield，section_integration 由 SIMPSON 改为 GAUSS。
 - symmetric 为真时，在原数组后追加其完整逆序。只展开一次，角度保持原值。示例从底向上为 Outer、Inner、Bond 及镜像的 Bond、Inner、Outer。沿法向从 −0.875 累加厚度，到达 0.875，应与截面的 thickness 1.75 一致。临时高亮及未确认的编辑不属于模型读回范围。
 - [分章演示](p0-e07bu/index.html#E07BU-04)通过界面编辑。cae_model_apply 的标量 material 和 type 不能修改复合铺层。MCP 本轮验证读取和版本，不提供逐层写入。
+
+**核对壳截面的积分时机（E07BV）**
+
+> 只读比较 SKIN 和 BACK 的积分时机及理想化。核对修改后两个截面是否错误地沿用了旧积分点。
+
+- 分别打开[原始工程输入](p0-e07bv/Before.inp)和[修改后输入](p0-e07bv/changed.inp)，每次重取 cae_session_get，再以 cae_model_read 读取 Sections，按 block 定位。原始截面省略 integration_method，表示分析过程中积分。SKIN 两层各 3 点，BACK 为 7 点。
+- 修改后均为 BEFORE_ANALYSIS。SKIN 的 idealization 为 SMEAR_ALL_LAYERS，symmetric 为真，两层镜像后总厚 1.5。BACK 为 BENDING，厚度 0.625。此时不应补写 section_integration 或 integration_points。其余选项为 NO_IDEALIZATION、MEMBRANE。均质壳不支持铺层均化。
+- [实录](p0-e07bv/index.html#E07BV-13)中切回分析过程中再取消。再次读取应仍为分析前积分。这里只检查已提交属性，未提供 MCP 逐层写入或刚度计算。
+
 
 
 

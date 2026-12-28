@@ -6537,7 +6537,14 @@ class CaeWorkspace : public QObject {
               QString(" · %1 层%2 · %3")
                   .arg(section.plies.size() * (section.symmetric ? 2 : 1))
                   .arg(section.symmetric ? "（对称）" : "",
-                       section.gauss ? "高斯" : "辛普森");
+                       section.preintegrated ? "分析前积分"
+                       : section.gauss       ? "高斯"
+                                             : "辛普森");
+        if (section.preintegrated) {
+          if (!section.composite)
+            lines.last() += " · 分析前积分";
+          lines.last() += " · " + shell_plies::idealLabel(section.idealization);
+        }
         if (section.points)
           lines.last() += QString(" · %1 %2 点")
                               .arg(section.gauss ? "高斯" : "辛普森")
@@ -6553,9 +6560,9 @@ class CaeWorkspace : public QObject {
       ignored.removeAll("*PLASTIC");
       ignored.removeAll("*CYCLICHARDENING");
       ignored.removeAll("*RATEDEPENDENT");
-      for (auto key :
-           {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
-            "*SHELLSECTION", "*MEMBRANESECTION", "*ASSEMBLY（展开为独立网格）"})
+      for (auto key : {"*MATERIAL", "*ELASTIC", "*DENSITY", "*SOLIDSECTION",
+                       "*SHELLSECTION", "*SHELLGENERALSECTION",
+                       "*MEMBRANESECTION", "*ASSEMBLY（展开为独立网格）"})
         ignored.removeAll(key);
       const auto &analysis = source->analysis;
       if (!analysis.warning.isEmpty())

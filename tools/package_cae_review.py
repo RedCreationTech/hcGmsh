@@ -219,6 +219,7 @@ VOLUMES = [
     ("p0-e07bs", "E07BS", "近邻拾取和等深确认", "比较两档缩放下的窄膜拾取，检查共面候选、视角切换、透视下的实体遮挡和参考法向。"),
     ("p0-e07bt", "E07BT", "混合网格均质截面", "编辑壳厚和积分点、反转法向，导出当前指派，再导入核对实体、壳、膜及两种材料。"),
     ("p0-e07bu", "E07BU", "复合壳与对称铺层", "按底面起始顺序插入铺层，切换辛普森与高斯积分，核对对称层顺序、总厚度及法向反转后的导入导出。"),
+    ("p0-e07bv", "E07BV", "均质壳与复合壳分析前积分", "分别设置铺层均化和仅弯曲，检查切换、对称、反转、导出与重导。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -433,6 +434,7 @@ def build():
                   DOCS / "p0-e07bs/Proximity.inp", DOCS / "p0-e07bs/narrow.inp", DOCS / "p0-e07bs/reference.inp",
                   DOCS / "p0-e07bt/LaminateTest.inp", DOCS / "p0-e07bt/changed.inp",
                   DOCS / "p0-e07bu/StackTest.inp", DOCS / "p0-e07bu/changed.inp",
+                  DOCS / "p0-e07bv/Before.inp", DOCS / "p0-e07bv/changed.inp",
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",

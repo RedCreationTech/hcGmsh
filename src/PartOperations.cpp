@@ -6959,20 +6959,32 @@ class PartOperations final : public QWidget {
     auto l = form("编辑截面");
     l->addRow("名称", new QLabel(title));
     l->addRow("类别", new QLabel(categories[index]));
-    if (index == 1 && (composite || original.contains("plies"))) {
-      l->addRow("截面积分", new QLabel("分析过程中"));
+    const bool layered = composite || original.contains("plies");
+    auto method =
+        index == 1 ? new ShellIntegrationMethod(original, layered) : nullptr;
+    if (method)
+      l->addRow("截面积分", method);
+    auto checkLinear = [=](Row *mat) {
+      if (method && method->before->isChecked())
+        require(shell_plies::linearElastic(dataOf(mat)),
+                "分析前积分要求线弹性材料 · " + mat->text(0));
+    };
+    if (index == 1 && layered) {
       QStringList names;
       for (auto row : rows(root("Materials")))
         names << row->text(0);
-      auto stack = new CompositeShellEditor(names, original, title);
+      auto stack = new CompositeShellEditor(names, original, title, method);
       l->addRow(stack);
       accept(l, "sectionOk", [=] {
         auto values = stack->values();
         double total = 0;
         const auto why = shell_plies::validate(values, total);
         require(why.isEmpty(), why);
-        for (const auto &name : shell_plies::materials(values))
-          require(byName("Materials", name), "铺层材料失效 · " + name);
+        for (const auto &name : shell_plies::materials(values)) {
+          auto mat = byName("Materials", name);
+          require(mat, "铺层材料失效 · " + name);
+          checkLinear(mat);
+        }
         values["thickness"] = total;
         if (id.isEmpty()) {
           validate("Sections", title);
@@ -7023,6 +7035,7 @@ class PartOperations final : public QWidget {
     QLineEdit *points = nullptr;
     QComboBox *integration = nullptr;
     if (index == 1) {
+      l->addRow("理想化", method->ideal);
       integration = new QComboBox;
       integration->setObjectName("shellIntegration");
       integration->addItems({"辛普森", "高斯"});
@@ -7031,6 +7044,16 @@ class PartOperations final : public QWidget {
       l->addRow("厚度积分", integration);
       points = field(l, "厚度积分点", "sectionPoints",
                      original.value("integration_points", 5).toString());
+      auto sync = [=](bool pre) {
+        l->setRowVisible(method->ideal, pre);
+        l->setRowVisible(integration, !pre);
+        l->setRowVisible(points, !pre);
+        if (auto warning =
+                method->window()->findChild<QLabel *>("sectionOkError"))
+          warning->clear();
+      };
+      connect(method->before, &QRadioButton::toggled, method, sync);
+      sync(method->before->isChecked());
       connect(integration, &QComboBox::currentIndexChanged, points,
               [=](int i) { points->setText(i ? "3" : "5"); });
     }
@@ -7045,7 +7068,11 @@ class PartOperations final : public QWidget {
         require(n > 0 && std::isfinite(n), "厚度或面积必须为正数");
         values[parameter] = n;
       }
-      if (points) {
+      if (method) {
+        checkLinear(mat);
+        method->apply(values);
+      }
+      if (points && !method->before->isChecked()) {
         int n = points->text().toInt();
         bool gauss = integration->currentIndex() == 1;
         require(shell_plies::validCount(n, gauss, false),
@@ -7252,8 +7279,20 @@ class PartOperations final : public QWidget {
           delta["cae_managed"] = true;
         if (updated != blocks)
           delta["block"] = updated.join(" ");
-        if (!delta.isEmpty())
-          edits << patch(row, delta);
+        if (!delta.isEmpty()) {
+          auto edit = patch(row, delta);
+          if (row == edited && changes.value("type") == "ShellSection" &&
+              shell_plies::before(d) != shell_plies::before(changes)) {
+            // A patch cannot erase hidden point counts or an old idealization.
+            for (auto field : {"integration_method", "idealization",
+                               "integration_points", "section_integration"})
+              d.remove(field);
+            d.insert(delta);
+            edit.action = ModelEdit::Replace;
+            edit.params = d;
+          }
+          edits << edit;
+        }
       }
     saveEdits(edits);
   }
@@ -9451,6 +9490,10 @@ class PartOperations final : public QWidget {
       } else {
         QString line = d[category(r) == 3 ? "area" : "thickness"].toString();
         if (category(r) == 1) {
+          if (shell_plies::before(d)) {
+            kind = "SHELL GENERAL";
+            orientation += shell_plies::generalOption(d);
+          }
           if (d["section_integration"] == "GAUSS")
             orientation += ", SECTION INTEGRATION=GAUSS";
           if (d.contains("integration_points"))

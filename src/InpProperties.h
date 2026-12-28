@@ -69,13 +69,21 @@ struct InpProperties {
     double thickness = 0;
     int points = 0;
     bool gauss = false, composite = false, symmetric = false;
+    bool preintegrated = false;
+    QString idealization = "NO_IDEALIZATION";
     QString layup;
     QVariantList plies;
     QVariantMap stack() const {
-      return {{"plies", plies},
-              {"symmetric", symmetric},
-              {"layup", layup},
-              {"section_integration", gauss ? "GAUSS" : "SIMPSON"}};
+      QVariantMap data{{"type", "ShellSection"},
+                       {"plies", plies},
+                       {"symmetric", symmetric},
+                       {"layup", layup}};
+      if (preintegrated) {
+        data["integration_method"] = "BEFORE_ANALYSIS";
+        data["idealization"] = idealization;
+      } else
+        data["section_integration"] = gauss ? "GAUSS" : "SIMPSON";
+      return data;
     }
     QString category() const {
       if (composite)
@@ -92,6 +100,9 @@ struct InpProperties {
       if (composite) {
         p.remove("material");
         p.insert(stack());
+      } else if (preintegrated) {
+        p["integration_method"] = "BEFORE_ANALYSIS";
+        p["idealization"] = idealization;
       } else if (gauss) {
         p["section_integration"] = "GAUSS";
       }
@@ -323,7 +334,7 @@ struct InpProperties {
         for (auto arg : args) {
           auto key = arg.section('=', 0, 0).trimmed().toUpper();
           if (card == "*PLASTIC" || card == "*CYCLICHARDENING" ||
-              card == "*SHELLSECTION")
+              card == "*SHELLSECTION" || card == "*SHELLGENERALSECTION")
             key.remove(' ');
           if (options.contains(key))
             return fail("重复选项 " + key);
@@ -370,9 +381,13 @@ struct InpProperties {
             return fail(why);
           pending = true;
         } else if (card == "*SOLIDSECTION" || card == "*SHELLSECTION" ||
-                   card == "*MEMBRANESECTION") {
+                   card == "*MEMBRANESECTION" ||
+                   card == "*SHELLGENERALSECTION") {
           auto set = options.value("ELSET");
-          const bool shell = card == "*SHELLSECTION";
+          const bool general = card == "*SHELLGENERALSECTION";
+          const bool shell = general || card == "*SHELLSECTION";
+          if (general && options.contains("SECTIONINTEGRATION"))
+            return fail("分析前积分不接受厚度积分规则");
           const bool composite = shell && options.contains("COMPOSITE");
           const auto integration =
               shell ? options.take("SECTIONINTEGRATION").toUpper() : QString();
@@ -384,6 +399,21 @@ struct InpProperties {
             return fail("截面需要有效的单元集和部件名");
           options.remove("ELSET");
           Solid def{part, set, {}, line, {}};
+          def.preintegrated = general;
+          if (general) {
+            for (const auto &choice : shell_plies::idealizations()) {
+              auto key = choice.keyword;
+              key.remove(' ');
+              if (key.isEmpty() || !options.contains(key))
+                continue;
+              if (def.idealization != "NO_IDEALIZATION" ||
+                  !options.take(key).isEmpty())
+                return fail("当前壳截面编辑器只接受一项无参数理想化选项");
+              if (!composite && choice.id == "SMEAR_ALL_LAYERS")
+                return fail("铺层均化仅适用于复合壳");
+              def.idealization = choice.id;
+            }
+          }
           def.gauss = integration == "GAUSS";
           def.composite = composite;
           if (composite) {
@@ -402,7 +432,7 @@ struct InpProperties {
           result.sections.append(def);
           if (card != "*SOLIDSECTION") {
             result.sections.last().type =
-                card == "*SHELLSECTION" ? "ShellSection" : "MembraneSection";
+                shell ? "ShellSection" : "MembraneSection";
             pending = true;
           }
           current.clear();
@@ -410,7 +440,8 @@ struct InpProperties {
           current.clear();
         continue;
       }
-      if (card == "*SHELLSECTION" || card == "*MEMBRANESECTION") {
+      if (card == "*SHELLSECTION" || card == "*MEMBRANESECTION" ||
+          card == "*SHELLGENERALSECTION") {
         auto &s = result.sections.last();
         if (s.composite) {
           auto fields = raw.split(',');
@@ -427,20 +458,25 @@ struct InpProperties {
           auto thickness = numeric(fields[0]).toDouble(&ok);
           if (!ok || !std::isfinite(thickness) || thickness <= 0)
             return fail("铺层厚度必须为正数");
-          auto points =
-              fields[1].isEmpty() ? (s.gauss ? 2 : 3) : fields[1].toInt(&ok);
-          if (!ok || !shell_plies::validCount(points, s.gauss, true))
-            return fail("铺层积分点数无效");
+          int points = 0;
+          if (!s.preintegrated) {
+            points =
+                fields[1].isEmpty() ? (s.gauss ? 2 : 3) : fields[1].toInt(&ok);
+            if (!ok || !shell_plies::validCount(points, s.gauss, true))
+              return fail("铺层积分点数无效");
+          }
           auto angle = fields.value(3).isEmpty()
                            ? 0.
                            : numeric(fields.at(3)).toDouble(&ok);
           if (!ok || !std::isfinite(angle))
             return fail("铺层仅支持数值角度");
-          s.plies << QVariantMap{{"material", fields[2]},
-                                 {"thickness", thickness},
-                                 {"angle", angle},
-                                 {"integration_points", points},
-                                 {"name", fields.value(4)}};
+          QVariantMap ply{{"material", fields[2]},
+                          {"thickness", thickness},
+                          {"angle", angle},
+                          {"name", fields.value(4)}};
+          if (!s.preintegrated)
+            ply["integration_points"] = points;
+          s.plies << ply;
           pending = false;
           continue;
         }
@@ -531,6 +567,9 @@ struct InpProperties {
           auto key = ply["material"].toString().toUpper();
           if (!result.materials.contains(key))
             return fail("找不到铺层材料 " + key);
+          if (s.preintegrated &&
+              !result.materials.value(key).plastic.rows.empty())
+            return fail("分析前积分要求线弹性铺层材料 " + key);
           ply["material"] = result.materials.value(key).name;
           row = ply;
         }
@@ -539,6 +578,9 @@ struct InpProperties {
           return fail(why);
       } else if (!result.materials.contains(s.material))
         return fail("找不到截面引用的材料 " + s.material);
+      else if (s.preintegrated &&
+               !result.materials.value(s.material).plastic.rows.empty())
+        return fail("分析前积分要求线弹性材料 " + s.material);
       s.label = s.part.isEmpty() ? s.set : s.part + "-" + s.set;
       reserved.insert(s.label.toUpper());
     }

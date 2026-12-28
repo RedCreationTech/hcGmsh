@@ -415,17 +415,17 @@ class CaeInterchange {
               require(++partCount == 1,
                       "多个部件的局部编号不能合并，请分部件导入");
             else if (key == "*HEADING") {
-            } else if (!QStringList{"*ENDPART",      "*MATERIAL",
-                                    "*DENSITY",      "*ELASTIC",
-                                    "*SOLIDSECTION", "*STEP",
-                                    "*SHELLSECTION", "*MEMBRANESECTION",
-                                    "*STATIC",       "*ENDSTEP",
-                                    "*BOUNDARY",     "*CLOAD",
-                                    "*DLOAD",        "*OUTPUT",
-                                    "*NODEOUTPUT",   "*ELEMENTOUTPUT",
-                                    "*SURFACE",      "*AMPLITUDE",
-                                    "*PLASTIC",      "*CYCLICHARDENING",
-                                    "*RATEDEPENDENT"}
+            } else if (!QStringList{"*ENDPART",         "*MATERIAL",
+                                    "*DENSITY",         "*ELASTIC",
+                                    "*SOLIDSECTION",    "*STEP",
+                                    "*SHELLSECTION",    "*SHELLGENERALSECTION",
+                                    "*MEMBRANESECTION", "*STATIC",
+                                    "*ENDSTEP",         "*BOUNDARY",
+                                    "*CLOAD",           "*DLOAD",
+                                    "*OUTPUT",          "*NODEOUTPUT",
+                                    "*ELEMENTOUTPUT",   "*SURFACE",
+                                    "*AMPLITUDE",       "*PLASTIC",
+                                    "*CYCLICHARDENING", "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
                       "不支持 " + key +
@@ -773,6 +773,8 @@ public:
           ' ', Qt::SkipEmptyParts);
       if (groups.isEmpty())
         continue;
+      const auto method = shell_plies::methodError(section);
+      require(method.isEmpty(), method);
       const auto name = section.value("material").toString();
       for (const auto &materialName : shell_plies::materials(section)) {
         const auto &name = materialName;
@@ -820,6 +822,13 @@ public:
                   qFuzzyCompare(total, section.value("thickness").toDouble()),
               "复合壳厚度或类型不匹配");
           out << shell_plies::keywords(section, group).join("\n") << "\n";
+          continue;
+        }
+        if (shell_plies::before(section)) {
+          out << "*Shell General Section, elset=" << group
+              << ", material=" << name << shell_plies::generalOption(section)
+              << "\n"
+              << number(section.value("thickness").toDouble()) << "\n";
           continue;
         }
         out << "*" << family << " Section, elset=" << group

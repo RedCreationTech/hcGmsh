@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -13,6 +14,35 @@
 #include <QTableWidget>
 
 namespace gmp {
+// The method is outside the Basic tab. Keep the two drafts while the
+// editor is open, but commit only the fields active in the selected mode.
+class ShellIntegrationMethod final : public QWidget {
+public:
+  QRadioButton *before = new QRadioButton("分析前");
+  QComboBox *ideal = new QComboBox;
+  ShellIntegrationMethod(const QVariantMap &original, bool composite) {
+    auto layout = new QHBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto during = new QRadioButton("分析过程中");
+    during->setObjectName("shellDuring");
+    before->setObjectName("shellBefore");
+    layout->addWidget(during);
+    layout->addWidget(before);
+    (shell_plies::before(original) ? before : during)->setChecked(true);
+    ideal->setObjectName("shellIdealization");
+    for (const auto &item : shell_plies::idealizations())
+      if (composite || item.id != "SMEAR_ALL_LAYERS")
+        ideal->addItem(item.label, item.id);
+    ideal->setCurrentIndex(
+        qMax(0, ideal->findData(original.value("idealization"))));
+  }
+  void apply(QVariantMap &values) const {
+    if (before->isChecked()) {
+      values["integration_method"] = "BEFORE_ANALYSIS";
+      values["idealization"] = ideal->currentData();
+    }
+  }
+};
 class CompositeShellEditor final : public QTabWidget {
   QTableWidget *table = new QTableWidget(0, 5);
   QTableWidget *preview = new QTableWidget(0, 5);
@@ -23,6 +53,7 @@ class CompositeShellEditor final : public QTabWidget {
   QStringList materials;
   bool changing = false;
   QString lastIssue;
+  ShellIntegrationMethod *method;
 
   void insert(int i, QVariantMap p = {}) {
     changing = true;
@@ -101,23 +132,37 @@ class CompositeShellEditor final : public QTabWidget {
 
 public:
   CompositeShellEditor(QStringList names, const QVariantMap &original,
-                       const QString &title)
-      : materials(names) {
+                       const QString &title, ShellIntegrationMethod *mode)
+      : materials(names), method(mode) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;
     auto f = new QFormLayout(page);
     layup->setObjectName("shellLayupName");
     layup->setText(original.value("layup", title).toString());
     f->addRow("铺层名称", layup);
-    auto rule = new QHBoxLayout;
+    auto switches = new QHBoxLayout;
+    auto controls = new QWidget;
+    auto rule = new QHBoxLayout(controls);
+    rule->setContentsMargins(0, 0, 0, 0);
     auto simpson = new QRadioButton("辛普森");
     simpson->setObjectName("plySimpson");
     gauss->setObjectName("plyGauss");
     rule->addWidget(simpson);
     rule->addWidget(gauss);
     sym->setObjectName("plySymmetric");
-    rule->addWidget(sym);
-    f->addRow("厚度积分", rule);
+    switches->addWidget(controls);
+    switches->addWidget(method->ideal);
+    switches->addWidget(sym);
+    auto modeLabel = new QLabel;
+    f->addRow(modeLabel, switches);
+    auto sync = [=](bool pre) {
+      modeLabel->setText(pre ? "理想化" : "厚度积分");
+      controls->setVisible(!pre);
+      method->ideal->setVisible(pre);
+      table->setColumnHidden(3, pre);
+      setCurrentIndex(0);
+      refresh();
+    };
     f->addRow(new QLabel("从底面开始逐层输入。右键单击行可在前后插入或删除。"));
     table->setObjectName("plyTable");
     table->setHorizontalHeaderLabels(
@@ -176,6 +221,8 @@ public:
       insert(0);
     else
       refresh();
+    connect(method->before, &QRadioButton::toggled, this, sync);
+    sync(method->before->isChecked());
     connect(this, &QTabWidget::currentChanged, this, [this] { refresh(); });
     connect(table, &QTableWidget::cellChanged, this, [this] { refresh(); });
     connect(sym, &QCheckBox::toggled, this, [this] { refresh(); });
@@ -203,19 +250,23 @@ public:
       };
       bool ok = false;
       auto n = text(3).toInt(&ok);
-      list << QVariantMap{
-          {"material", m->currentText()},
-          {"thickness", numeric(1)},
-          {"angle", numeric(2)},
-          {"integration_points", ok ? QVariant(n) : QVariant(text(3))},
-          {"name", text(4)}};
+      QVariantMap ply{{"material", m->currentText()},
+                      {"thickness", numeric(1)},
+                      {"angle", numeric(2)},
+                      {"name", text(4)}};
+      if (!method->before->isChecked())
+        ply["integration_points"] = ok ? QVariant(n) : QVariant(text(3));
+      list << ply;
     }
-    return {{"type", "ShellSection"},
-            {"cae_section", true},
-            {"plies", list},
-            {"symmetric", sym->isChecked()},
-            {"layup", layup->text().trimmed()},
-            {"section_integration", gauss->isChecked() ? "GAUSS" : "SIMPSON"}};
+    QVariantMap result{{"type", "ShellSection"},
+                       {"cae_section", true},
+                       {"plies", list},
+                       {"symmetric", sym->isChecked()},
+                       {"layup", layup->text().trimmed()}};
+    method->apply(result);
+    if (!method->before->isChecked())
+      result["section_integration"] = gauss->isChecked() ? "GAUSS" : "SIMPSON";
+    return result;
   }
 };
 } // namespace gmp

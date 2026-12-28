@@ -6,6 +6,54 @@
 #include <cmath>
 
 namespace gmp::shell_plies {
+// A general shell is integrated before the analysis. Its ply field 2 is
+// reserved, not a request for zero integration points.
+inline bool before(const QVariantMap &data) {
+  return data.value("integration_method") == "BEFORE_ANALYSIS";
+}
+struct Idealization {
+  QString id, label, keyword;
+};
+inline const QList<Idealization> &idealizations() {
+  static const QList<Idealization> choices{
+      {"NO_IDEALIZATION", "无理想化", ""},
+      {"SMEAR_ALL_LAYERS", "铺层均化", "SMEAR ALL LAYERS"},
+      {"MEMBRANE", "仅膜", "MEMBRANE ONLY"},
+      {"BENDING", "仅弯曲", "BENDING ONLY"}};
+  return choices;
+}
+inline QString idealLabel(const QString &id) {
+  for (const auto &choice : idealizations())
+    if (choice.id == id)
+      return choice.label;
+  return {};
+}
+inline QString generalOption(const QVariantMap &data) {
+  const auto id = data.value("idealization").toString();
+  for (const auto &choice : idealizations())
+    if (choice.id == id && !choice.keyword.isEmpty())
+      return ", " + choice.keyword;
+  return {};
+}
+inline QString methodError(const QVariantMap &data) {
+  if (!before(data))
+    return {};
+  if (data.value("type") != "ShellSection" ||
+      data.contains("section_integration") ||
+      data.contains("integration_points"))
+    return "分析前积分只适用于壳截面，不能设置厚度积分点";
+  const auto id = data.value("idealization").toString();
+  if (idealLabel(id).isEmpty() ||
+      (id == "SMEAR_ALL_LAYERS" && !data.contains("plies")))
+    return "截面理想化选项无效";
+  return {};
+}
+inline bool linearElastic(const QVariantMap &material) {
+  auto behavior = material.value("cae_behavior").toMap();
+  behavior.remove("density");
+  return material.value("type") == "ComputeIsotropicElasticityTensor" &&
+         behavior.isEmpty();
+}
 // Rows are in input order (negative normal to positive normal). A symmetric
 // stack stores only the entered half. The reversed half includes its last ply.
 inline bool validCount(int count, bool gauss, bool composite) {
@@ -28,7 +76,10 @@ inline QString validate(const QVariantMap &data, double &total) {
   const auto plies = data.value("plies").toList();
   const auto rule = data.value("section_integration").toString();
   const bool gauss = rule == "GAUSS";
-  if (!gauss && rule != "SIMPSON")
+  auto method = methodError(data);
+  if (!method.isEmpty())
+    return method;
+  if (!before(data) && !gauss && rule != "SIMPSON")
     return "厚度积分规则无效";
   if (plies.isEmpty())
     return "请至少输入一层";
@@ -55,10 +106,15 @@ inline QString validate(const QVariantMap &data, double &total) {
     const auto angle = p.value("angle").toDouble(&ok);
     if (!ok || !std::isfinite(angle))
       return prefix + "请输入有限角度，暂不支持方向名或分布";
-    const auto count = p.value("integration_points").toString().toInt(&ok);
-    if (!ok || !validCount(count, gauss, true))
-      return prefix + (gauss ? "高斯积分点数须为 1 至 7"
-                             : "辛普森积分点数须为 1 至 99 的奇数");
+    if (before(data)) {
+      if (p.contains("integration_points"))
+        return prefix + "分析前积分不接受层积分点";
+    } else {
+      const auto count = p.value("integration_points").toString().toInt(&ok);
+      if (!ok || !validCount(count, gauss, true))
+        return prefix + (gauss ? "高斯积分点数须为 1 至 7"
+                               : "辛普森积分点数须为 1 至 99 的奇数");
+    }
     if (name.isEmpty() && layup.isEmpty())
       continue;
     if (!label.match(name).hasMatch())
@@ -77,7 +133,11 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   const auto number = [](const QVariant &x) {
     return QString::number(x.toDouble(), 'g', QLocale::FloatingPointShortest);
   };
-  auto line = "*Shell Section, elset=" + group + ", composite" + orientation;
+  auto line = (before(data) ? "*Shell General Section, elset="
+                            : "*Shell Section, elset=") +
+              group + ", composite" + orientation;
+  if (before(data))
+    line += generalOption(data);
   if (data.value("symmetric").toBool())
     line += ", symmetric";
   if (data.value("section_integration") == "GAUSS")
@@ -88,7 +148,8 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   for (const auto &row : data.value("plies").toList()) {
     auto p = row.toMap();
     QStringList fields{number(p["thickness"]),
-                       p["integration_points"].toString(),
+                       before(data) ? QString()
+                                    : p["integration_points"].toString(),
                        p["material"].toString(), number(p["angle"])};
     if (!p["name"].toString().isEmpty())
       fields << p["name"].toString();
