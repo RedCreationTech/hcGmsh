@@ -248,6 +248,7 @@ VOLUMES = [
     ("p0-e05ae", "E05AE", "非共面折边绑定与界面传力", "四片主面与两片从面吻合，检查折线投影、传力、竖向位移和显示组。"),
     ("p0-e05af", "E05AF", "双线性曲面绑定与中心传力", "主从网格分区错开，核对面内四点插值、三帧传力、竖向位移与共享组复用。"),
     ("p0-e05ag", "E05AG", "曲面缺口与三维位置容差", "核对马鞍面边缘距离、容差切换、共享与未绑定节点、三帧传力和显示组。"),
+    ("p0-e05ah", "E05AH", "折面部分覆盖与斜边投影传力", "核对斜边投影距离、容差切换、共享与未绑定节点、三帧传力和显示组。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -429,7 +430,9 @@ def build():
                   ROOT / "tests/verify_folded_tie.py", ROOT / "tests/fixtures/cae/folded-pressure.msh",
                   ROOT / "tests/verify_saddle_tie.py", ROOT / "tests/fixtures/cae/saddle-pressure.msh",
                   ROOT / "tests/verify_trimmed_tie.py", ROOT / "tests/fixtures/cae/trimmed-pressure.msh",
+                  ROOT / "tests/verify_bevel_tie.py", ROOT / "tests/fixtures/cae/bevel-pressure.msh",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
+                  *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05z/keep" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   ROOT / "tests/verify_tied_pressure.py", ROOT / "tests/fixtures/cae/tied-pressure.msh",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",

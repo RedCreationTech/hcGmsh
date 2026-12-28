@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
            edge=False, keep=False, shared=False, split=False, full=False, notched=False, folded=False,
-           saddle=False, trimmed=False):
+           saddle=False, trimmed=False, bevel=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
         common_count = 5 if notched else 13 if full else 6 if split or folded else 4
-        active_count = 12 if trimmed and keep else 11 if notched else 13
+        active_count = 10 + int(keep) if bevel else 12 if trimmed and keep else 11 if notched else 13
         if (deck.count("type = LinearNodalConstraint") != 3*active_count or
                 deck.count("formulation = kinematic") != 3*active_count or
                 deck.count("[Constraints/gmp_continuity_") != 3*common_count or
@@ -65,7 +65,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 raise ValueError("Inverted tetrahedron")
             np.testing.assert_allclose(volumes.sum(), 1., rtol=0, atol=1.e-12)
             gradients = np.linalg.inv(affine)[:, 1:, :]
-        elif folded or saddle:
+        elif folded or saddle or bevel:
             cells = ds["connect2"][:] - 1
             primary = np.unique(cells[:, 4:8])
             base = np.unique(cells[:, :4])
@@ -76,8 +76,26 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 x, y, z = xyz[nodes].T
                 height = .125*(2*x-1)*(2*y-1) if saddle else .4*np.minimum(x, 1-x)
                 np.testing.assert_allclose(z, height, rtol=0, atol=1.e-12)
-            np.testing.assert_array_equal(sorted(xyz[primary, :2].tolist()),
-                                          [[a,b] for a in (0,.375 if saddle else .5,1) for b in (0,.375,1)])
+            expected = sorted([a, b] for b in (0, .375, 1)
+                              for a in (0, .375 if saddle else .5, 1-.375*b if bevel else 1))
+            np.testing.assert_array_equal(sorted(xyz[primary, :2].tolist()), expected)
+            if bevel:
+                # Project to the infinite oblique line, then check that the
+                # foot lies inside the finite segment between nodes 44 and 45.
+                outside = x > 1-.375*y
+                origin, direction = np.array([1., 0., 0.]), np.array([-.375, 1, .15])
+                delta = xyz[secondary[outside]] - origin
+                t = (delta @ direction) / (direction @ direction)
+                if not np.all((t > .375) & (t < 1)):
+                    raise ValueError("Projection outside segment")
+                distances = np.linalg.norm(delta - t[:, None]*direction, axis=1)
+                np.testing.assert_allclose(sorted(distances), np.array([1, 1.5, 3]) *
+                                           .125*np.sqrt(1.16/(1+1.16*.375**2)), rtol=0, atol=1.e-12)
+                if keep:
+                    outside[outside] = distances > .13
+                    foot, = origin + t[distances <= .13, None]*direction
+                free = secondary[outside]
+                max_free_force = 0.
         elif notched:
             cells = ds["connect2"][:] - 1
             primary = np.unique(cells[:, 4:8])
@@ -155,10 +173,17 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             stencil = weights[center]
             np.testing.assert_allclose(sorted(stencil[stencil > 0]), [.04,.16,.16,.64],
                                        rtol=0, atol=1.e-12)
-        elif folded:
-            # Use the separate affine charts on each slope and unequal
+        elif folded or bevel:
+            # Use the separate charts on each slope and unequal
             # y intervals, independent of GMP's 3D inverse mapping.
             xm, ym = xyz[primary, :2].T
+            if bevel:
+                if keep:
+                    projected_end = (x == .75) & (y == 1)
+                    x[projected_end], y[projected_end] = foot[:2]
+                # Map the right trapezoid to the half-square [.5,1] x [0,1].
+                x = np.where(x > .5, .5 + (x-.5)/(1-.75*y), x)
+                xm = np.where(xm > .5, 1., xm)
             hats = {0.: np.maximum(0, 1-y/.375), 1.: np.maximum(0, (y-.375)/.625)}
             hats[.375] = 1-hats[0.]-hats[1.]
             weights = np.column_stack([hats[v] for v in ym]) * np.maximum(
@@ -190,6 +215,8 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                        np.maximum(0, 1 - 2*abs(y[:, None] - ym)))
             np.testing.assert_allclose(weights.sum(axis=1), 1, rtol=0, atol=1e-12)
         arm = np.zeros_like(xyz[secondary])
+        if bevel and keep:
+            arm[projected_end] = xyz[secondary[projected_end]] - foot
         if trimmed and keep:
             arm[projected_end] = [.125, 0, .03125]
         if edge and keep:
@@ -247,7 +274,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             np.testing.assert_allclose(upper_r[loaded], external[loaded], atol=1e-6, rtol=0)
             # Virtual work requires a transposed interpolation operator on forces.
             np.testing.assert_allclose(lower_r[primary] + weights.T @ upper_r[secondary], 0, atol=1e-6)
-            if (folded or saddle or trimmed) and frame:
+            if (folded or saddle or trimmed or bevel) and frame:
                 # Compare work across the two faces; a balanced resultant
                 # alone cannot detect a misplaced load at the center.
                 work = np.sum(upper_r[secondary]*upper_u[secondary])
@@ -267,7 +294,7 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             # A nonzero tangential offset produces a known interface couple.
             couple = np.cross(arm, upper_r[secondary]).sum(axis=0)
             np.testing.assert_allclose(moment + couple, 0, atol=1e-6)
-            if (edge or trimmed) and keep and frame and abs(couple[1]) < 1.e-5:
+            if (edge or trimmed or bevel) and keep and frame and abs(couple[1]) < 1.e-5:
                 raise ValueError("Missing moment from retained offset")
         if full:
             print(f"{label} PASS 36 positive tetrahedra, unit volume, 26 nodal forces in 3 frames")
@@ -277,10 +304,10 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         if saddle:
             print(f"{label} PASS interior weights 0.64/0.16/0.16/0.04, balanced interface work, "
                   f"full-load center Fz {center_force:.10g} N")
-        if folded:
+        if folded or bevel:
             print(f"{label} PASS ridge weights 0.8/0.2, balanced interface work, "
                   f"full-load ridge Fz {upper_r[secondary[ridge],2]:.10g} N")
-        if edge or (trimmed and keep):
+        if edge or ((trimmed or bevel) and keep):
             print(f"{label} PASS offset couple {couple[1]:.10g} N m")
     if notched:
         print(f"{label} PASS common edge weights 0.2/0.8, max free force {max_free_force:.5g} N")

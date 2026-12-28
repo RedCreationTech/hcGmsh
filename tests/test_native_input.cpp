@@ -1055,6 +1055,16 @@ int main(int argc, char** argv) {
                     "最近未绑定距离 0.625") &&
                 partly.text.contains("new_nodeset_name = gmp_untied") &&
                 partly.text.count("type = LinearNodalConstraint") == 3);
+          auto bevel = trimmed;
+          bevel.mixed_order.tie_bilinear = 0;
+          bevel.mixed_order.tie_folds = 2;
+          auto partialFold = InputWorkflow::preview(bevel, partly.text, {});
+          CHECK(partialFold.errors.empty() &&
+                partialFold.generated.generation_report.contains("折边 2 段") &&
+                partialFold.generated.generation_report.contains(
+                    "最近未绑定距离 0.625") &&
+                partialFold.text.contains("new_nodeset_name = gmp_untied") &&
+                partialFold.text.count("type = LinearNodalConstraint") == 3);
           trimmed.mixed_order.tie_selector.clear();
           CHECK(InputWorkflow::preview(trimmed, {}, {})
                     .errors.join("")

@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AG · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AH · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -531,6 +531,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请用 cae_session_get 核对当前工程与版本，使用 cae_model_read 只读检查 Constraints、Loads、Jobs。确认 Bond 的主面是 Lower、从面是 Upper，采用节点到面，已开启初始调整，未保存试用的 0.13 容差。确认 Roof 总力 100 N、幅值 Ramp 和作业终态。若能读取验收包，请分别复核默认和保留偏移两组结果，并说明哪组属于桌面作业。
 
 [实录](p0-e05ag/index.html#E05AG-06) · [复算](p0-e05ag/verification.md)。默认作业的 22、28 号点都未绑定。offset 目录来自单独的输入副本，28 号投影到 43 号。请用 tests/verify_trimmed_tie.py 比较传力和力矩。单靠 MCP 模型定义不能确认求解权重或节点反力。沿用 54 项工具。
+
+**核对部分覆盖折面和保留偏移（E05AH）**
+
+> 请用 cae_session_get 核对工程与版本，再用 cae_model_read 只读检查 Constraints、Loads、Jobs。确认 Bond 的主面 Lower、从面 Upper、节点到面、默认容差及初始调整已恢复。核对 Roof 总力 100 N、幅值 Ramp 和作业终态。若可读取验收包，请比较两组结果，说明 28 号点是否传力。
+
+[实录](p0-e05ah/index.html#E05AH-06) · [复算](p0-e05ah/verification.md)。默认作业的 22、26、28 号未绑定。offset 目录为单独输入副本，28 号投影到 44、45 号之间。用 tests/verify_bevel_tie.py 比较两组传力和力矩。模型定义只能核对设置，核验实际受力需要场数据。沿用 54 项工具。
+
 
 
 

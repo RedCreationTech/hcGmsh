@@ -1,0 +1,63 @@
+cae_ui_e05_bevel_tie
+E05AH PASS oblique projection, reordered panels, disconnected seam and mismatch blocked
+E05AH PASS full node buttons and separate 0.13 offset input
+E05AH PASS displacement from both blocks at all three frames, multiplier excluded
+E05AH PASS disp_z, projected/free/shared 5/3/5, union 10/13, half load
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AH PASS 5 projected 5 shared 3 free, 30 equations, 13 guards
+cae_ui_e05_bevel_tie PASS
+E05AH PASS stdio 2025-03-26 54 tools
+E05AH PASS axis on draw, edit and revolve
+E05AH PASS construction_line on draw and axis_entity_id on revolve
+E05AH PASS keep_changes_for advertises failure details and exact IDs
+E05AH PASS machining parent IDs advertised
+E05AH PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AH PASS pitch, flip_pitch, normal_to_path optional
+E05AH PASS optional shape Solid/Shell
+E05AH PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AH PASS mixed face groups and shell area advertised
+E05AH PASS optional allow_shell_split and shell_face_count
+E05AH PASS stdio face identity, effective section and change map advertised
+E05AH PASS stdio regeneration shell region list and migration map advertised
+E05AH PASS shell conflict rule advertised
+E05AH PASS reference axis, additional rotation and linked feature advertised
+E05AH PASS pure shell query, normal and projected directions advertised
+E05AH PASS curved shell reference samples, local axes and material_error advertised
+E05AH PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AH PASS three datum system types and defining axes advertised
+E05AH PASS optional material_probe accepts 1 to 32 triples on read only
+E05AH PASS shell datum link, system and varying reference axes advertised
+E05AH PASS face-level polar contacts and segment endpoints advertised
+E05AH PASS effective shell normal and original geometry advertised
+E05AH PASS orphan shell metadata advertised
+E05AH PASS M3D membrane metadata advertised
+E05AH PASS mixed surfaces and solids metadata advertised
+E05AH PASS section fields and source units advertised
+E05AH PASS composite shell metadata advertised
+E05AH PASS preintegration metadata advertised
+E05AH PASS nodal thickness metadata advertised
+E05AH PASS element thickness metadata advertised
+E05AH PASS ply-specific thickness metadata advertised
+E05AH PASS ply rotation metadata advertised
+E05AH PASS named orientation metadata advertised
+E05AH PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    0.65 sec
+E05AH PASS ridge weights 0.8/0.2, balanced interface work, full-load ridge Fz 39.44144071 N
+E05AH PASS common edge weights 0.2/0.8, max free force 2.498e-14 N
+E05AH PASS 3 frames, 9 to 10 nodes, max displacement jump 8.1213e-21 m, interface forces and moments, Rz 78.9481151397 N
+E05AH PASS 13 solver guards, 15 common DOF equations, 15 projection equations
+E05AH PASS field ownership at 5 shared nodes and 3 promoted midpoints in all frames
+E05AH PASS bound frame 2, 5 unique vertices and XYZ displacement
+E05AH PASS shared frame 2, 5 unique vertices and XYZ displacement
+E05AH PASS both frame 2, 13 unique vertices and XYZ displacement
+E05AH PASS saved frame 1, 5 unique vertices and XYZ displacement
+E05AH PASS free frame 2, 3 unique vertices and XYZ displacement
+E05AH PASS active frame 2, 10 unique vertices and XYZ displacement
+E05AH offset PASS ridge weights 0.8/0.2, balanced interface work, full-load ridge Fz 33.3658308 N
+E05AH offset PASS offset couple -1.247515239 N m
+E05AH offset PASS common edge weights 0.2/0.8, max free force 9.1038e-15 N
+E05AH offset PASS 3 frames, 9 to 11 nodes, max displacement jump 5.0781e-21 m, interface forces and moments, Rz 78.9481151397 N
+E05AH offset PASS 15 solver guards, 15 common DOF equations, 18 projection equations
+E05AH offset PASS field ownership at 5 shared nodes and 3 promoted midpoints in all frames

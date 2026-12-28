@@ -1,4 +1,4 @@
-"""E05AA–E05AG verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AH verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,18 +8,18 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False, notched=False, folded=False, saddle=False, trimmed=False, keep=False):
-    notched = notched or trimmed
-    label = "E05AG" if trimmed else "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
-    fixture = ("trimmed-pressure.msh" if trimmed else
+def check(folder, split=False, full=False, notched=False, folded=False, saddle=False, trimmed=False, keep=False, bevel=False):
+    notched = notched or trimmed or bevel
+    label = "E05AH" if bevel else "E05AG" if trimmed else "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("bevel-pressure.msh" if bevel else "trimmed-pressure.msh" if trimmed else
                "saddle-pressure.msh" if saddle else
                "folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
-    if trimmed and keep:
+    if (trimmed or bevel) and keep:
         label += " offset"
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
            label=label, shared=True, split=split, full=full, notched=notched, folded=folded, saddle=saddle,
-           trimmed=trimmed, keep=keep)
+           trimmed=trimmed, keep=keep, bevel=bevel)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -32,7 +32,9 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
         secondary = set(top[:, [0, 1, 2, 3, 8, 9, 10, 11]].flatten())
         common = set(main) & secondary
         free = {i for i in secondary if notched and xyz[i, 0] > .625 and xyz[i, 1] > .5}
-        if trimmed and keep:
+        if bevel:
+            free = {i for i in secondary if xyz[i, 0] > 1-.375*xyz[i, 1]}
+        if (trimmed or bevel) and keep:
             free = {i for i in free if xyz[i, 0] == 1.}
         projected = secondary - common - free
         reused = set(bottom[:, (4 if full else 8):].flatten()) & secondary
@@ -46,7 +48,11 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
         counts = ((4, 9, 0) if saddle else (6, 7, 4) if folded else (5, 6, 0) if notched else
                   (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2))
-        if trimmed and keep:
+        if bevel:
+            counts = (5, 5 + int(keep), 3)
+            np.testing.assert_array_equal(sorted(xyz[list(reused), :2].tolist()),
+                                          [[.25, 0], [.25, 1], [.75, 0]])
+        elif trimmed and keep:
             counts = (5, 7, 0)
         if saddle and ("gmp_adjust" in deck or "gmp_untied" in deck):
             raise ValueError("Unexpected adjustment")
@@ -64,11 +70,19 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
                 (full and ("gmp_tied" in sets or "gmp_untied" in sets))):
             raise ValueError("Internal sets duplicate or omit nodes")
         guards = set(main) | (secondary - free)
-        if notched:
+        if bevel:
+            last, = [j for j in main if np.allclose(xyz[j], [.625, 1, .15])]
+            if ids[last] != 69:
+                raise ValueError("Wrong promoted edge endpoint")
+            if not keep:
+                guards.remove(last)  # Unused fourth panel until node 28 binds.
+            if deck.count("type = Terminator") != len(guards):
+                raise ValueError("Unexpected guard count")
+        elif notched:
             last, = [j for j in main if np.array_equal(xyz[j], [.625,1,.03125 if trimmed else 0])]
             if ids[last] != 62 or 42 in ids[list(guards)]:
                 raise ValueError("Wrong node after geometry promotion")
-        if trimmed:
+        if trimmed or bevel:
             for idx in ids[sorted(free)]:
                 if re.search(rf"^  secondary_node_ids = {idx}$", deck, re.M):
                     raise ValueError("Unexpected equation at free node")
@@ -102,6 +116,11 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
                     x0, x1 = min(xyz[face, 0]), max(xyz[face, 0])
                     if trimmed and keep and x == .75 and y == 1:
                         x = .625
+                    if bevel and x1 > .5:
+                        if keep and x == .75 and y == 1:
+                            y = (1+.375*.25+.15*.1)/(1+.375**2+.15**2)
+                            x = 1-.375*y
+                        x1 = 1-.375*y
                     if not x0 <= x <= x1:
                         raise ValueError("Projection outside the selected main face")
                     x = (x-x0)/(x1-x0)
@@ -124,7 +143,7 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             np.testing.assert_array_equal(np.flatnonzero(owner[frame] > 0), np.unique(top))
         print(f"{label} PASS field ownership at {len(common)} shared nodes and {len(reused)} promoted midpoints in all frames")
         q = np.stack([field("disp_"+k) for k in "xyz"], axis=2)
-        if trimmed and keep:
+        if (trimmed or bevel) and keep:
             # The alternative deck is solved separately, without a GUI capture.
             return
         expected = {"bound": (2, projected), "shared": (2, common),
@@ -140,7 +159,7 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
         # vtkPoints in these display groups stores single-precision geometry.
         # Compare the transmitted coordinates at that precision, leaving the
         # Exodus interpolation and all displacement checks at full precision.
-        display_xyz = xyz.astype(np.float32).astype(np.float64) if folded else xyz
+        display_xyz = xyz.astype(np.float32).astype(np.float64) if folded or bevel else xyz
         for stage, (frame, nodes) in expected.items():
             remaining = set(nodes)
             for r in (row for row in samples if row["selection"] == stage):

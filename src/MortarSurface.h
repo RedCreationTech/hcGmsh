@@ -461,8 +461,7 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (!layout.error.isEmpty())
       return false;
     if (weights.empty()) {
-      if (layout.tie_folds ||
-          (layout.tie_bilinear && !main.outside.count(id))) {
+      if (layout.tie_bilinear && !main.outside.count(id)) {
         layout.error =
             QString("非平面界面的从面节点 %1 未落在主面上，请检查分区").arg(id);
         return false;
@@ -470,10 +469,7 @@ inline bool projectNodes(const Patch &main, const Point &shift,
       double best = std::numeric_limits<double>::infinity();
       Point target = p;
       bool ambiguous = false;
-      for (const auto &[edge, _] : main.edges) {
-        const Point a = xyz.at(edge.first), d = xyz.at(edge.second) - a;
-        const double t = std::clamp((p - a).dot(d) / d.squaredNorm(), 0., 1.);
-        const Point q = a + d * t;
+      auto consider = [&](const Point &q) {
         double distance = (p - q).norm();
         if (distance < best - eps) {
           target = q;
@@ -482,7 +478,32 @@ inline bool projectNodes(const Patch &main, const Point &shift,
         } else if (std::abs(distance - best) <= eps &&
                    (q - target).norm() > eps)
           ambiguous = true;
-      }
+      };
+      auto segment = [&](size_t first, size_t last) {
+        const Point a = xyz.at(first), d = xyz.at(last) - a;
+        consider(a + d * std::clamp((p - a).dot(d) / d.squaredNorm(), 0., 1.));
+      };
+      if (layout.tie_folds) {
+        // Across a fold the nearest point can lie on another panel or
+        // its internal ridge. Test the closed convex facets in 3D.
+        for (size_t i = 0; i < main.faces.size(); ++i) {
+          if (boxes[i].exteriorDistance(p) > best + eps)
+            continue;
+          const auto &face = main.faces[i];
+          const auto &c = face.corners;
+          const Point a = xyz.at(c.front());
+          const Point n =
+              (xyz.at(c[1]) - a).cross(xyz.at(c[2]) - a).normalized();
+          const Point q = p - n.dot(p - a) * n;
+          if (!interpolate(face, q, xyz, eps).isEmpty())
+            consider(q);
+          else
+            for (size_t j = 0; j < c.size(); ++j)
+              segment(c[j], c[(j + 1) % c.size()]);
+        }
+      } else
+        for (const auto &[edge, _] : main.edges)
+          segment(edge.first, edge.second);
       if (layout.tie_bilinear && !(best + eps < main.boundaryRadius)) {
         layout.error =
             QString(
@@ -662,7 +683,7 @@ inline bool matchBilinear(Patch &main, const Patch &secondary,
 }
 
 // Coincident piecewise-planar interfaces may use different subdivisions.
-// Require a single-valued footprint and equal coverage in each local plane.
+// Require a single-valued footprint and coplanarity wherever panels overlap.
 // Agreement at the secondary nodes alone would miss a ridge between nodes.
 inline bool matchFolded(const Patch &main, const Patch &secondary,
                         const Point &axis, const std::map<size_t, Point> &xyz,
@@ -672,7 +693,7 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
   struct Plane {
     Polygon vertices, footprint;
     Point normal;
-    double area = 0, covered = 0;
+    double area = 0;
     size_t tag;
   };
   std::vector<Plane> primary, other;
@@ -717,35 +738,33 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
             ++layout.tie_folds;
         }
       }
-      planes.push_back(
-          {std::move(vertices), std::move(outline), n, area, 0, tag});
+      planes.push_back({std::move(vertices), std::move(outline), n, area, tag});
     }
     return true;
   };
   if (!collect(main, primary, "主面") || !collect(secondary, other, "从面"))
     return false;
-  for (auto &a : primary)
-    for (auto &b : other) {
+  bool intersects = false;
+  for (const auto &a : primary)
+    for (const auto &b : other) {
+      if (overlap(b.footprint, a.footprint, axis, eps) <=
+          std::min(a.area, b.area) * 1.e-9)
+        continue;
       const auto coplanar = [&](const Point &v) {
         return std::abs(a.normal.dot(v - a.vertices.front())) <= eps;
       };
-      if (!std::all_of(b.vertices.begin(), b.vertices.end(), coplanar))
-        continue;
-      double common = overlap(b.footprint, a.footprint, axis, eps);
-      a.covered += common;
-      b.covered += common;
+      if (!std::all_of(b.vertices.begin(), b.vertices.end(), coplanar)) {
+        layout.error =
+            QString("主面节点 %1 附近折面未完全重合，请核对折线与间隙")
+                .arg(a.tag);
+        return false;
+      }
+      intersects = true;
     }
-  for (const auto &p : primary)
-    if (std::abs(p.area - p.covered) > p.area * 1.e-9) {
-      layout.error = QString("主面节点 %1 附近折面未完全重合，请核对折线与间隙")
-                         .arg(p.tag);
-      return false;
-    }
-  for (const auto &p : other)
-    if (std::abs(p.area - p.covered) > p.area * 1.e-9) {
-      layout.error = QString("从面节点 %1 附近折面超出主面范围").arg(p.tag);
-      return false;
-    }
+  if (!intersects) {
+    layout.error = "折面没有共同覆盖区域";
+    return false;
+  }
   // Report a mismatched interface before testing the extensions of its
   // planes. Otherwise a displaced ridge could point to an unrelated volume
   // node on the other side of the model.
@@ -763,8 +782,8 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
       }
       side = direction;
     }
-  if (!side || !layout.tie_folds || !main.coveredBy(secondary, xyz, eps) ||
-      !secondary.coveredBy(main, xyz, eps)) {
+  if (!side || !layout.tie_folds || !main.validPerimeter(xyz, eps) ||
+      !secondary.validPerimeter(xyz, eps)) {
     layout.error = "折面边界不匹配，请检查断边或未连接的分区";
     return false;
   }
@@ -849,7 +868,7 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
       });
   if (folded) {
     if (!nodal) {
-      layout.error = "非平面绑定请选择节点到面，并确认两侧面片完全重合";
+      layout.error = "非平面绑定请选择节点到面，并确认共同区域完全重合";
       return false;
     }
     // Fix both the local interpolation coordinates and the footprint axis

@@ -37,10 +37,7 @@ struct TiePosition {
     }
     if ((layout.tie_folds || layout.tie_bilinear) &&
         (layout.tie_folds < 0 || layout.tie_bilinear < 0 ||
-         (layout.tie_folds && layout.tie_bilinear) || !nodal || gap != 0 ||
-         (layout.tie_folds &&
-          (layout.tie_edge_nodes || !layout.tie_free.isEmpty() ||
-           !layout.tie_transform.isEmpty())))) {
+         (layout.tie_folds && layout.tie_bilinear) || !nodal || gap != 0)) {
       error = "非平面绑定需节点到面且两侧在共同区域完全重合";
       return;
     }
@@ -122,7 +119,7 @@ struct TiePosition {
       summary += QString(" · 绑定 %1，未绑定 %2")
                      .arg(layout.tie_nodes)
                      .arg(layout.tie_free.size());
-      if (layout.tie_bilinear)
+      if (layout.tie_bilinear || layout.tie_folds)
         summary += QString(" · 最近未绑定距离 %1")
                        .arg(layout.tie_nearest_free, 0, 'g', 9);
     }
@@ -141,8 +138,9 @@ struct TiePosition {
     } else if (gap > 0)
       summary += " · 保留间隙";
     else if (layout.tie_free.isEmpty())
-      summary += layout.tie_bilinear ? " · 从面节点已匹配，无需调整初始位置"
-                                     : " · 重合面已匹配，无需调整初始位置";
+      summary += (layout.tie_bilinear || layout.tie_folds)
+                     ? " · 从面节点已匹配，无需调整初始位置"
+                     : " · 重合面已匹配，无需调整初始位置";
   }
 };
 } // namespace gmp
