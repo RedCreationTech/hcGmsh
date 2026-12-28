@@ -157,6 +157,7 @@ VOLUMES = [
     ("p0-e04o", "E04O", "反向扫掠的局部种子与偏置层位", "沿上边向右加密，厚度向上加密。修正固定段数和方向冲突，复核共享节点与分区体积。"),
     ("p0-e04p", "E04P", "双向偏置与按尺寸播种", "在视口选择反向边，分别按数量与尺寸控制两端和中心加密，核对相邻区域的实际分层。"),
     ("p0-e04q", "E04Q", "圆孔与椭圆孔的偏置扫掠", "沿孔边显示加密方向，两条曲边保留各自的段数。按实际弧长复算加密比例，核对贯通孔壁和共享面。"),
+    ("p0-e07ac", "E07AC", "模块图标与 MCP 空白工程", "从四个模块查看命令图标，用 MCP 另存未命名工程、核对同名保护，再新建空白工程并读回对象。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -238,7 +239,7 @@ def build():
 <a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>"""
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
-    files.update([PORTAL, DOCS / "CAE交互改造剩余任务清单.md", DOCS / "CAE验收视频字幕与配音.md",
+    files.update([PORTAL, DOCS / "MCP跨AI会话使用手册.md", DOCS / "CAE交互改造剩余任务清单.md", DOCS / "CAE验收视频字幕与配音.md",
                   ROOT / "tools/narrate_cae_review.py", ROOT / "tools/verify_cae_narration.py"])
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/e01_verify_runs.py", ROOT / "tools/verify_cae_results.py",

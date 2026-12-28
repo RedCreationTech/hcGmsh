@@ -62,7 +62,7 @@ void MainWindow::run_native_prism_contract() {
   };
   rpc("initialize", {{"protocolVersion", "2024-11-05"}});
   auto tools = rpc("tools/list", {})["tools"].toArray();
-  check(tools.size() == 45, "Stale gmp_mcp binary");
+  check(tools.size() == 47, "Stale gmp_mcp binary");
   auto call = [&](QString name, QJsonObject args, QString expected = {}) {
     auto result = rpc("tools/call", {{"name", name}, {"arguments", args}});
     const auto raw = result["content"].toArray().first().toObject()["text"].toString();
@@ -90,9 +90,9 @@ void MainWindow::run_native_prism_contract() {
     QTextStream(&out) << clock.elapsed() << " " << text << "\n";
     qInfo().noquote() << text;
   };
-  mark("01  cae_session_get    启动独立客户端，核对工程、版本、权限和六项原生能力");
+  mark("01  cae_session_get    启动独立客户端，核对工程、版本、权限和八项原生能力");
   auto state = call("cae_session_get", {});
-  check(state["capabilities"].toArray().size() == 6 && state["write_enabled"].toBool(), "Missing M2 tools");
+  check(state["capabilities"].toArray().size() == 8 && state["write_enabled"].toBool(), "Missing M2 tools");
   QJsonObject scope{{"project_uuid", state["project_uuid"]}, {"session_id", state["session_id"]}};
   auto write = [&](QString tool, QJsonObject extra, QString expected = {}) {
     for (const auto& key : scope.keys()) extra.insert(key, scope.value(key));

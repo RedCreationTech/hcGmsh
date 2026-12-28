@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTemporaryFile>
 #include <QSet>
 #include <QUuid>
 
@@ -761,7 +762,7 @@ bool ProjectStore::load_file(const QString& path, ProjectData* out,
 
 bool ProjectStore::save_file(const QString& path, const ProjectData& data,
                              QString* error,
-                             const core::ProjectDocument* document) const {
+                             const core::ProjectDocument* document, bool new_only) const {
   auto fail = [error](const QString& message) {
     if (error) {
       *error = message;
@@ -870,11 +871,21 @@ bool ProjectStore::save_file(const QString& path, const ProjectData& data,
     std::ostringstream stream;
     stream << root;
     const std::string text = stream.str();
+    const QByteArray bytes(text.data(), static_cast<qsizetype>(text.size()));
+    if (new_only) {
+      // Publish only a complete file. QFile::rename refuses an existing target.
+      QTemporaryFile staged(QFileInfo(path).dir().filePath(".gmp-save-XXXXXX"));
+      if (!staged.open() || staged.write(bytes) != bytes.size() || !staged.flush())
+        return fail(staged.errorString());
+      staged.close();
+      if (!staged.rename(path)) return fail(staged.errorString());
+      staged.setAutoRemove(false);
+      return true;
+    }
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly)) {
       return fail(QString("Failed to save: cannot open %1").arg(path));
     }
-    const QByteArray bytes(text.data(), static_cast<qsizetype>(text.size()));
     if (output.write(bytes) != static_cast<qint64>(bytes.size()) ||
         !output.commit()) {
       return fail(QString("Failed to save: cannot write %1").arg(path));

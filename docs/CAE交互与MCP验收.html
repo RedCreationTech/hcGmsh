@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e04q/E04Q.mp4">E04Q　圆孔与椭圆孔的偏置扫掠</a><small><a href="p0-e04q/index.html" aria-label="E04Q 分章播放">分章播放</a></small></span><span><a href="p0-e04p/E04P.mp4">E04P　双向偏置与按尺寸播种</a><small><a href="p0-e04p/index.html" aria-label="E04P 分章播放">分章播放</a></small></span><span><a href="p0-e04o/E04O.mp4">E04O　反向扫掠的局部种子与偏置层位</a><small><a href="p0-e04o/index.html" aria-label="E04O 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ac/E07AC.mp4">E07AC　模块图标与 MCP 空白工程</a><small><a href="p0-e07ac/index.html" aria-label="E07AC 分章播放">分章播放</a></small></span><span><a href="p0-e04q/E04Q.mp4">E04Q　圆孔与椭圆孔的偏置扫掠</a><small><a href="p0-e04q/index.html" aria-label="E04Q 分章播放">分章播放</a></small></span><span><a href="p0-e04p/E04P.mp4">E04P　双向偏置与按尺寸播种</a><small><a href="p0-e04p/index.html" aria-label="E04P 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -711,6 +711,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e04q/index.html#E04Q-01">E04Q 00:00.00～00:52.05</a> 圆孔 16 段、椭圆孔 20 段，椭圆孔反向后同时重选两边并保持原设置</td>
 <td>对照<a href="p0-e04q/verification.md">复测说明</a>记录曲边箭头、偏置比、五层分点位置、贯通孔壁及界面连接</td>
 </tr>
+<tr>
+<td>133</td>
+<td>按 <a href="p0-e07ac/index.html#E07AC-01">E07AC 00:00.00～00:33.40</a> 切换四模块，核对图标与悬停提示，再从 00:18.00 复测 MCP 文件操作</td>
+<td>在 Windows 100%、125%、150%、200% 下记录工具栏是否裁字。参照<a href="MCP跨AI会话使用手册.md">手册</a>核对 47 项工具、中文路径、同名保护与切换后只读。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -727,7 +732,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～132 逐行复制</td>
+<td>01～133 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1160,7 +1165,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04p/E04P.mp4">整片播放</a>　<a href="p0-e04p/timeline.json">时间索引</a></small></article><article><span>E04Q</span><h2>圆孔与椭圆孔的偏置扫掠</h2>
         <small>1 章　·　12 段　·　约 00:52</small>
         <p>沿孔边显示加密方向，两条曲边保留各自的段数。按实际弧长复算加密比例，核对贯通孔壁和共享面。</p><a href="p0-e04q/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e04q/E04Q.mp4">整片播放</a>　<a href="p0-e04q/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e04q/E04Q.mp4">整片播放</a>　<a href="p0-e04q/timeline.json">时间索引</a></small></article><article><span>E07AC</span><h2>模块图标与 MCP 空白工程</h2>
+        <small>1 章　·　8 段　·　约 00:33</small>
+        <p>从四个模块查看命令图标，用 MCP 另存未命名工程、核对同名保护，再新建空白工程并读回对象。</p><a href="p0-e07ac/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07ac/E07AC.mp4">整片播放</a>　<a href="p0-e07ac/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1973,6 +1981,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07ab/index.html">E07AB 实录</a> · <a href="p0-e07ab/verification.md">复测</a></td>
 <td>秒和毫秒场图、XY 单图和叠图时间同步，缺失单位保护与窄视口返回。30 组场读数、6 组曲线时间、3 个暂停画面的时间线和 4 个标记通过，含 MCP。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07ac/index.html">E07AC 实录</a> · <a href="p0-e07ac/verification.md">复测</a> · <a href="MCP跨AI会话使用手册.md">MCP 示例</a></td>
+<td>30 个侧栏命令改用图标，顶部快捷按钮防裁字。新增无模板空白工程和桌面另存为，47 项工具已握手。Windows 缩放与双端实测待核。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2404,6 +2417,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm">偏置播种</a>和<a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcmeshingswept.htm">扫掠网格</a></td>
 <td>圆孔与椭圆孔曲边独立播种，沿曲线显示方向，混选保持设置。反向扫掠后核对各层弧长与贯通孔壁。</td>
 <td><a href="p0-e04q/verification.md">E04Q 复测</a> · 等截面通过，变截面与双端待核</td>
+</tr>
+<tr>
+<td>A58</td>
+<td>P0 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnpartbtn.htm">模块工具箱</a></td>
+<td>侧栏和顶部命令图标，悬停提示，MCP 新建及另存空白工程</td>
+<td><a href="p0-e07ac/verification.md">E07AC</a> 已查 30 个侧栏命令及 47 项工具注册。高缩放与双端待核。</td>
 </tr>
 </tbody>
 </table>

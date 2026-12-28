@@ -1,3 +1,4 @@
+#include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "AssemblySources.h"
 #include "CaeDisplaySets.h"
@@ -3522,7 +3523,7 @@ public:
       b->setFixedSize(36, 33);
       b->setToolTip(title);
       b->setDefaultAction(a);
-      b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      stageCommandIcon(b, "实例 → " + title);
       buttons << b;
       tools->insertWidget(tools->count() - 1, b, 0, Qt::AlignHCenter);
       connect(a, &QAction::triggered, this, [this, fn] {

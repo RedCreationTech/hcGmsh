@@ -562,7 +562,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
   auto* module_toolbar = new QWidget(module_bar);
   module_toolbar->setObjectName("moduleToolbar");
-  module_toolbar->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+  module_toolbar->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   module_toolbar->setFixedHeight(30);
   auto* module_toolbar_layout = new QHBoxLayout(module_toolbar);
   module_toolbar_layout->setContentsMargins(2, 0, 0, 0);
@@ -579,11 +579,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   auto* model = new QComboBox(module_bar);
   model->setObjectName("workContextModel");
   model->addItem("Model-1");
-  model->setFixedWidth(108);
+  model->setMinimumWidth(110);
+  model->setMaximumWidth(180);
+  model->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+  model->setMinimumContentsLength(9);
   auto* models = new QToolButton(module_bar);
   models->setText("模型…");
   models->setObjectName("caeModels");
   models->setToolTip("模型管理器 · 复制、切换和工况对比");
+  models->setIcon(icons::toolbar("open_root"));
+  models->setAccessibleName(models->text());
   module_bar_layout->addWidget(models);
   module_bar_layout->addWidget(model);
   module_bar_layout->addWidget(project_label);
@@ -599,11 +604,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   display->setObjectName("caeDisplayGroups");
   display->setText("显示组…");
   display->setToolTip("按对象类型选择、隐藏或隔离 · F1 查看帮助");
+  display->setIcon(icons::toolbar("stage_instanceSet"));
+  display->setAccessibleName(display->text());
   module_bar_layout->addWidget(display);
   auto* exchange=new QToolButton(module_bar);
   exchange->setText("交换…");
   exchange->setObjectName("caeExchange");
   exchange->setToolTip("数据交换和操作帮助");
+  exchange->setIcon(icons::toolbar("preview_merge"));
+  exchange->setAccessibleName(exchange->text());
   module_bar_layout->addWidget(exchange);
   main_layout->addWidget(module_bar);
 
@@ -2965,7 +2974,32 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       command_layout->addStretch(1);
       return;
     }
-    if (cae_toolbar_ && cae_toolbar_(index, command_layout)) return;
+    // Keep the push buttons and command IDs used by shortcuts and tours.
+    // A squeezed text button can lose even its first character at high DPI.
+    auto shortcut = [](QPushButton* b, const QString& key) {
+      if (key.isEmpty()) return;
+      const QString name = l10n::tr(b->text());
+      b->setAccessibleName(name);
+      b->setToolTip(name);
+      b->setText({});
+      b->setIcon(icons::toolbar(key));
+      b->setIconSize(QSize(20, 20));
+      b->setFixedSize(32, 28);
+    };
+    if (cae_toolbar_ && cae_toolbar_(index, command_layout)) {
+      static const QHash<QString, QString> keys{
+          {"caeMaterial", "new_material"}, {"caeSection", "new_section"},
+          {"caeProfiles", "caeProfiles"}, {"caeAssignments", "stage_sectionManager"},
+          {"caeJobs", "run_job"}, {"caeProbe", "caeProbe"}, {"caeSteps", "tree_steps"},
+          {"caefield", "tree_outputs"}, {"caehistory", "caehistory"},
+          {"caeInteractions", "tree_interactions"}, {"caeConstraints", "tree_constraints"},
+          {"caeLoads", "tree_loads"}, {"caeBC", "tree_bc"},
+          {"caeFunctions", "caeFunctions"}, {"caeCreate", "tree_add"}};
+      for (int i = 0; i < command_layout->count(); ++i)
+        if (auto* button = qobject_cast<QPushButton*>(command_layout->itemAt(i)->widget()))
+          shortcut(button, keys.value(button->objectName()));
+      return;
+    }
     const auto& actions = toolbar_actions[clamped_index];
     if (actions.empty() && index != mesh_tab) {
       auto* hint = new QLabel("No quick actions", command_host);
@@ -3015,6 +3049,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       auto* action_btn = new QPushButton(action.first, command_host);
       action_btn->setProperty("moduleAction", action.first);
       action_btn->setMinimumHeight(24);
+      static const QHash<QString, QString> keys{
+          {"从已有草图创建", "feat_extrude"}, {"New Part", "new_part"},
+          {"Open Mesh Module", "open_gmsh_panel"}, {"New Sketch", "new_sketch"},
+          {"Open Sketches Root", "open_root"}};
+      shortcut(action_btn, keys.value(action.first));
       connect(action_btn, &QPushButton::clicked, action_btn,
               [action]() { action.second(); });
       command_layout->addWidget(action_btn);
@@ -6144,6 +6183,7 @@ QPushButton {
   padding: 3px 9px;
   min-height: 22px;
 }
+QWidget#moduleToolbar QPushButton { padding: 1px; min-height: 20px; }
 QPushButton:hover { background: #eef4ff; border-color: #2f6fed; }
 QPushButton:pressed { background: #dbe7ff; }
 QPushButton:disabled { color: #9aa3af; background: #f3f4f6; }
@@ -7043,7 +7083,7 @@ void MainWindow::update_command_availability() {
       reason = "Select an editable object for this command.";
     }
     button->setEnabled(enabled);
-    button->setToolTip(enabled ? QString() : reason);
+    button->setToolTip(enabled ? button->accessibleName() : reason);
   }
 }
 
@@ -22918,7 +22958,8 @@ class InlineCurveCanvas final : public QWidget {
 
 QJsonObject MainWindow::handle_mcp_bridge_rpc(const QString& method,
                                               const QJsonObject& params) {
-  if (method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||
+  if (method == "cae_project_create" || method == "cae_project_save_as" ||
+      method == "cae_session_get" || method == "cae_model_read" || method == "cae_model_apply" ||
       method == "cae_thermal_prism" || method == "cae_mesh_generate" || method == "cae_input")
     return native_model_rpc(method, params);
   const QString banner = params.value("banner").toString().trimmed();

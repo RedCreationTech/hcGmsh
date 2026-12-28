@@ -65,5 +65,31 @@
     <file>icons/abaqus/icoR_viewTop_zup.png</file>
     <file>icons/abaqus/icoR_viewZoom.png</file>
     <file>icons/abaqus/icoR_warning.png</file>
+    <file>icons/abaqus/icoR_annotationText.png</file>
+    <file>icons/abaqus/icoR_assignBeamOrientation.png</file>
+    <file>icons/abaqus/icoR_assignMaterialOrientation.png</file>
+    <file>icons/abaqus/icoR_createPartition.png</file>
+    <file>icons/abaqus/icoR_displayGroupCreate.png</file>
+    <file>icons/abaqus/icoR_displayGroupReplace.png</file>
+    <file>icons/abaqus/icoR_elementSetSmall.png</file>
+    <file>icons/abaqus/icoR_featureRegenerate.png</file>
+    <file>icons/abaqus/icoR_instanceRotate.png</file>
+    <file>icons/abaqus/icoR_manager.png</file>
+    <file>icons/abaqus/icoR_meshElementType.png</file>
+    <file>icons/abaqus/icoR_meshInstance.png</file>
+    <file>icons/abaqus/icoR_meshSeedEdges.png</file>
+    <file>icons/abaqus/icoR_meshSeedInstance.png</file>
+    <file>icons/abaqus/icoR_meshVerify.png</file>
+    <file>icons/abaqus/icoR_partCutExtrude.png</file>
+    <file>icons/abaqus/icoR_partMirror.png</file>
+    <file>icons/abaqus/icoR_partShellExtrude.png</file>
+    <file>icons/abaqus/icoR_partShellFromSolid.png</file>
+    <file>icons/abaqus/icoR_patternLinear.png</file>
+    <file>icons/abaqus/icoR_patternRadial.png</file>
+    <file>icons/abaqus/icoR_sectionAssign.png</file>
+    <file>icons/abaqus/icoR_profile.png</file>
+    <file>icons/abaqus/icoR_probe.png</file>
+    <file>icons/abaqus/icoR_historyOutput.png</file>
+    <file>icons/abaqus/icoR_amplitude.png</file>
   </qresource>
 </RCC>

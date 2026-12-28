@@ -1,0 +1,117 @@
+{
+  "movie": "E07AC.mp4",
+  "sha256": "c2fc6f34265de16f207fe2a75448a560335b7f2e082a7407235ad9e387bb7c77",
+  "groups": [
+    {
+      "id": "project_files",
+      "title": "模块图标和空白工程",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E07AC-01",
+      "group": "project_files",
+      "title": "实体 → 拉伸…",
+      "start": 0.0,
+      "end": 4.55
+    },
+    {
+      "id": "E07AC-02",
+      "group": "project_files",
+      "title": "指派 → 截面…",
+      "start": 4.55,
+      "end": 9.0
+    },
+    {
+      "id": "E07AC-03",
+      "group": "project_files",
+      "title": "实例 → 线性阵列…",
+      "start": 9.0,
+      "end": 13.35
+    },
+    {
+      "id": "E07AC-04",
+      "group": "project_files",
+      "title": "种子 → 边…",
+      "start": 13.35,
+      "end": 18.0
+    },
+    {
+      "id": "E07AC-05",
+      "group": "project_files",
+      "title": "cae_project_save_as   hello.gmp.yaml   空白工程已保存",
+      "start": 18.0,
+      "end": 21.55
+    },
+    {
+      "id": "E07AC-06",
+      "group": "project_files",
+      "title": "PROJECT_EXISTS   同名文件已保护",
+      "start": 21.55,
+      "end": 25.2
+    },
+    {
+      "id": "E07AC-07",
+      "group": "project_files",
+      "title": "cae_project_create   blank.gmp.yaml   已切换新工程",
+      "start": 25.2,
+      "end": 28.75
+    },
+    {
+      "id": "E07AC-08",
+      "group": "project_files",
+      "title": "cae_model_read   Model-1   版本 0   对象 0   只读",
+      "start": 28.75,
+      "end": 33.4
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "02ccf9116adeb28ebf9421c2a8399b7f2d10b3f960007820cfbab86ac25e072d",
+    "cues": [
+      [
+        0.1,
+        2.2,
+        "部件工具箱，实体拉伸"
+      ],
+      [
+        4.65,
+        6.66,
+        "属性模块，指派截面"
+      ],
+      [
+        9.1,
+        11.09,
+        "装配模块，线性阵列"
+      ],
+      [
+        13.45,
+        15.52,
+        "网格模块，选择边播种"
+      ],
+      [
+        18.1,
+        20.22,
+        "空白工程另存为新文件"
+      ],
+      [
+        21.65,
+        23.53,
+        "同名文件不会被覆盖"
+      ],
+      [
+        25.3,
+        27.3,
+        "新建并切换空白工程"
+      ],
+      [
+        28.85,
+        31.4,
+        "读回零个对象，权限恢复只读"
+      ]
+    ],
+    "supporting": {}
+  }
+}

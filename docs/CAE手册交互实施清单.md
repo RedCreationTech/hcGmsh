@@ -61,6 +61,7 @@
 | A55 | P1 [偏置播种](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm)和[种子约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 在拟加密端拾取，反向修正。对照反向扫掠的轮廓分段和共享层位。 | [E04O 复测](p0-e04o/verification.md) · 单向直边通过，双向见 A56，双端待核 |
 | A56 | P1 [双向偏置与按尺寸播种](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm) | 切换单向拾取。双向偏置分别按数量、最小和最大尺寸设置，观察箭头，选择反向边并应用。 | [E04P 复测](p0-e04p/verification.md) · 直边通过，孔边见 A57，同步建集与双端待核 |
 | A57 | P1 [偏置播种](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm)和[扫掠网格](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcmeshingswept.htm) | 圆孔与椭圆孔曲边独立播种，沿曲线显示方向，混选保持设置。反向扫掠后核对各层弧长与贯通孔壁。 | [E04Q 复测](p0-e04q/verification.md) · 等截面通过，变截面与双端待核 |
+| A58 | P0 [模块工具箱](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnpartbtn.htm) | 侧栏和顶部命令图标，悬停提示，MCP 新建及另存空白工程 | [E07AC](p0-e07ac/verification.md) 已查 30 个侧栏命令及 47 项工具注册。高缩放与双端待核。 |
 
 ## 后续核验范围
 

@@ -1,4 +1,5 @@
 #include "gmp/McpServer.h"
+#include "McpProjectFiles.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -838,6 +839,16 @@ QJsonObject McpServer::handle_tools_list() {
           {"sync_gui", prop_bool("Live 模式下是否同步渲染 HSRC 收敛曲线，默认 true")},
       }));
 
+  target.remove("action");
+  target.insert("project_path", prop_str("新文件的绝对路径，须以 .gmp.yaml 结尾，不覆盖已有工程"));
+  tools.append(make_tool_def("cae_project_save_as",
+      "将当前桌面工程（可为空白、未命名）另存为新文件，并切换保存路径。需桌面写权限及会话版本。不会生成网格或提交作业。",
+      target, target.keys()));
+  target.insert("sync_gui", prop_bool("默认 false，仅创建文件。true 需同时提供会话、工程、请求号及版本，在桌面打开新工程。"));
+  tools.append(make_tool_def("cae_project_create",
+      "新建无模板、无网格、无对象的原生空白工程。仅传 project_path 即可无桌面运行。已有文件不会被覆盖。",
+      target, {"project_path"}));
+
   QJsonObject res;
   res.insert("tools", tools);
   return res;
@@ -1007,13 +1018,32 @@ QJsonObject McpServer::handle_prompts_get(const QJsonObject& params) {
 QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
                                  bool* is_error) {
   if (is_error) *is_error = false;
-  if (name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
+  if (name == "cae_project_create" && !args.value("sync_gui").toBool()) {
+    QJsonObject result;
+    if ((args.contains("sync_gui") && !args.value("sync_gui").isBool()) ||
+        args.size() != 1 + int(args.contains("sync_gui")) || !args.contains("project_path")) {
+      result = {{"ok", false}, {"code", "INVALID_ARGUMENT"},
+                {"error", "无桌面创建只接收 project_path 和可选的 sync_gui=false"}};
+    } else {
+      result = mcp_project::publish(args["project_path"].toString(), mcp_project::blank());
+      if (result["ok"].toBool()) {
+        latest_project_path_ = result["project_path"].toString();
+        result["gui_synced"] = false;
+      }
+    }
+    if (is_error) *is_error = !result.value("ok").toBool();
+    return result;
+  }
+  const bool projectFile = name == "cae_project_create" || name == "cae_project_save_as";
+  if (projectFile || name == "cae_session_get" || name == "cae_model_read" || name == "cae_model_apply" ||
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;
-    if (!call_gui_bridge(name, args, &result, &error, name == "cae_mesh_generate" ? 120000 : 10000)) {
+    if (!call_gui_bridge(name, args, &result, &error, (projectFile || name == "cae_mesh_generate") ? 120000 : 10000)) {
       result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
     }
+    if (projectFile && result["ok"].toBool())
+      latest_project_path_ = result["project_path"].toString();
     if (is_error) *is_error = !result.value("ok").toBool();
     return result;
   }

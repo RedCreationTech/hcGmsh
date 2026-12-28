@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QTemporaryDir>
@@ -178,6 +179,33 @@ int main(int argc, char** argv) {
   CHECK(server.call_tool("cae_model_apply", {}, &is_error)["code"] == "GUI_REQUIRED" && is_error);
   const auto tools = server.handle_request({{"jsonrpc", "2.0"}, {"id", 1},
                                             {"method", "tools/list"}})["result"].toObject()["tools"].toArray();
-  CHECK(tools.size() == 45);
+  CHECK(tools.size() == 47);
+  const QString blank = temp.filePath("中文/hello.gmp.yaml");
+  auto createFile = [&](const QString& file) {
+    return server.call_tool("cae_project_create", {{"project_path", file}}, &is_error);
+  };
+  CHECK(createFile("relative.gmp.yaml")["code"] == "INVALID_ARGUMENT" && is_error);
+  CHECK(createFile(temp.filePath("bad.yaml"))["code"] == "INVALID_ARGUMENT" && is_error);
+  CHECK(server.call_tool("cae_project_create", {{"project_path", blank}, {"sync_gui", "true"}},
+                         &is_error)["code"] == "INVALID_ARGUMENT" && is_error);
+  CHECK(server.call_tool("cae_project_save_as", {{"project_path", blank}}, &is_error)["code"] ==
+        "GUI_REQUIRED" && is_error && !QFile::exists(blank));
+  const auto result = createFile(blank);
+  CHECK(!is_error && result["ok"].toBool() && result["gui_synced"] == false &&
+        result["model_revision"] == 0 && result["object_count"] == 0);
+  ProjectData empty;
+  ProjectDocument emptyDoc;
+  CHECK(store.load_file(blank, &empty, &error, &emptyDoc));
+  CHECK(model_entries(emptyDoc).isEmpty() && empty.model_name == "Model-1" &&
+        !result["project_uuid"].toString().isEmpty() &&
+        empty.native_workflow["project_uuid"].toString() == result["project_uuid"].toString());
+  CHECK(createFile(blank)["code"] == "PROJECT_EXISTS" && is_error);
+  CHECK(!store.save_file(blank, saved, &error, &doc, true));
+  CHECK(store.load_file(blank, &empty, &error) && empty.model_entries.isEmpty());
+  const auto orphan = temp.filePath("orphan.gmp.yaml");
+  CHECK(QDir().mkpath(project_case_work_dir(orphan)));
+  CHECK(createFile(orphan)["code"] == "WORKSPACE_EXISTS" && is_error && !QFile::exists(orphan));
+  CHECK(createFile(temp.filePath("other.gmp.yaml"))["project_uuid"] != result["project_uuid"] && !is_error);
+  qInfo("MCP PASS headless blank creation, reload, distinct identity, path and file guards");
   qInfo("Native session, validation, rollback, dependencies and metadata passed");
 }

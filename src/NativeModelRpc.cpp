@@ -1,4 +1,5 @@
 #include <QDir>
+#include "McpProjectFiles.h"
 #include "gmp/PropertyBag.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MoosePanel.h"
@@ -59,7 +60,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                        {"model_attributes", QJsonObject::fromVariantMap(model_attributes_)},
                        {"project_path", project_path_}, {"dirty", project_dirty_},
                        {"legacy", !model_session_.native()}, {"editor_busy", busy},
-                       {"write_enabled", writable_session}};
+                       {"write_enabled", allow_model_writes_ && allow_model_writes_->isChecked()}};
   };
   if (method == "cae_session_get") {
     auto result = state();
@@ -68,6 +69,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       fields.insert(it.key(), QJsonArray::fromStringList(it.value()));
     result.insert("writable_fields", fields);
     result.insert("capabilities", QJsonArray{"cae_session_get", "cae_model_read", "cae_model_apply",
+                                              "cae_project_create", "cae_project_save_as",
                                               "cae_thermal_prism", "cae_mesh_generate", "cae_input"});
     return result;
   }
@@ -106,7 +108,9 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   if (method != "cae_model_apply") {
     for (const auto& key : params.keys())
       if (!QStringList{"session_id", "project_uuid", "request_id", "expected_revision"}.contains(key) &&
-          !(method == "cae_input" && key == "action"))
+          !(method == "cae_input" && key == "action") &&
+          !(method == "cae_project_create" && key == "sync_gui") &&
+          !((method == "cae_project_create" || method == "cae_project_save_as") && key == "project_path"))
         return failure("UNSUPPORTED_FIELD", key, key);
   }
   const auto payload = method.toUtf8() + QJsonDocument(params).toJson(QJsonDocument::Compact);
@@ -132,6 +136,32 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       model_requests_.insert(request, {payload, result});
       return result;
     };
+    if (method == "cae_project_create" || method == "cae_project_save_as") {
+      if (active_sketch_doc_ || active_job_item_ || active_ui_context_.job_running) return failure("EDITOR_BUSY");
+      const bool create = method == "cae_project_create";
+      if (create && !params["sync_gui"].toBool()) return failure("INVALID_ARGUMENT");
+      if (create && project_dirty_) return failure("UNSAVED_CHANGES", "请先保存桌面上尚未保存的修改");
+      ProjectData data = create ? mcp_project::blank() : capture_model();
+      if (!create) {
+        data.inactive_models = inactive_models_;
+        if (capture_viewports_) data.viewport_layout = capture_viewports_();
+      }
+      const auto receipt = mcp_project::publish(params["project_path"].toString(), data);
+      if (!receipt["ok"].toBool()) return receipt;
+      const QString path = receipt["project_path"].toString();
+      if (create) {
+        if (!apply_model(path, std::move(data), false))
+          return failure("PROJECT_OPEN_FAILED", "空白文件已写入，桌面打开失败 " + path);
+      } else {
+        project_path_ = path;
+        add_recent_project(path);
+        set_project_dirty(false);
+        update_window_title();
+        update_project_status();
+        push_context_to_moose_panel();
+      }
+      return finish({{"gui_synced", true}, {"object_count", receipt["object_count"]}});
+    }
     if (method == "cae_thermal_prism") {
       const auto change = create_thermal_prism();
       if (!change.ok) return failure(change.code, change.error, change.field);

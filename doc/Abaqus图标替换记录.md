@@ -232,3 +232,9 @@
 - 2026-10-15 修订后复检：s1 截图确认四个方向视图图标轴向与视口三轴架一致
   （front=Z↑Y→、right=Z↑X←、top=Y↑X→、iso=Z↑X↙Y↘）；Z-up 变体 PNG 布局
   与 Abaqus 原版逐像素一致，仅轴字母不同。
+
+## 2026-12-28 模块工具栏
+
+部件、属性、装配、网格四组的 30 个侧栏按钮原先固定宽度为 36 像素，强制显示文字。现在用命令 ID 对应 IconFactory 的 stage_ 键，按钮显示 22 像素图标，保留菜单动作、完整提示和无障碍名称。顶部快捷按钮使用 20 像素图标，模型管理、显示组和交换入口也改用图标。
+
+同一来源的 icoR_partSolidExtrude、icoR_partShellExtrude、icoR_partShellFromSolid、icoR_partCutExtrude 和 icoR_createPartition 分别表示实体拉伸、壳拉伸、实体转壳、拉伸切削与切分。扩展命令采用语义接近的资源，例如预览输入使用 annotationText，隔离实例使用 displayGroupReplace，交换使用 swap。具体映射见 src/IconFactory.cpp 和 src/MainWindow.cpp。参见 [E07AC 实录](../docs/p0-e07ac/index.html)。

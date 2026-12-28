@@ -1,0 +1,7 @@
+native_model_session_contract
+E07AC PASS 30 command icons, 26px font, four modules
+MCP PASS Save As, replay, collision, stale revision, dirty guard, create, readback
+native_model_session_contract PASS
+MCP stdio PASS 47 tools, schemas, headless hello.gmp.yaml, collision
+2: MCP PASS headless blank creation, reload, distinct identity, path and file guards
+100% tests passed out of 1

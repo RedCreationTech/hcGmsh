@@ -75,6 +75,10 @@ def block(obj):
 
 def prepare(cli, gui):
     tools = json.loads((cli / "tools.json").read_text())
+    # This archived chapter has fixed case numbers. Project files have their own E07AC recording.
+    if len(tools) == 47:
+        assert [t["name"] for t in tools[-2:]] == ["cae_project_save_as", "cae_project_create"]
+        tools = tools[:-2]
     assert [t["name"] for t in tools] == [r[0] for r in NAMES] and len(tools) == 45
     passed = (cli / "passed.txt").read_text().splitlines()
     assert len(passed) == 39 and set(passed) == set(CONFIG["EXPECTED_ERRORS"]) | set(
@@ -91,7 +95,7 @@ def prepare(cli, gui):
     )
     mesh = re.search(r"M2 mesh (\d+) nodes, (\d+) elements, ([a-f0-9]{64})", log)
     evidence = {
-        1: "六项原生能力，已授权隔离副本",
+        1: "原生工具清单，已授权隔离副本",
         2: "取消后对象数组一致",
         3: "21 个别名，3 个材料，5 个区域",
         4: f"{mesh[1]} 节点，{mesh[2]} 单元，5 个物理组",

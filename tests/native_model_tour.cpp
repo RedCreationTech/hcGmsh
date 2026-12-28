@@ -1,4 +1,5 @@
 #include "gmp/MainWindow.h"
+#include "UiTourRecording.h"
 
 #include <QAction>
 #include <QApplication>
@@ -26,7 +27,7 @@ void MainWindow::run_native_model_session_contract() {
   };
   // Tour processes start with the diffusion demo. Use only a new unsaved model
   // in this process and a temporary loopback port, never the user's live window.
-  clear_model_tree_children();
+  action_new_->trigger();
   set_project_dirty(false);
   McpBridgeServer bridge;
   bridge.set_handler([this](const QString& method, const QJsonObject& params) {
@@ -44,6 +45,125 @@ void MainWindow::run_native_model_session_contract() {
     check(error != result.value("ok").toBool(), "MCP error flag mismatch");
     return result;
   };
+  // Exercise the same button instances and authenticated bridge as the desktop.
+  {
+    QTemporaryDir work;
+    check(work.isValid(), "Cannot isolate project files");
+    const auto out = qEnvironmentVariable("GMP_SCREENSHOT_DIR");
+    const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+    QTimer recorder;
+    QElapsedTimer clock;
+    QPoint pointer;
+    QFile steps(out + "/project_files/steps.txt");
+    if (record) {
+      recordTourWindow(this, recorder, clock, pointer, out + "/project_files");
+      check(steps.open(QFile::WriteOnly), "Cannot record steps");
+    }
+    auto mark = [&](const QString& label) {
+      statusBar()->showMessage(label);
+      qApp->processEvents();
+      if (!record) return;
+      QTextStream(&steps) << clock.elapsed() << " " << label << "\n";
+      QEventLoop loop;
+      QTimer::singleShot(3450, &loop, &QEventLoop::quit);
+      loop.exec();
+    };
+    const auto ids = QStringLiteral(
+        "solidExtrude shellExtrude shellFromSolid cutExtrude cellPartition "
+        "newMaterial editElastic newSection assignSection sectionManager "
+        "materialOrientation beamOrientation previewInput instanceCreate instanceTranslate "
+        "instanceRotate instanceMirror instanceLinear instanceRadial instanceSet "
+        "instancePartition instanceBuild instanceIsolate mcPartSeed mcEdgeSeed "
+        "mcControls mcType mcGenerate meshVerify verifySavedSets").split(' ');
+    for (const auto& id : ids) {
+      auto* b = findChild<QToolButton*>(id);
+      check(b, qPrintable("Missing command " + id));
+      const auto font = b->font();
+      QFont large(font);
+      large.setPixelSize(26);
+      b->setFont(large);
+      check(b->toolButtonStyle() == Qt::ToolButtonIconOnly &&
+            !b->icon().pixmap(b->iconSize()).isNull() && b->size().width() >= b->iconSize().width() &&
+            b->size().height() >= b->iconSize().height() && !b->accessibleName().isEmpty() &&
+            !b->toolTip().isEmpty(), qPrintable("Clipped or missing icon " + id));
+      b->setFont(font);
+    }
+    auto showTools = [&](int tab, const QString& id) {
+      module_tabs_->setCurrentIndex(tab);
+      qApp->processEvents();
+      auto* b = findChild<QToolButton*>(id);
+      check(b && b->isVisible(), qPrintable("Hidden command " + id));
+      auto* bar = findChild<QWidget*>("moduleToolbar");
+      check(bar, "No quick commands");
+      int count = 0;
+      for (auto* command : bar->findChildren<QPushButton*>()) {
+        if (!command->isVisible()) continue;
+        ++count;
+        check(!command->icon().pixmap(20, 20).isNull() && command->text().isEmpty() &&
+              !command->accessibleName().isEmpty() && !command->toolTip().isEmpty() &&
+              bar->rect().contains(command->mapTo(bar, command->rect().bottomRight())),
+              qPrintable("Invalid quick command " + command->accessibleName()));
+      }
+      if (tab == 1 || tab == 2) check(count == (tab == 1 ? 3 : 4), "Missing shortcuts");
+      pointer = b->mapTo(this, b->rect().center());
+      mark(b->toolTip());
+      grab().save(out + "/" + id + ".png");
+    };
+    showTools(1, "solidExtrude");
+    showTools(2, "assignSection");
+    showTools(5, "instanceLinear");
+    showTools(9, "mcEdgeSeed");
+    module_tabs_->setCurrentIndex(1);
+    pointer = statusBar()->mapTo(this, QPoint(4, 10));
+    const auto current = call("cae_session_get", {});
+    const auto path = work.filePath("中文/hello.gmp.yaml");
+    QJsonObject args{{"session_id", current["session_id"]}, {"project_uuid", current["project_uuid"]},
+                     {"expected_revision", 0}, {"request_id", "save"}, {"project_path", path}};
+    auto save = [&] { return call("cae_project_save_as", args); };
+    check(save()["code"] == "READ_ONLY" && !QFile::exists(path), "Save bypassed permission");
+    allow_model_writes_->trigger();
+    args["expected_revision"] = 1;
+    check(save()["code"] == "REVISION_CONFLICT" && !QFile::exists(path), "Stale save accepted");
+    args["expected_revision"] = 0;
+    const auto saved = save();
+    check(saved["ok"].toBool() && saved["gui_synced"].toBool() && !project_dirty_ &&
+          project_path_ == path && save()["replayed"].toBool(), "Save or replay failed");
+    ProjectData disk;
+    QString error;
+    check(project_store_.load_file(path, &disk, &error) && disk.model_entries.empty() &&
+          disk.native_workflow.value("project_uuid").toString() == current["project_uuid"].toString(),
+          "Save As did not preserve empty document identity");
+    mark("cae_project_save_as   hello.gmp.yaml   空白工程已保存");
+    args["request_id"] = "collision";
+    check(save()["code"] == "PROJECT_EXISTS", "Overwrote existing project");
+    mark("PROJECT_EXISTS   同名文件已保护");
+    args["request_id"] = "new";
+    args["project_path"] = work.filePath("blank.gmp.yaml");
+    args["sync_gui"] = true;
+    set_project_dirty(true);
+    check(call("cae_project_create", args)["code"] == "UNSAVED_CHANGES" &&
+          !QFile::exists(args["project_path"].toString()), "Discarded unsaved changes");
+    set_project_dirty(false);
+    const auto fresh = call("cae_project_create", args);
+    check(fresh["gui_synced"].toBool() && !fresh["write_enabled"].toBool(true) &&
+          !fresh["dirty"].toBool(true) && fresh["project_uuid"] != current["project_uuid"] &&
+          fresh["session_id"] != current["session_id"] && fresh["model_revision"] == 0 &&
+          fresh["project_path"] == args["project_path"] && fresh["object_count"] == 0 &&
+          call("cae_project_create", args)["code"] == "SESSION_MISMATCH", "Unsafe new project");
+    mark("cae_project_create   blank.gmp.yaml   已切换新工程");
+    QJsonObject read{{"session_id", fresh["session_id"]}, {"project_uuid", fresh["project_uuid"]}};
+    const auto model = call("cae_model_read", read);
+    check(model["ok"].toBool() && model["objects"].toArray().isEmpty() &&
+          !model["write_enabled"].toBool(true), "Blank project readback failed");
+    mark("cae_model_read   Model-1   版本 0   对象 0   只读");
+    recorder.stop();
+    qInfo("E07AC PASS 30 command icons, 26px font, four modules");
+    qInfo("MCP PASS Save As, replay, collision, stale revision, dirty guard, create, readback");
+    action_new_->trigger();
+  }
+  // M1 exercises FloatingPropertyForm's SI conversion and validation directly.
+  // The CAE material editor normally intercepts this kind before the form opens.
+  QScopedValueRollback<decltype(cae_editor_)> formRoute(cae_editor_, nullptr);
   const auto state = call("cae_session_get", {});
   check(state["ok"].toBool() && !state["write_enabled"].toBool(), "Unsafe initial permissions");
   QJsonObject scope{{"session_id", state["session_id"]}, {"project_uuid", state["project_uuid"]}};
@@ -194,6 +314,7 @@ void MainWindow::run_native_model_session_contract() {
         "M1_concrete_v2", "MCP rename did not update reference");
   allow_model_writes_->setChecked(false);
   refresh_module_pages();
+  qInfo("native_model_session_contract PASS");
   qInfo("[M1] Live MCP, material form, transactions, workflow and external import passed");
 }
 

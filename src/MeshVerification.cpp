@@ -1,3 +1,4 @@
+#include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MeshGeometricDeviation.h"
 #include "ViewportInternal.h"
@@ -1457,7 +1458,7 @@ public:
     recall->setToolTip("查看验证时保存的单元集");
     recall->setObjectName("verifySavedSets");
     for (auto b : {verify, recall}) {
-      b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      stageCommandIcon(b, b == verify ? QStringLiteral("网格 → 验证…") : b->toolTip());
       b->setFixedSize(36, 33);
       b->setAutoRaise(true);
       b->hide();

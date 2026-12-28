@@ -91,7 +91,8 @@ class ProjectStore {
   // document 非空时，模型段以 Document 为准，ProjectData 只提供元数据。
   bool save_file(const QString& path, const ProjectData& data,
                  QString* error,
-                 const core::ProjectDocument* document = nullptr) const;
+                 const core::ProjectDocument* document = nullptr,
+                 bool new_only = false) const;
 
   // 单条网格路径迁移：legacy out/ 或他项目 .work/case/<X>/ 下的路径
   // 迁移到 project_path 自有工作目录（复制文件，目标已存在不覆盖；源

@@ -1,3 +1,4 @@
+#include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MeshControlGeometry.h"
 #include "MeshTypeHistory.h"
@@ -1923,7 +1924,7 @@ public:
       b->setDefaultAction(a);
       b->setObjectName(id);
       b->setAutoRaise(true);
-      b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      stageCommandIcon(b, (t == Local || t == Global ? "种子 → " : "网格 → ") + a->text());
       b->setFixedSize(36, 30);
       toolbar->insertWidget(tools.size(), b, 0, Qt::AlignHCenter);
       tools << b;

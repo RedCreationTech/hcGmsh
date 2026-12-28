@@ -1,3 +1,4 @@
+#include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MachiningProfile.h"
 #include "PlasticEditor.h"
@@ -6282,9 +6283,7 @@ public:
       b->setAutoRaise(true);
       b->setFixedSize(36, 33);
       b->setObjectName(id);
-      b->setToolTip(menu->title() + " → " + text);
-      b->setText(icon);
-      b->setToolButtonStyle(Qt::ToolButtonTextOnly);
+      stageCommandIcon(b, menu->title() + " → " + text);
       tools->insertWidget(tools->count() - 1, b, 0, Qt::AlignHCenter);
       (property ? propTools : partTools) << b;
       return a;
