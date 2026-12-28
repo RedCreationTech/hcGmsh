@@ -102,7 +102,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   };
   if (method == "cae_part_faces") {
     for (const auto &key : params.keys())
-      if (!QStringList{"session_id", "project_uuid", "part_id", "offset", "limit"}.contains(key))
+      if (!QStringList{"session_id", "project_uuid", "part_id", "offset", "limit", "material_probe"}.contains(key))
         return failure("UNSUPPORTED_FIELD", key, key);
     auto result = partGeometry(nullptr);
     result["model_revision"] = model_session_.revision();

@@ -24,6 +24,7 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
@@ -481,6 +482,7 @@ class PartOperations final : public QWidget {
   bool load(bool forReplay = false, Row *explicitPart = nullptr,
             bool meshProperty = false, bool present = true) {
     siteCache.clear();
+    solidSiteCache.clear();
     orphan = false;
     auto active = explicitPart ? explicitPart : w->active_part_item();
     auto parts = rows(root("Parts"));
@@ -3508,7 +3510,26 @@ class PartOperations final : public QWidget {
                        {"cell_groups", QJsonArray::fromStringList(names)}};
     QJsonObject orientations;
     const auto saved = data["solid_orientations"].toMap();
-    for (const auto &group : names) {
+    const auto probe = args["material_probe"].toObject();
+    const auto probeGroup = probe["cell_group"].toString();
+    QList<gp_Pnt> requested;
+    if (args.contains("material_probe")) {
+      const auto points = probe["points"].toArray();
+      require(probe.size() == 2 && !probeGroup.isEmpty() && !points.isEmpty() &&
+                  points.size() <= 32, "请指定一个体域和 1 至 32 个材料查询点");
+      require(names.count(probeGroup) == 1 && saved.contains(probeGroup),
+              "找不到已指派材料方向的查询体域");
+      for (auto entry : points) {
+        auto xyz = entry.toArray();
+        require(xyz.size() == 3, "每个材料查询点需要三个部件坐标");
+        for (auto v : xyz)
+          require(v.isDouble() && std::abs(v.toDouble()) <= 1.e9,
+                  "材料查询点坐标无效");
+        requested.append(gp_Pnt(xyz[0].toDouble(), xyz[1].toDouble(), xyz[2].toDouble()));
+      }
+    }
+    for (int index = 0; index < names.size(); ++index) {
+      const auto &group = names[index];
       if (!saved.contains(group))
         continue;
       auto spec = saved.value(group).toMap();
@@ -3517,9 +3538,36 @@ class PartOperations final : public QWidget {
         item["effective_section_id"] = effective.value(group);
       try {
         const auto frame = solidFrame(r, spec);
-        for (int a = 1; a <= 3; ++a)
-          item["direction_" + QString::number(a)] =
-              QJsonArray::fromVariantList(xyz(frame.direction(a)));
+        item["coordinate_system"] = frame.system;
+        require(names.size() == bodies.Extent(), "实体体域映射已失效");
+        const auto &body = bodies(index + 1);
+        if (!frame.varying()) {
+          for (int a = 1; a <= 3; ++a)
+            item["direction_" + QString::number(a)] =
+                jsonXYZ(frame.basis.turned(a, frame.angle));
+        } else {
+          QJsonArray samples;
+          for (const auto &pt : solidSites(body))
+            samples.append(solidSample(frame, pt));
+          item["material_samples"] = samples;
+          if (samples.isEmpty())
+            item["material_error"] = "缺少内部自动采样点，请指定材料查询点";
+        }
+        if (!requested.empty() && probeGroup == group) {
+          BRepClass3d_SolidClassifier classifier(body);
+          QJsonArray samples;
+          for (const auto &pt : requested) {
+            classifier.Perform(pt, 1.e-7);
+            if (classifier.State() == TopAbs_IN)
+              samples.append(solidSample(frame, pt));
+            else
+              samples.append(QJsonObject{{"point", jsonXYZ(pt)},
+                  {"material_error", "查询点不在当前体域内部"}});
+          }
+          item["probe_samples"] = samples;
+        }
+      } catch (const Standard_Failure &) {
+        item["material_error"] = "无法计算体域内的方向，请检查几何与基准系";
       } catch (const std::exception &error) {
         item["material_error"] = QString::fromUtf8(error.what());
       }
@@ -5456,8 +5504,7 @@ class PartOperations final : public QWidget {
                    {"point", xyz(basis.Location())},
                    {"x_axis", xyz(basis.XDirection())},
                    {"direction", xyz(basis.Direction())}};
-    commitDatum(edit, csysType == "RECTANGULAR" ? " · 可用于实体材料方向"
-                                                : " · 可选取基准原点");
+    commitDatum(edit, " · 可用于实体材料方向");
   }
   void datumDialog(bool resumeCsys = false) {
     auto l = form("创建基准");
@@ -6996,6 +7043,11 @@ class PartOperations final : public QWidget {
     gp_Vec direction(int axis) const {
       return axis == 1 ? first : axis == 2 ? second : first.Crossed(second);
     }
+    gp_Vec turned(int axis, double degrees) const {
+      return direction(axis).Rotated(
+          gp_Ax1(gp_Pnt(), gp_Dir(direction(normalAxis))),
+          degrees * std::acos(-1.) / 180.);
+    }
     gp_Vec reference() const { return direction(normalAxis % 3 + 1); }
     gp_Vec rotated(double degrees) const {
       const double angle = degrees * std::acos(-1.) / 180.;
@@ -7013,18 +7065,119 @@ class PartOperations final : public QWidget {
     MaterialFrame basis;
     double angle;
     QString name;
-    gp_Vec direction(int axis) const {
-      auto pole = basis.direction(basis.normalAxis);
-      return basis.direction(axis).Rotated(gp_Ax1(gp_Pnt(), gp_Dir(pole)),
-                                           angle * std::acos(-1.) / 180.);
+    QString system = "RECTANGULAR";
+    gp_Pnt origin;
+    bool varying() const { return system != "RECTANGULAR"; }
+
+    // Abaqus defines both polar systems by two points on the polar axis.
+    // A spherical radius includes the axial component. A cylindrical one
+    // lies in the normal plane. Neither has a unique azimuth at the pole.
+    std::optional<MaterialFrame> at(const gp_Pnt &point) const {
+      if (!varying())
+        return basis;
+      const auto z = basis.direction(3);
+      const gp_Vec offset(origin, point);
+      auto circumferential = z.Crossed(offset);
+      if (circumferential.Magnitude() <= 1.e-9)
+        return std::nullopt;
+      circumferential.Normalize();
+      const auto radial = system == "SPHERICAL"
+                              ? offset.Normalized()
+                              : circumferential.Crossed(z);
+      return MaterialFrame{radial, circumferential, basis.normalAxis};
     }
-    QString description() const {
-      auto d = direction(1);
-      return QString("%1 · 轴 %2 · %3° · 方向 1 (%4, %5, %6)")
-          .arg(name).arg(basis.normalAxis).arg(angle)
-          .arg(d.X(), 0, 'f', 4).arg(d.Y(), 0, 'f', 4).arg(d.Z(), 0, 'f', 4);
+
+    QString description(const QList<gp_Pnt> &sites) const {
+      QString text = QString("%1 · 轴 %2 · %3°").arg(name).arg(basis.normalAxis).arg(angle);
+      auto local = basis;
+      if (varying()) {
+        int count = 0;
+        gp_Pnt first;
+        for (const auto &pt : sites) {
+          auto sample = at(pt);
+          if (sample && ++count == 1) {
+            first = pt;
+            local = *sample;
+          }
+        }
+        text += QString(" · %1 · %2 个有效点").arg(system).arg(count);
+        if (sites.size() > count)
+          text += QString(" · %1 个极轴奇点").arg(sites.size() - count);
+        if (!count)
+          return text + " · 无可用方向";
+        text += QString("\n参考点 (%1, %2, %3)").arg(first.X()).arg(first.Y()).arg(first.Z());
+      }
+      const auto d = local.turned(1, angle);
+      return text + QString(" · 方向 1 (%1, %2, %3)")
+                        .arg(d.X(), 0, 'f', 4).arg(d.Y(), 0, 'f', 4).arg(d.Z(), 0, 'f', 4);
     }
   };
+
+  static QList<gp_Pnt> solidSites(const TopoDS_Shape &solid) {
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(solid, bounds, false, false);
+    const auto lo = bounds.CornerMin(), hi = bounds.CornerMax();
+    BRepClass3d_SolidClassifier inside(solid);
+    QList<gp_Pnt> sites;
+    auto probe = [&](double x, double y, double z) {
+      gp_Pnt p(lo.X() + (hi.X() - lo.X()) * x,
+               lo.Y() + (hi.Y() - lo.Y()) * y,
+               lo.Z() + (hi.Z() - lo.Z()) * z);
+      inside.Perform(p, 1.e-7);
+      if (inside.State() == TopAbs_IN)
+        sites << p;
+    };
+    // Classify each candidate against the actual solid. In particular a
+    // hollow part's box center may lie in a bore.
+    probe(.5, .5, .5);
+    probe(.22, .22, .28);
+    probe(.78, .22, .72);
+    probe(.22, .78, .72);
+    probe(.78, .78, .28);
+    for (int i = 1; i <= 96 && sites.size() < 5; ++i)
+      probe(std::fmod(i * .618033989, 1.), std::fmod(i * .414213562, 1.),
+            std::fmod(i * .732050808, 1.));
+    // For narrow webs or thin walls, step just inside a trimmed face.
+    const double size = lo.Distance(hi);
+    for (TopExp_Explorer it(solid, TopAbs_FACE); it.More() && sites.size() < 5; it.Next()) {
+      try {
+        for (const auto &site : shellSites(TopoDS::Face(it.Current()))) {
+          for (double scale : {.01, .0001, .000001}) {
+            auto pt = site.point.Translated(site.normal * (-size * scale));
+            inside.Perform(pt, 1.e-7);
+            if (inside.State() == TopAbs_IN) {
+              sites << pt;
+              break;
+            }
+          }
+          if (sites.size() == 5)
+            break;
+        }
+      } catch (const Standard_Failure &) {
+        continue;
+      } catch (const std::exception &) {
+        continue;
+      }
+    }
+    return sites;
+  }
+  mutable QMap<int, QList<gp_Pnt>> solidSiteCache;
+  QList<gp_Pnt> solidPoints(int i) const {
+    if (!solidSiteCache.contains(i))
+      solidSiteCache.insert(i, solidSites(solids(i)));
+    return solidSiteCache.value(i);
+  }
+
+  static QJsonObject solidSample(const SolidFrame &frame, const gp_Pnt &point) {
+    QJsonObject sample{{"point", jsonXYZ(point)}};
+    auto basis = frame.at(point);
+    if (!basis)
+      sample["material_error"] = "位于极轴或球心，周向不唯一";
+    else
+      for (int a = 1; a <= 3; ++a)
+        sample["direction_" + QString::number(a)] = jsonXYZ(basis->turned(a, frame.angle));
+    return sample;
+  }
 
   SolidFrame solidFrame(Row *body, const QVariantMap &spec) const {
     bool ok = false;
@@ -7039,15 +7192,20 @@ class PartOperations final : public QWidget {
       if (keyOf(r) != id)
         continue;
       const auto data = dataOf(r);
-      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body) ||
-          data.value("coordinate_system", "RECTANGULAR") != "RECTANGULAR")
+      if (data["type"] != "Csys" || data["owner_id"] != keyOf(body))
         break;
+      auto system = data.value("coordinate_system", "RECTANGULAR").toString();
+      require(system == "RECTANGULAR" || system == "CYLINDRICAL" || system == "SPHERICAL",
+              "未知材料坐标系类型");
       gp_Vec x(coords(data["x_axis"])), z(coords(data["direction"]));
       auto y = z.Crossed(x);
       require(x.Magnitude() > 1e-9 && y.Magnitude() > 1e-9,
               "实体材料坐标系无效");
+      auto position = gp_Pnt(coords(data["point"]));
+      require(std::isfinite(position.X()) && std::isfinite(position.Y()) &&
+                  std::isfinite(position.Z()), "基准原点坐标无效");
       return {{x.Normalized(), y.Normalized(), axis}, angle,
-              "SYSTEM · " + r->text(0)};
+              "SYSTEM · " + r->text(0), system, position};
     }
     throw std::runtime_error("实体材料坐标系引用已失效");
   }
@@ -7203,9 +7361,11 @@ class PartOperations final : public QWidget {
       if (directions && !sections.empty() && regionDim == 3) {
         const auto saved = dataOf(part())["solid_orientations"].toMap();
         try {
-          value = saved.contains(group)
-                      ? solidFrame(part(), saved.value(group).toMap()).description()
-                      : "未指派材料方向";
+          if (saved.contains(group)) {
+            const auto frame = solidFrame(part(), saved.value(group).toMap());
+            value = frame.description(frame.varying() ? solidPoints(i) : QList<gp_Pnt>{});
+          } else
+            value = "未指派材料方向";
         } catch (const std::exception &error) {
           value = QString::fromUtf8(error.what());
         }
@@ -7270,9 +7430,12 @@ class PartOperations final : public QWidget {
     csys->addItem("全局（部件）", QString());
     for (auto row : rows(root("Datums"))) {
       auto d = dataOf(row);
-      if (d["type"] == "Csys" && d["owner_id"] == owner &&
-          d.value("coordinate_system", "RECTANGULAR") == "RECTANGULAR")
-        csys->addItem(row->text(0), keyOf(row));
+      if (d["type"] == "Csys" && d["owner_id"] == owner) {
+        const auto system = d.value("coordinate_system", "RECTANGULAR").toString();
+        const auto suffix = system == "CYLINDRICAL" ? " · 柱面"
+                            : system == "SPHERICAL" ? " · 球面" : "";
+        csys->addItem(row->text(0) + suffix, keyOf(row));
+      }
     }
     l->addRow("参考坐标系", csys);
     auto buttons = new QHBoxLayout;
@@ -7297,11 +7460,30 @@ class PartOperations final : public QWidget {
                              {"rotation_axis", axis},
                              {"angle", rotation->value()}};
       auto frame = solidFrame(part(), spec);
+      QStringList summary;
+      if (frame.varying()) {
+        for (const auto &g : targets) {
+          const auto samples = solidPoints(groups.indexOf(g) + 1);
+          require(std::any_of(samples.cbegin(), samples.cend(),
+                              [&](const gp_Pnt &pt) { return frame.at(pt).has_value(); }),
+                  g + " 未找到可定向的内部采样点，请检查极轴或细小区域");
+          summary << g + " · " + frame.description(samples);
+        }
+      } else
+        summary << frame.description({});
       for (auto g : targets)
         previewAxes[g] = spec;
       update();
       auto confirm = form("确认材料方向");
-      auto label = new QLabel(frame.description());
+      auto label = new QLabel(summary.first());
+      label->setTextFormat(Qt::PlainText);
+      if (summary.size() > 1) {
+        auto regions = new QComboBox;
+        regions->addItems(targets);
+        confirm->addRow("区域", regions);
+        connect(regions, &QComboBox::currentIndexChanged, label,
+                [=](int index) { label->setText(summary.value(index)); });
+      }
       label->setObjectName("materialProjection");
       label->setWordWrap(true);
       label->setMinimumWidth(285);
@@ -7310,8 +7492,10 @@ class PartOperations final : public QWidget {
         require(part() && records() == list && dataOf(part())["brep"] == file,
                 "部件或截面已改变");
         const auto current = solidFrame(part(), spec);
+        require(frame.system == current.system && frame.origin.Distance(current.origin) < 1e-9,
+                "坐标系已改变，请重新核对");
         for (int i = 1; i <= 3; ++i)
-          require((frame.direction(i) - current.direction(i)).Magnitude() < 1e-9,
+          require((frame.basis.direction(i) - current.basis.direction(i)).Magnitude() < 1e-9,
                   "坐标系已改变，请重新核对");
         auto saved = dataOf(part())["solid_orientations"].toMap();
         for (auto g : targets)
@@ -7560,8 +7744,15 @@ class PartOperations final : public QWidget {
                      BRepAdaptor_Curve(TopoDS::Edge(regions(i))).GetType() !=
                          GeomAbs_Line);
       QList<SurfaceSite> locations;
+      std::optional<SolidFrame> solid;
       if (regionDim == 3) {
-        locations.append({center(solids(i)), gp_Vec()});
+        solid = solidFrame(part(), value.toMap());
+        if (solid->varying()) {
+          curved = true;
+          for (const auto &pt : solidPoints(i))
+            locations.append({pt, gp_Vec()});
+        } else
+          locations.append({center(solids(i)), gp_Vec()});
       } else if (regionDim == 2) {
         locations = sites(i);
       } else {
@@ -7595,10 +7786,18 @@ class PartOperations final : public QWidget {
           p.drawText(b + QPointF(4, -2), text);
         };
         if (regionDim == 3) {
-          auto frame = solidFrame(part(), value.toMap());
-          draw(frame.direction(1), "1", QColor("#ff6347"));
-          draw(frame.direction(2), "2", QColor("#7cfc64"));
-          draw(frame.direction(3), "3", QColor("#46c6ff"));
+          auto local = solid->at(pt);
+          if (!local) {
+            auto at = project(pt);
+            p.setPen(QPen(QColor("#be3408"), 2));
+            p.drawLine(at - QPointF(5, 5), at + QPointF(5, 5));
+            p.drawLine(at - QPointF(5, -5), at + QPointF(5, -5));
+            p.drawText(at + QPointF(8, -6), "极轴");
+            continue;
+          }
+          draw(local->turned(1, solid->angle), "1", QColor("#ff6347"));
+          draw(local->turned(2, solid->angle), "2", QColor("#7cfc64"));
+          draw(local->turned(3, solid->angle), "3", QColor("#46c6ff"));
           continue;
         }
         if (k == 3) {
@@ -7735,12 +7934,18 @@ class PartOperations final : public QWidget {
       QString orientation;
       auto axis = orientationValue("material_axes", g);
       auto writeOrientation = [&](const MaterialFrame &frame, double angle,
-                                  const QString &ref) {
+                                  const QString &ref, const SolidFrame *polar = nullptr) {
         auto u = frame.first, v = frame.second;
+        QString system;
+        if (polar) {
+          system = ", SYSTEM=" + polar->system;
+          u = gp_Vec(polar->origin.XYZ());
+          v = u + frame.direction(3);
+        }
         QStringList components;
         for (auto x : {u.X(), u.Y(), u.Z(), v.X(), v.Y(), v.Z()})
           components << QString::number(x, 'g', 14);
-        sections << "*ORIENTATION, NAME=" + ref << components.join(", ")
+        sections << "*ORIENTATION, NAME=" + ref + system << components.join(", ")
                  << (QString::number(frame.normalAxis) + ", " +
                      (angle == 0 ? QString("0.")
                                  : QString::number(angle, 'g', 12)));
@@ -7755,7 +7960,8 @@ class PartOperations final : public QWidget {
         const auto saved = dataOf(part())["solid_orientations"].toMap();
         if (saved.contains(g)) {
           auto frame = solidFrame(part(), saved.value(g).toMap());
-          writeOrientation(frame.basis, frame.angle, "SolidOri_" + QString::number(index));
+          writeOrientation(frame.basis, frame.angle, "SolidOri_" + QString::number(index),
+                           frame.varying() ? &frame : nullptr);
         }
       }
       sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +

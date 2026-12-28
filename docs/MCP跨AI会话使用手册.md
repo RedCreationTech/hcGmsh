@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BH · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BI · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -264,7 +264,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 用 `cae_session_get` 核对会话，在同一版本通过 `cae_part_faces` 取得 `cell_groups` 和按体组索引的 `cell_orientations`。仅保存了方向的组才有记录。按组去重，勿按外表面数累加。先用 `cae_model_read` 核对生效截面 `effective_section_id` 和部件的 `solid_orientations`。如有 `material_error`，报告该组错误，勿改用默认坐标系。
 
-`datum_id` 为空表示全局部件坐标系，否则对应本部件的三点直角基准系。`rotation_axis` 是附加旋转轴号，`angle` 单位为度。`direction_1`、`direction_2`、`direction_3` 均为旋转后在部件坐标中表示的单位向量，不再投影到表面。例见[Grain 绕轴 3 旋转 30°](p0-e07bg/index.html#E07BG-13)，第一方向约为 (0.5196, 0.6928, 0.5000)。[复核步骤](p0-e07bg/verification.md)包含查询和数值验证。本项只读，不支持通过此查询接口写入材料方向。
+`datum_id` 为空表示全局部件坐标系，否则对应本部件的基准系。下面的组级三轴只适用于全局及直角系。`rotation_axis` 是附加旋转轴号，`angle` 单位为度。`direction_1`、`direction_2`、`direction_3` 均为旋转后在部件坐标中表示的单位向量，不再投影到表面。例见[Grain 绕轴 3 旋转 30°](p0-e07bg/index.html#E07BG-13)，第一方向约为 (0.5196, 0.6928, 0.5000)。[复核步骤](p0-e07bg/verification.md)包含查询和数值验证。本项只读，不支持通过此查询接口写入材料方向。
 
 **读取三点基准坐标系（E07BH）**
 
@@ -278,7 +278,31 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | `point` | 原点在部件坐标中的位置，单位毫米。 |
 | `x_axis`、`direction` | 第一、第三定义轴的单位向量。第三轴叉乘第一轴得到第二轴。检查相互正交。 |
 
-例如 [Bore](p0-e07bh/index.html#E07BH-08) 原点为 (0,0,30)，第一轴为 (0.6,0.8,0)，第三轴为 (0,0,1)，第二轴为 (−0.8,0.6,0)。柱面和球面只提供定义基，不能把这组三轴当成任意位置的材料方向。此轮通过 MCP 读回，创建在部件模块的工具 → 基准进行。见[四组数据复核](p0-e07bh/verification.md)。
+例如 [Bore](p0-e07bh/index.html#E07BH-08) 原点为 (0,0,30)，第一轴为 (0.6,0.8,0)，第三轴为 (0,0,1)，第二轴为 (−0.8,0.6,0)。通过 Datums 读取柱面和球面时只提供定义基，不能把这组三轴当成任意位置的材料方向。此轮通过 MCP 读回，创建在部件模块的工具 → 基准进行。见[四组数据复核](p0-e07bh/verification.md)。
+
+**查询实体内部指定点的材料方向（E07BI）**
+
+> 只读查询当前工程中 Block 截面的实体材料方向。用部件坐标 (12,16,42)、(0,0,30)、(51,0,30) 依次核对方向、极轴与外部点。保留每个结果的坐标和错误信息。不要据此推断求解器积分点结果。
+
+先用 `cae_session_get` 核对工程和版本，从 `cae_model_read` 的 Parts 中取部件编号。用 `cae_part_faces` 取得 `cell_groups` 和 `cell_orientations`，核对所需方向和 `effective_section_id`。替换下面四个占位符后，再调用同一只读工具。
+
+```json
+{
+  "session_id": "<当前会话>",
+  "project_uuid": "<当前工程>",
+  "part_id": "<部件编号>",
+  "material_probe": {
+    "cell_group": "<体域名>",
+    "points": [[12,16,42],[0,0,30],[51,0,30]]
+  }
+}
+```
+
+- 一次指定一个已指派方向的体域，提供 1～32 个三维坐标，单位毫米。查询不改变工程。体域失效、坐标格式错误或超限时拒绝请求。重建后请重新读取体域名。
+- 查看 `cell_orientations[体域名].probe_samples`。按输入顺序，每项含 `point` 及已完成附加旋转的 `direction_1`、`direction_2`、`direction_3`，或逐点 `material_error`。只接受严格内部点，外部与边界各自报告。位于极轴或球心时周向不唯一，请勿补零。
+- `coordinate_system` 为 CYLINDRICAL 或 SPHERICAL 时，`material_samples` 给出最多五个自动内部采样点。没有统一的组级三轴。几何极薄时自动采样可能为空，可指定内部坐标复核。若无坐标系引用或引用已失效，先核对指派状态。
+- 在 [E07BI 示例](p0-e07bi/verification.md) 中，球面系 Ball 绕局部 3 轴旋转 90° 后，首点的方向 1 约为 (−0.8,0.6,0)。第二点位于球心，第三点在体外。[对照实录](p0-e07bi/index.html#E07BI-20)中的消息区取自动采样参考点，比较时请先确认坐标相同。
+
 
 
 

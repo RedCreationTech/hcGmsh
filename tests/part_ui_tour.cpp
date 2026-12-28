@@ -2,6 +2,8 @@
 #include "UiTourRecording.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
+#include "gmp/McpBridgeServer.h"
+#include <QProcess>
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/MooseInputGenerator.h"
 #include "gmp/PropertyEditor.h"
@@ -95,6 +97,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
   const bool properties = batchB == 13 || shellNormal;
+  const bool polarAxes = batchB == 49;
   const bool datumPick = batchB == 48;
   const bool solidAxes = batchB == 47;
   const bool shellCone = batchB == 46;
@@ -104,7 +107,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -290,7 +293,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8406,7 +8409,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       return;
     }
     const bool shellSets = shellCone || batchB == 36 || batchB == 37 || batchB == 38 || recut;
-    if (datumPick || solidAxes || batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
+    if (polarAxes || datumPick || solidAxes || batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8548,7 +8551,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (datumPick || solidAxes) {
+      if (polarAxes || datumPick || solidAxes) {
         auto field = [&](QString name, QString value) {
           qobject_cast<QLineEdit *>(formChild(name))->setText(value);
         };
@@ -8695,21 +8698,40 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           qInfo("part_ui_e07_datum_pick PASS");
           return;
         }
-        mark("工具 → 基准，选择三点直角坐标系");
-        tools("createDatum");
-        choice("datumKind", 4);
-        field("datumName", "Grain");
-        button("datumCreate");
-        enterPoint("5,10,15");
-        enterPoint("8,14,15");
-        wait(1050);
-        mark("共线三点不能确定平面，修正第三点");
-        enterPoint("11,18,15");
-        check(hint().contains("共线") && !find_root_item("Datums")->childCount(),
-              "collinear datum " + hint());
-        wait(1350);
-        enterPoint("5,10,17");
-        wait(1000);
+        if (polarAxes) {
+          for (int i : {1, 2}) {
+            mark(i == 1 ? "建立倾斜极轴的柱面坐标系 Bore"
+                        : "建立球心位于实体中心的球面系 Ball");
+            tools("createDatum");
+            choice("datumKind", 4);
+            field("datumName", i == 1 ? "Bore" : "Ball");
+            choice("datumSystem", i);
+            button("datumCreate");
+            enterPoint("0,0,30");
+            if (i == 1) {
+              enterPoint("3,4,30");
+              enterPoint("0,0,31");
+            } else
+              enterPoint("");
+            check(find_root_item("Datums")->childCount() == i, "polar datum " + hint());
+          }
+        } else {
+          mark("工具 → 基准，选择三点直角坐标系");
+          tools("createDatum");
+          choice("datumKind", 4);
+          field("datumName", "Grain");
+          button("datumCreate");
+          enterPoint("5,10,15");
+          enterPoint("8,14,15");
+          wait(1050);
+          mark("共线三点不能确定平面，修正第三点");
+          enterPoint("11,18,15");
+          check(hint().contains("共线") && !find_root_item("Datums")->childCount(),
+                "collinear datum " + hint());
+          wait(1350);
+          enterPoint("5,10,17");
+          wait(1000);
+        }
         auto datumId = key(find_root_item("Datums")->child(0));
         check(!datumId.isEmpty(), "missing datum");
         mark("创建钢材和均质实体截面");
@@ -8757,6 +8779,163 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
                 "write " + name);
         };
+        if (polarAxes) {
+          // Exercise the installed stdio executable, including argument and
+          // response forwarding through an isolated read-only desktop bridge.
+          McpBridgeServer bridge;
+          const auto token = core::ObjectId::generate().toString();
+          bridge.set_auth_token(token);
+          bridge.set_handler([this](const QString &method, const QJsonObject &params) {
+            return handle_mcp_bridge_rpc(method, params);
+          });
+          check(bridge.start(0), "polar bridge start");
+          QProcess process;
+          auto env = QProcessEnvironment::systemEnvironment();
+          env.insert("GMP_MCP_BRIDGE_TOKEN", token);
+          process.setProcessEnvironment(env);
+          process.start(QCoreApplication::applicationDirPath() + "/gmp_mcp",
+                        {"--gui-bridge", QString("http://127.0.0.1:%1").arg(bridge.port())});
+          check(process.waitForStarted(), "polar MCP launch");
+          auto cleanup = qScopeGuard([&] {
+            process.closeWriteChannel();
+            if (!process.waitForFinished(3000))
+              process.kill();
+          });
+          int sequence = 0;
+          auto rpc = [&](QString method, QJsonObject params) {
+            QJsonObject request{{"jsonrpc", "2.0"}, {"id", ++sequence},
+                                {"method", method}, {"params", params}};
+            process.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
+            QElapsedTimer timer;
+            timer.start();
+            while (process.state() == QProcess::Running && !process.canReadLine() &&
+                   timer.elapsed() < 16000)
+              qApp->processEvents(QEventLoop::AllEvents, 10);
+            const auto reply = QJsonDocument::fromJson(process.readLine()).object();
+            check(reply["id"] == sequence && reply["result"].isObject(), "polar stdio");
+            return reply["result"].toObject();
+          };
+          rpc("initialize", {{"protocolVersion", "2025-03-26"}});
+          auto call = [&](QString name, QJsonObject args) {
+            auto reply = rpc("tools/call", {{"name", name}, {"arguments", args}});
+            auto text = reply["content"].toArray().at(0).toObject()["text"].toString();
+            auto result = QJsonDocument::fromJson(text.toUtf8()).object();
+            check(result.contains("ok") &&
+                      (result["ok"].toBool() || result["code"] == "FACE_QUERY_FAILED"),
+                  "polar stdio " + name + " " + text.left(220));
+            return result;
+          };
+          auto probe = [&](QString target, QJsonArray points) {
+            auto state = call("cae_session_get", {});
+            check(!state["write_enabled"].toBool(), "expected read-only bridge");
+            return call(
+                "cae_part_faces", {{"session_id", state["session_id"]},
+                                   {"project_uuid", state["project_uuid"]},
+                                   {"part_id", key(part())}, {"limit", 1},
+                                   {"material_probe", QJsonObject{
+                                       {"cell_group", target}, {"points", points}}}});
+          };
+          for (int type : {1, 2}) {
+            bool cylinder = type == 1;
+            const QString kind = cylinder ? "CYLINDRICAL" : "SPHERICAL";
+            const auto reference = key(find_root_item("Datums")->child(type - 1));
+            for (int axis : {1, 2, 3}) {
+              const auto label = kind.toLower() + QString::number(axis);
+              const int degrees = axis == 1 ? 30 : axis == 2 ? -45 : 90;
+              mark(QString("选择%1系，绕局部轴 %2 旋转 %3°")
+                       .arg(cylinder ? "柱面" : "球面").arg(axis).arg(degrees));
+              property();
+              button("materialOrientation");
+              selectBody();
+              auto list = qobject_cast<QComboBox *>(formChild("materialCsys"));
+              choice("materialCsys", list->findData(reference));
+              button("solidAxis" + QString::number(axis));
+              number("materialAngle", degrees);
+              wait(820);
+              mark("核对四处三轴和极轴标记，确认后重开");
+              button("directionOk");
+              auto text = qobject_cast<QLabel *>(formChild("materialProjection"))->text();
+              check(text.contains(kind) && text.contains("4 个有效点") &&
+                        text.contains("1 个极轴奇点"), "polar preview " + text);
+              wait(2450);
+              button("directionConfirm");
+              reload(label);
+              auto revision = model_session_.revision();
+              QJsonArray points{QJsonArray{0, 0, 30},
+                                cylinder ? QJsonArray{8, -6, 30} : QJsonArray{0, 0, 42},
+                                QJsonArray{12, 16, 42}, QJsonArray{-12, -16, 18},
+                                QJsonArray{15, -5, 55}, QJsonArray{51, 0, 30},
+                                QJsonArray{50, 0, 30}};
+              auto response = probe(group, points);
+              auto axes = response["cell_orientations"].toObject()[group].toObject();
+              auto custom = axes["probe_samples"].toArray();
+              check(response["ok"].toBool() && response["next_offset"].toInt() == 1 &&
+                        axes["coordinate_system"] == kind && axes["datum_id"] == reference &&
+                        axes["effective_section_id"] == sectionId &&
+                        axes["rotation_axis"].toInt() == axis &&
+                        axes["angle"].toDouble() == degrees &&
+                        !axes.contains("direction_1") &&
+                        axes["material_samples"].toArray().size() == 5 &&
+                        custom.size() == points.size(),
+                    "polar MCP " + QString::fromUtf8(QJsonDocument(response).toJson()).left(400));
+              for (int i = 0; i < custom.size(); ++i) {
+                auto sample = custom[i].toObject();
+                check(sample["point"] == points[i] &&
+                          (i >= 2 && i < 5
+                               ? sample["direction_3"].toArray().size() == 3
+                               : !sample.contains("direction_1") &&
+                                     sample["material_error"].toString().contains(
+                                         i < 2 ? "极轴" : "内部")),
+                      "polar sample " + QString::number(i));
+              }
+              write(label + ".json", QJsonDocument(axes).toJson());
+              property();
+              button("previewInput");
+              auto input = qobject_cast<QPlainTextEdit *>(formChild("propertyInput"))->toPlainText();
+              check(input.contains("*ORIENTATION, NAME=SolidOri_1, SYSTEM=" + kind) &&
+                        input.contains("*SOLID SECTION, ELSET=" + group +
+                                       ", MATERIAL=Steel, ORIENTATION=SolidOri_1"),
+                    "polar input " + input);
+              write(label + ".inp", input.toUtf8());
+              wait(1700);
+              button("previewClose");
+              check(model_session_.revision() == revision, "probe changed model");
+              qInfo("E07BI PASS %s local axis %d, reload, 5 sites, 7 probes and INP",
+                    qPrintable(kind), axis);
+            }
+            mark(cylinder ? "查询柱面材料方向，核对参考点与奇点"
+                          : "查询球面材料方向，核对参考点与奇点");
+            const auto version = model_session_.revision();
+            const auto prior = console_->toPlainText().size();
+            tools("propertyQueryAction");
+            auto queries = qobject_cast<QListWidget *>(formChild("propertyQueries"));
+            click(queries->viewport(), queries->visualItemRect(queries->item(1)).center());
+            wait(800);
+            selectBody();
+            auto text = console_->toPlainText().mid(prior);
+            check(text.contains(kind) && text.contains("4 个有效点") &&
+                      text.contains("1 个极轴奇点") && text.contains("参考点"),
+                  "polar query " + text);
+            write(kind.toLower() + ".txt", text.toUtf8());
+            wait(2350);
+            button("opCancel");
+            QJsonArray overLimit;
+            for (int i = 0; i < 32; ++i)
+              overLimit.append(QJsonArray{1, 2, 3});
+            check(probe(group, overLimit)["ok"].toBool(), "32 probes");
+            overLimit.append(QJsonArray{1, 2, 3});
+            check(!probe(group, overLimit)["ok"].toBool() &&
+                      !probe("unknown", {QJsonArray{1, 2, 3}})["ok"].toBool() &&
+                      !probe(group, {QJsonArray{1, 2}})["ok"].toBool() &&
+                      !probe(group, {QJsonArray{1, "two", 3}})["ok"].toBool() &&
+                      model_session_.revision() == version,
+                  "invalid probe accepted or mutated model");
+            qInfo("E07BI PASS read-only stdio query, 32 probes accepted, overflow, bad group, length and type rejected");
+          }
+          mcpCheck();
+          qInfo("part_ui_e07_polar_axes PASS");
+          return;
+        }
         for (int a : {0, 1, 2, 3}) {
           mark(a ? QString("选择 Grain，绕局部轴 %1 附加旋转").arg(a)
                  : "选全局坐标系，绕轴 3 正转九十度");

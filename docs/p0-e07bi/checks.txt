@@ -1,0 +1,46 @@
+part_ui_e07_polar_axes
+E07BI PASS CYLINDRICAL local axis 1, reload, 5 sites, 7 probes and INP
+E07BI PASS CYLINDRICAL local axis 2, reload, 5 sites, 7 probes and INP
+E07BI PASS CYLINDRICAL local axis 3, reload, 5 sites, 7 probes and INP
+E07BI PASS read-only stdio query, 32 probes accepted, overflow, bad group, length and type rejected
+E07BI PASS SPHERICAL local axis 1, reload, 5 sites, 7 probes and INP
+E07BI PASS SPHERICAL local axis 2, reload, 5 sites, 7 probes and INP
+E07BI PASS SPHERICAL local axis 3, reload, 5 sites, 7 probes and INP
+E07BI PASS read-only stdio query, 32 probes accepted, overflow, bad group, length and type rejected
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 12
+part_ui_e07_polar_axes PASS
+E07BI PASS stdio 2025-03-26 54 tools
+E07BI PASS axis on draw, edit and revolve
+E07BI PASS construction_line on draw and axis_entity_id on revolve
+E07BI PASS keep_changes_for advertises failure details and exact IDs
+E07BI PASS machining parent IDs advertised
+E07BI PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BI PASS pitch, flip_pitch, normal_to_path optional
+E07BI PASS optional shape Solid/Shell
+E07BI PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BI PASS mixed face groups and shell area advertised
+E07BI PASS optional allow_shell_split and shell_face_count
+E07BI PASS stdio face identity, effective section and change map advertised
+E07BI PASS stdio regeneration shell region list and migration map advertised
+E07BI PASS shell conflict rule advertised
+E07BI PASS reference axis, additional rotation and linked feature advertised
+E07BI PASS pure shell query, normal and projected directions advertised
+E07BI PASS curved shell reference samples, local axes and material_error advertised
+E07BI PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BI PASS three datum system types and defining axes advertised
+E07BI PASS optional material_probe accepts 1 to 32 triples on read only
+E07BI PASS 42 local triads, 30 diagnostics, 6 INP orientations and 2 query reports
+MCP 只读自测通过 · 握手、工具清单、会话和 7 个对象一致 · 版本 9
+part_ui_e07_solid_axes PASS
+E07BG PASS 4 MCP triads, 4 unrotated INP bases and rotations, stale reference
+E07BI PASS rejected spherical1 material_samples direction_1
+E07BI PASS rejected cylindrical2 probe_samples material_error
+E07BI PASS rejected spherical2 probe_samples direction_3
+E07BI PASS rejected cylindrical1 material_samples point
+E07BI PASS rejected spherical3 probe_samples material_error
+E07BI PASS rejected cylindrical3 probe_samples direction_2
+E07BI PASS rejected wrong polar axis
+E07BI PASS rejected wrong angle
+E07BI PASS rejected altered query
