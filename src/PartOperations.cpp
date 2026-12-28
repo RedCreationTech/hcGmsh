@@ -51,6 +51,7 @@
 #include <TopoDS_Compound.hxx>
 #include <exception>
 #include <gmsh.h>
+#include "FeaturePreviewMesh.h"
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
 #include <unordered_set>
@@ -1368,7 +1369,7 @@ class PartOperations final : public QWidget {
 
   void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
               const QStringList &shellTargets = {},
-              const QStringList &baseGroups = {}) {
+              const QStringList &baseGroups = {}, bool hollowHelix = false) {
     const bool converting = !shellTargets.isEmpty();
     auto r = part();
     require(r && dataOf(r)["brep"].toString() == file,
@@ -1580,7 +1581,7 @@ class PartOperations final : public QWidget {
     gmsh::option::setNumber("Mesh.MeshSizeFromCurvature",
                             qMax(28., savedCurvature));
     bool ok = false;
-    kernel([&] { ok = mesh_current_model(mesh, &err); });
+    kernel([&] { ok = mesh_feature_preview(mesh, &err, hollowHelix); });
     require(ok, err);
     std::vector<size_t> nodes;
     std::vector<double> coords, uv;
@@ -2970,7 +2971,10 @@ class PartOperations final : public QWidget {
         baseGroups.append(oldGroups[i]);
       }
     }
-    commit(shape, false, true, {}, baseGroups);
+    const bool hollowHelix = operation == "Revolve" &&
+        plan.definitions[base].value("pitch").toDouble() > 0. &&
+        int(source->closed_loops().size()) > countShapes(shape, TopAbs_SOLID);
+    commit(shape, false, true, {}, baseGroups, hollowHelix);
     for (int i = 1; i < active.size(); ++i) {
       plan.target = active[i];
       checkpoint(i, plan.target);

@@ -1,0 +1,13 @@
+{
+  "profile":{"name":"NestedSection","entities":[
+    {"type":"construction_line","points":[[0,-10],[0,10]]},
+    {"type":"polyline","points":[[11,-6],[11,6],[27,5],[27,-5],[11,-6]]},
+    {"type":"polyline","points":[[14,-4],[14,4],[24,4],[24,-4],[14,-4]]},
+    {"type":"rectangle","points":[[17,-2.5],[22,2.5]]},
+    {"type":"circle","center":[19,0],"radius":1}
+  ]},
+  "body":{"name":"TwinChannel","angle_deg":180,"pitch":36,"normal_to_path":true},
+  "resize":{"type":"circle","center":[19,0],"radius":1.4},
+  "touch":{"type":"circle","center":[19,0],"radius":2},
+  "cross":{"type":"circle","center":[19,0],"radius":2.3}
+}

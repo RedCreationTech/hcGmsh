@@ -47,6 +47,7 @@
 #include <stdexcept>
 #ifdef GMP_ENABLE_GMSH_GUI
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <TopoDS.hxx>
 #include <BRepGProp.hxx>
 #include <BRepTools.hxx>
@@ -60,6 +61,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool nested = mode == NativeTour::NestedRevolution;
   const bool linkedViews = mode == NativeTour::LinkedViews;
   const bool oblique = linkedViews || mode == NativeTour::ObliquePreview;
   const bool directions = mode == NativeTour::RevolutionPreview;
@@ -103,7 +105,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const bool rebuild = oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
+    const bool rebuild = nested || oblique || directions || lineage || desktop || mode == NativeTour::ProfileForms || mode == NativeTour::Pitch;
     const int deadline = rebuild ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
@@ -124,7 +126,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -173,8 +175,8 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
           found = true;
       check(found, "missing MCP tool " + name);
     }
-    if (oblique || directions || mode == NativeTour::Pitch) {
-      QFile file(oblique ? ":/examples/mcp/oblique.json" : ":/examples/mcp/pitch.json");
+    if (nested || oblique || directions || mode == NativeTour::Pitch) {
+      QFile file(nested ? ":/examples/mcp/nested.json" : oblique ? ":/examples/mcp/oblique.json" : ":/examples/mcp/pitch.json");
       check(file.open(QIODevice::ReadOnly), "missing pitch inputs");
       const auto data = QJsonDocument::fromJson(file.readAll()).object();
       const QString turn = "cae_part_revolve";
@@ -244,6 +246,213 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         });
         modalGate.start(110);
       };
+      if (nested) {
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+        const double pi = std::acos(-1.);
+        mark("绘制梯形、同向矩形孔、孔中岛和偏心圆孔");
+        const auto profile = write(draw, data["profile"].toObject());
+        const auto sid = profile["sketch_id"].toString();
+        check(profile["closed_loops"] == 4, "four nested loops");
+        viewer_->set_sketch_size(64);
+        hold(3300);
+        mark("沿路径法向旋转半圈，生成两个带孔实体");
+        auto args = data["body"].toObject();
+        args["sketch_id"] = sid;
+        const auto receipt = write(turn, args);
+        const auto fid = receipt["feature_id"].toString();
+        const auto part = receipt["part_id"].toString();
+        check(receipt["axial_travel"] == 18, "wrong advance");
+        hold(3300);
+        auto area = [&](int i, double r) { return i ? 25.-pi*r*r : 96.; };
+        auto radius = [&](int i, double r) {
+          return i ? (25.*19.5 - pi*r*r*19.) / area(i,r) : 19.-(128./3.)/96.;
+        };
+        // Independent screw kinematics about global Y. The outer trapezoid
+        // and the perforated island have different centroid radii.
+        auto point = [&](double x, double y, double t, double advance, double slope) {
+          const double a = t*pi;
+          const double z = y*std::sin(slope);
+          return gp_Pnt(x*std::cos(a)+z*std::sin(a), y*std::cos(slope)+advance*t,
+                        -x*std::sin(a)+z*std::cos(a));
+        };
+        auto verify = [&](double pitch, double r) {
+          auto f = read(fid);
+          const auto file = f["brep"].toString();
+          BRep_Builder builder;
+          TopoDS_Shape body;
+          check(f["distance"] == 180 && f["normal_to_path"].toBool() &&
+                f["flip_pitch"].toBool() == (pitch < 0) && f["pitch"] == std::abs(pitch) &&
+                read(part)["brep"] == file &&
+                BRepTools::Read(body, file.toUtf8().constData(), builder), "nested feature data");
+          int count[2]{};
+          for (TopExp_Explorer it(body,TopAbs_SOLID); it.More(); it.Next()) {
+            auto shape = it.Current();
+            GProp_GProps volume;
+            BRepGProp::VolumeProperties(shape, volume, 1.e-8);
+            int i = volume.Mass() > 3000. ? 0 : 1;
+            ++count[i];
+            const double R = radius(i,r);
+            const double beta = std::atan2(pitch, 2*pi*R);
+            const double expected = area(i,r)*std::hypot(pi*R, pitch/2);
+            qInfo("E07AT body %d pitch %g radius %g volume %.9g expected %.9g",
+                  i,pitch,R,volume.Mass(),expected);
+            check(std::abs(volume.Mass()-expected)<expected*2.e-5,"swept volume");
+            int caps[2]{};
+            for (TopExp_Explorer face(shape,TopAbs_FACE); face.More(); face.Next()) {
+              BRepAdaptor_Surface surface(TopoDS::Face(face.Current()));
+              if (surface.GetType()!=GeomAbs_Plane) continue;
+              int wires = 0;
+              for (TopExp_Explorer w(face.Current(),TopAbs_WIRE); w.More(); w.Next()) ++wires;
+              GProp_GProps cap;
+              BRepGProp::SurfaceProperties(face.Current(),cap,1.e-9);
+              const int end = cap.CentreOfMass().X()<0.;
+              ++caps[end];
+              const gp_Dir normal(0.,std::sin(beta),end ? std::cos(beta) : -std::cos(beta));
+              check(wires==2 && std::abs(cap.Mass()-area(i,r))<1.e-5 &&
+                    cap.CentreOfMass().Distance(point(R,0,end,pitch/2,beta))<1.e-5 &&
+                    std::abs(surface.Plane().Axis().Direction().Dot(normal))>1.-1.e-7,
+                    "perforated cap area, wires or normal");
+            }
+            check(caps[0]==1 && caps[1]==1,"cap count");
+            BRepClass3d_SolidClassifier classifier(shape);
+            for (double t : {.25,.5,.75}) {
+              auto probe = [&](double x, double y, TopAbs_State state) {
+                classifier.Perform(point(x,y,t,pitch/2,beta),1.e-6);
+                check(classifier.State()==state,QString("interior %1 at %2, %3").arg(i).arg(t).arg(x));
+              };
+              probe(i ? 21. : 12., 1., TopAbs_IN);
+              probe(i ? 19. : 15., 0., TopAbs_OUT);
+              probe(i ? 19. : 15., i ? 2. : 5., TopAbs_IN);
+              probe(i ? 20.2 : 25., 0., i && r>1.2 ? TopAbs_OUT : TopAbs_IN);
+            }
+          }
+          check(count[0]==1 && count[1]==1, "nested solid count");
+          qInfo("E07AT PASS pitch %g bore %g, 2 volumes, 4 perforated caps and 24 interior probes",pitch,r);
+        };
+        mark("核对四个端面，抽查四十五、九十和一百三十五度截面");
+        viewer_->orbit_camera(28,16,1.08);
+        verify(36,1.);
+        hold(3400);
+        auto edit = [&](double bore, bool commit) {
+          bool valid = false;
+          onRevolutionDialog([&](QDialog *box) {
+            auto normal = box->findChild<QCheckBox *>("normalToPath");
+            auto flip = box->findChild<QToolButton *>("flipPitch");
+            auto pitch = box->findChild<QDoubleSpinBox *>("revolvePitch");
+            auto buttons = box->findChild<QDialogButtonBox *>();
+            if (!normal || !flip || !pitch || !buttons) { box->reject(); return; }
+            auto inspect = [&](double advance) {
+              auto actors = viewer_->renderer_->GetActors();
+              actors->InitTraversal();
+              while (auto actor=actors->GetNextActor()) {
+                auto mapper = vtkPolyDataMapper::SafeDownCast(actor->GetMapper());
+                auto poly = mapper && actor->GetVisibility() ? mapper->GetInput() : nullptr;
+                if (!poly || !poly->GetPoints() ||
+                    QByteArray(poly->GetPoints()->GetData()->GetName()) != "RevolveMaterial") continue;
+                double sum[2]{};
+                for (vtkIdType k=0; k<poly->GetNumberOfCells(); ++k) {
+                  auto cell = poly->GetCell(k);
+                  if (cell->GetNumberOfPoints()!=3) return false;
+                  gp_Pnt p[3];
+                  for (int j=0; j<3; ++j) {
+                    double v[3];
+                    poly->GetPoint(cell->GetPointId(j),v);
+                    p[j].SetCoord(v[0],v[1],v[2]);
+                  }
+                  const auto center = gp_Pnt((p[0].XYZ()+p[1].XYZ()+p[2].XYZ())/3.);
+                  double x = center.X(), y = std::hypot(center.Y(),center.Z());
+                  bool island = x>14 && x<24 && y<4;
+                  if (island && (x<17 || x>22 || y>2.5 || std::hypot(x-19.,y)<bore-.002))
+                    return false;
+                  double beta = std::atan2(advance,2*pi*radius(island,bore));
+                  for (auto v : p)
+                    if (std::abs(v.Y()*std::sin(beta)-v.Z()*std::cos(beta))>1.e-6) return false;
+                  sum[island] += .5*gp_Vec(p[0],p[1]).Crossed(gp_Vec(p[0],p[2])).Magnitude();
+                }
+                qInfo("E07AT preview pitch %g areas %.8g %.8g",advance,sum[0],sum[1]);
+                return std::abs(sum[0]-area(0,bore))<1.e-6 && std::abs(sum[1]-area(1,bore))<.01;
+              }
+              return false;
+            };
+            auto click = [&](QAbstractButton *button) {
+              pointer = mapFromGlobal(button->mapToGlobal(button->rect().center()));
+              hold(230);
+              button->click();
+            };
+            valid = inspect(commit ? 36. : -54.);
+            if (commit) {
+              mark("编辑旋转特征，黄色填充区显示材料，两个孔留空");
+              hold(3550);
+              mark("取消路径法向，两个截面回到草图平面");
+              click(normal);
+              valid &= inspect(0.);
+              hold(3300);
+              mark("恢复法向，螺距改为五十四毫米");
+              click(normal);
+              pitch->setValue(54.);
+              valid &= inspect(54.);
+              hold(3200);
+              mark("反转平移方向，检查孔与所属截面一起倾转");
+              click(flip);
+              valid &= inspect(-54.);
+            } else mark("复查扩孔后的材料预览，取消并保留原实体");
+            hold(3450);
+            click(buttons->button(commit && valid ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel));
+          });
+          auto row = model_tree_adapter_->item_for_id(core::ObjectId(fid));
+          check(row, "missing feature");
+          feature_action_(row,"edit");
+          flush();
+          check(valid, "incorrect nested preview");
+        };
+        edit(1., true);
+        mark("确认反向平移二十七毫米，回读特征与实体");
+        verify(-54,1.);
+        hold(3350);
+        auto resize = [&](QString key, bool dry, QString expected={}) {
+          QJsonObject op{{"op","replace"},{"entity_id",14},{"geometry",data[key]}};
+          return write("cae_sketch_edit",{{"sketch_id",sid},{"operations",QJsonArray{op}},
+                         {"regenerate",true},{"dry_run",dry}},expected);
+        };
+        auto snapshot = [&] {
+          return QJsonObject{{"revision",call("cae_session_get",{}).value("model_revision")},
+                             {"feature",read(fid)},{"part",read(part)},{"sketch",read(sid)},
+                             {"files",QJsonArray::fromStringList(QDir(QFileInfo(project_path_).dir()
+                                      .filePath("features")).entryList(QDir::Files))}};
+        };
+        mark("尝试相切与相交两种扩孔，确认失败不改工程");
+        auto original = snapshot();
+        for (auto key : {"touch","cross"}) {
+          resize(key,false,"REGENERATION_FAILED");
+          check(original==snapshot(),"invalid bore persisted");
+        }
+        hold(3300);
+        mark("预演后将偏心孔半径改到一点四毫米");
+        check(resize("resize",true)["regeneration"].toArray().size()==1 &&
+              original==snapshot(), "resize dry run");
+        resize("resize",false);
+        verify(-54,1.4);
+        hold(3300);
+        original = snapshot();
+        edit(1.4,false);
+        check(original==snapshot(), "cancel mutated feature");
+        mark("保存再打开，复核两个材料域与两条贯通孔道");
+        check(save_project(project_path_) && load_project(project_path_), "reopen nested");
+        auto session = call("cae_session_get",{});
+        scope["session_id"] = session["session_id"];
+        scope["project_uuid"] = session["project_uuid"];
+        verify(-54,1.4);
+        viewer_->orbit_camera(-24,16,1.);
+        hold(3600);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "stdio shutdown");
+        qInfo("E07AT PASS MCP nested profile, 2 holes, island, rollback, resize, reopen");
+        qInfo("native_nested_revolution_contract PASS");
+#else
+        check(false, "requires VTK and Gmsh");
+#endif
+        return;
+      }
       if (oblique) {
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
         const double pi = std::acos(-1.), root = std::sqrt(2.);

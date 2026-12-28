@@ -17684,6 +17684,27 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
                 mesh_work_window_});
   steps.append({"sketch_nested_loop_hole_extrude",
                 [this, dir]() {
+#ifdef GMP_ENABLE_GMSH_GUI
+                  // A 36-sided approximation cuts this hole out of its parent:
+                  // its rightmost point is between a chord and the actual arc.
+                  SketchDocument thin;
+                  SketchEntity ring;
+                  ring.type = SketchEntityType::Circle;
+                  ring.center = {0.,0.};
+                  ring.radius = 10.;
+                  thin.add_entity(ring);
+                  const double angle = std::acos(-1.) / 36.;
+                  ring.center = {9.94*std::cos(angle), 9.94*std::sin(angle)};
+                  ring.radius = .05;
+                  thin.add_entity(ring);
+                  const auto sample = extrude_sketch(thin, 1., QString());
+                  double volume = 0;
+                  if (sample.ok && sample.gmsh_volume_tags.size() == 1)
+                    gmsh::model::occ::getMass(3, sample.gmsh_volume_tags.front(), volume);
+                  if (std::abs(volume-std::acos(-1.)*(100.-.0025))>1.e-6)
+                    throw std::runtime_error("thin ligament or circular hole lost");
+                  qInfo("E07AT PASS circular hole with 0.01 mm ligament, volume %.10g", volume);
+#endif
                   // 嵌套环拉伸成孔：矩形+圆（对照）与手画多边形+圆
                   // （历史缺陷：线段端点乱序导致内圆不中空）都必须
                   // 拉伸为单个体（外轮廓带内孔），而不是两个独立体。
@@ -17987,6 +18008,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
 #else
                   Q_UNUSED(final_result);
 #endif
+                  qInfo("sketch_nested_loop_hole_extrude PASS");
                 },
                 this});
   steps.append({"bc_function_dirichlet_contract",
@@ -22338,6 +22360,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
   steps.append({"native_sketch_rebuild_contract", [this]() { run_native_prism_contract(NativeTour::SketchRebuild); }, this});
   steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
+  steps.append({"native_nested_revolution_contract", [this]() { run_native_prism_contract(NativeTour::NestedRevolution); }, this});
   steps.append({"native_linked_views_contract", [this]() { run_native_prism_contract(NativeTour::LinkedViews); }, this});
   steps.append({"native_oblique_preview_contract", [this]() { run_native_prism_contract(NativeTour::ObliquePreview); }, this});
   steps.append({"native_revolution_preview_contract", [this]() { run_native_prism_contract(NativeTour::RevolutionPreview); }, this});

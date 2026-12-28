@@ -3,6 +3,7 @@
 #include <gp_Pnt.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -26,6 +27,8 @@ struct RevolutionSection {
 struct RevolutionContour {
   RevolutionSection section;
   std::vector<int> entities;
+  std::vector<gp_Pnt> vertices;
+  std::vector<std::array<int, 3>> triangles;
 };
 
 // Geometry only. Does not change the Gmsh model or create feature files.

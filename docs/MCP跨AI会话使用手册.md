@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AS · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AT · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -469,6 +469,12 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 2. 人工创建另一视口并开启联动。编辑特征，调整螺距，观察当前视口两条黄色轮廓的倾角和另一视口的原实体。取消后可继续联动。关闭联动，切换视口，再改为 −135°、螺距 48 mm，保持正向平移。提交后重新读取会话和特征，核对 `distance=-135`、`pitch=48`、`flip_pitch=false` 和 `normal_to_path=true`。按转角绝对值计算总平移为 +18 mm。
 3. [双视口演示](p0-e07ar/index.html) 中的视口切换、取消和编辑由桌面巡览完成。本次未新增 MCP 视口命令。参见[逐点验算](p0-e07ar/verification.md)。
 4. [三视口演示](p0-e07as/index.html) 使用相同输入。桌面创建三个不同观察方向的视口，开启联动后可同步平移、旋转和缩放。在管理器取消某个视口的勾选可单独操作。重新加入时保留其当前视角。AI 接手时用 `cae_session_get` 和 `cae_model_read` 核对当前模型、特征编号、角度和版本。桌面视口操作不会创建新特征。
+
+**带孔非圆截面的旋转与重建**
+
+> 请在空白测试工程中用原生 MCP 按 [四层轮廓示例](p0-e07at/nested.json) 画一个梯形框和孔中的独立矩形岛，岛内留偏心圆孔。先核对四个闭环，再绕正 Y 轴旋转半圈，螺距 36 mm，截面垂直于螺旋路径。回读草图、特征和两个体域，保留当前工程供人工编辑。禁止切换试件模板或提交求解。
+
+用 `cae_sketch_draw` 提交 profile，将正式返回的 sketch_id 补入 body 再调 `cae_part_revolve`。桌面将螺距改为 54 并反转平移后，用 `cae_session_get` 和 `cae_model_read` 重新核对版本、编辑权、圆的实体编号及特征参数。用 `cae_sketch_edit` 传 `operations=[{"op":"replace","entity_id":14,"geometry":{"type":"circle","center":[19,0],"radius":1.4}}]` 和 `regenerate=true`，先预演后正式执行。编号 14 仅适用于本例的初始顺序。touch 和 cross 是负例，禁止当作正式尺寸。参见[分步实录](p0-e07at/index.html)与[几何复核](p0-e07at/verification.md)。
 
 **AI 绘制后，桌面改尺寸，再交回 AI**
 

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AT · 嵌套截面与螺旋孔道 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AT</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AT · 嵌套截面与螺旋孔道</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AT.mp4", "sha256": "4fc18f12969408123a4744d71e411ce46e984661e81e9bc5f1f6278c1f0649f8", "groups": [{"id": "nested", "title": "嵌套截面与螺旋孔道", "start": 0.0}], "rows": [{"id": "E07AT-01", "group": "nested", "title": "绘制梯形、同向矩形孔、孔中岛和偏心圆孔", "start": 0.0, "end": 3.45}, {"id": "E07AT-02", "group": "nested", "title": "沿路径法向旋转半圈，生成两个带孔实体", "start": 3.45, "end": 13.75}, {"id": "E07AT-03", "group": "nested", "title": "核对四个端面，抽查四十五、九十和一百三十五度截面", "start": 13.75, "end": 17.95}, {"id": "E07AT-04", "group": "nested", "title": "编辑旋转特征，黄色填充区显示材料，两个孔留空", "start": 17.95, "end": 21.5}, {"id": "E07AT-05", "group": "nested", "title": "取消路径法向，两个截面回到草图平面", "start": 21.5, "end": 25.2}, {"id": "E07AT-06", "group": "nested", "title": "恢复法向，螺距改为五十四毫米", "start": 25.2, "end": 28.75}, {"id": "E07AT-07", "group": "nested", "title": "反转平移方向，检查孔与所属截面一起倾转", "start": 28.75, "end": 38.9}, {"id": "E07AT-08", "group": "nested", "title": "确认反向平移二十七毫米，回读特征与实体", "start": 38.9, "end": 42.95}, {"id": "E07AT-09", "group": "nested", "title": "尝试相切与相交两种扩孔，确认失败不改工程", "start": 42.95, "end": 46.95}, {"id": "E07AT-10", "group": "nested", "title": "预演后将偏心孔半径改到一点四毫米", "start": 46.95, "end": 83.2}, {"id": "E07AT-11", "group": "nested", "title": "复查扩孔后的材料预览，取消并保留原实体", "start": 83.2, "end": 87.2}, {"id": "E07AT-12", "group": "nested", "title": "保存再打开，复核两个材料域与两条贯通孔道", "start": 87.2, "end": 93.35}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "e119125b69768ef597b2182f8714b618b405ae3e726d992b50b13274f05f3f49", "cues": [[0.1, 1.89, "绘制四层嵌套截面"], [3.55, 10.28, "绕正 Y 轴旋转半圈，两个实体各留一条孔道，螺距三十六毫米，轴向前进十八毫米"], [13.85, 15.24, "抽查三处孔道"], [18.05, 19.77, "黄色区域表示材料"], [21.6, 22.94, "回到草图平面"], [25.3, 27.27, "增大螺距，观察倾角"], [28.85, 34.32, "反转平移方向，两块截面都向另一侧倾转，孔与所属的截面一起转动"], [39.0, 40.43, "确认反向平移"], [43.05, 45.53, "相切和越界的扩孔都被拒绝"], [47.05, 58.69, "将半径改成一点四毫米，先预演再提交，重新生成时，按每条闭环的归属匹配原来的两个材料域，外框的体积保持不变，只有中间的岛需要扣除扩孔部分"], [83.3, 85.36, "复查截面，取消编辑"], [87.3, 88.96, "重开核对两条孔道"]], "supporting": {}}}, docs={"nested": "<h1 id=\"e07at--嵌套截面与螺旋孔道\">E07AT · 嵌套截面与螺旋孔道<\/h1>\n<p><a href=\"index.html\">分步实录<\/a> · <a href=\"nested.json\">草图及参数<\/a> · <a href=\"checks.txt\">自测记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">跨 AI 手册<\/a><\/p>\n<h2 id=\"操作和验收\">操作和验收<\/h2>\n<p>使用同版桌面和 MCP 客户端，打开空白测试工程并允许本机编辑。定向巡览用独立 MCP 进程建模，在桌面打开编辑特征对话框并操作控件，随后回读几何及网格。示例使用毫米。<\/p>\n<table>\n<thead>\n<tr>\n<th>跳转<\/th>\n<th>操作<\/th>\n<th>验收判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AT-01\">01～03<\/a><\/td>\n<td>把示例 profile 交给 <code>cae_sketch_draw<\/code>。将返回的草图编号填入 body，用 <code>cae_part_revolve<\/code> 绕正 Y 轴旋转半圈。<\/td>\n<td>梯形与内矩形均为顺时针。四个闭环形成外框、矩形孔、孔中岛和岛上的偏心圆孔。螺距 36，轴向平移 18。两个实体各有贯通孔道。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AT-04\">04～06<\/a><\/td>\n<td>编辑旋转特征。先取消再启用“将草图调整至路径法向”，螺距改为 54。<\/td>\n<td>黄色填充区对应材料，两个孔留空。取消时两块回到同一平面，启用后各自按净面积质心倾转。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AT-07\">07～09<\/a><\/td>\n<td>反转平移，确认并回读。再分别将岛上圆孔半径改为 2 和 2.3，要求重新生成。<\/td>\n<td>实体平移 −27。前一次扩孔触及岛边，后一次越过岛边。两次失败后核对模型版本、草图、特征、部件和生成文件清单均未变化。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AT-10\">10～12<\/a><\/td>\n<td>用 <code>cae_sketch_edit<\/code> 先预演后正式将圆孔扩大到半径 1.4。打开特征核对材料预览，取消，再保存并重开。<\/td>\n<td>预演与取消均不改变工程。重新生成后外框体积不变，岛上圆孔扩大。重开仍可按原编号读取两个域所属的部件和特征。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"几何复核\">几何复核<\/h2>\n<p>外梯形面积 176，扣除矩形孔后为 96 mm²。岛的净面积 A 为 25 − πr²，质心到轴的距离为 19 + 12.5/A。外框的质心半径为 19 − 4/9。半圈路径长为 √((πR)² + (p/2)²)，法向扫掠体积为净面积乘以路径长。以下为解析预期值。<\/p>\n<table>\n<thead>\n<tr>\n<th>每圈有向平移 mm<\/th>\n<th>圆孔半径 mm<\/th>\n<th>外框 mm³<\/th>\n<th>岛 mm³<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>+36<\/td>\n<td>1.0<\/td>\n<td>5856.9364<\/td>\n<td>1400.4108<\/td>\n<\/tr>\n<tr>\n<td>−54<\/td>\n<td>1.0<\/td>\n<td>6167.3482<\/td>\n<td>1467.8745<\/td>\n<\/tr>\n<tr>\n<td>−54<\/td>\n<td>1.4<\/td>\n<td>6167.3482<\/td>\n<td>1270.3064<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<ul>\n<li>从 BREP 读取两个实体的体积，允许相对误差 0.002%。四个端面各有两条边界，分别检查净面积、质心与法向。沿 45°、90°、135° 三处截面各取八个点，直接检查实体内外。圆孔中心右侧 1.2 mm 的点在扩孔前后须从材料变为空隙。<\/li>\n<li>从预览三角面独立计算面积，并核对各顶点所在平面。圆孔边界为离散近似，岛的面积误差须低于 0.01 mm²。额外验证半径 10 mm 的圆盘，在 5° 方位、距轴 9.94 mm 处开半径 0.05 mm 的孔，拉伸 1 mm，保留 0.01 mm 的间隙。<\/li>\n<\/ul>\n<h2 id=\"核对落盘网格\">核对落盘网格<\/h2>\n<p>在仓库或总验收包根目录执行 <code>python3 tools/verify_nested_revolution.py &lt;巡览输出目录&gt;<\/code>，传入第一个用例的输出目录。脚本检查三份 MSH 4.1 网格的六个体域、每个四面体的有向行列式及体积总和。预览网格的体积误差按 2% 检查，实体几何仍用上面的严格容差。<\/p>\n<p>Gmsh 初次优化可能报告细长四面体。若内置库支持 Netgen 且开启了网格优化，程序在带孔螺旋体预览时追加优化，结束后恢复原设置。自测记录保留初次警告以及最终网格各域最小平均比质量，正四面体为 1。几何预览不替代求解前的网格质量验收。<\/p>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>解压后单独打开 PowerShell，在应用目录执行，完成后关闭该窗口。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($step in &#39;native_nested_revolution_contract&#39;,&#39;sketch_nested_loop_hole_extrude&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = $step\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $p = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($p.ExitCode -ne 0) { throw &quot;$step failed&quot; }\n  Get-ChildItem $env:GMP_SCREENSHOT_DIR\n}<\/code><\/pre>\n<p>参照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm\">Abaqus/CAE 带螺距旋转的截面控制<\/a> 和 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 165 项<\/a>。按净面积质心分别确定路径、黄色填充、相切拦截容差为本软件实现，需双端对照。多圈自交、密集样条、带螺距壳及加料仍待验证。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -14,6 +14,11 @@
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Check.hxx>
 #include <BRepLib.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRepMesh_IncrementalMesh.hxx>
+#include <BRep_Tool.hxx>
+#include <gp_Pln.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_CylindricalSurface.hxx>
 #include <BRepBndLib.hxx>
@@ -140,82 +145,9 @@ TopoDS_Wire wire_from_loop(const SketchDocument& doc,
   return mw.Wire();
 }
 
-// 采样一个闭环为 2D 多边形 (用于环间包含关系判断)
-std::vector<SketchPoint2d> sample_loop_polygon(const SketchDocument& doc,
-                                               const std::vector<int>& loop) {
-  std::vector<SketchPoint2d> poly;
-  auto near_pt = [](const SketchPoint2d& a, const SketchPoint2d& b) {
-    const double dx = a.x - b.x;
-    const double dy = a.y - b.y;
-    return dx * dx + dy * dy <= 1e-8;  // ~1e-4 mm 容差
-  };
-  for (const int id : loop) {
-    const SketchEntity* e = doc.entity(id);
-    if (!e) {
-      continue;
-    }
-    if (e->type == SketchEntityType::Line) {
-      // 线段端点必须按环的遍历方向首尾相连成链。手画线方向任意，若直接
-      // 取 p1，顶点顺序会被打乱（矩形因绘制方向天然一致才“碰巧”正确），
-      // 射线法包含判定随之失效，导致内环无法识别为孔。
-      if (poly.empty()) {
-        poly.push_back(e->p1);
-        poly.push_back(e->p2);
-      } else if (near_pt(poly.back(), e->p1)) {
-        poly.push_back(e->p2);
-      } else if (near_pt(poly.back(), e->p2)) {
-        poly.push_back(e->p1);
-      } else {
-        // 链尾对不上（数据异常），按原方向附加，避免丢点。
-        poly.push_back(e->p1);
-        poly.push_back(e->p2);
-      }
-    } else if (e->type == SketchEntityType::Circle) {
-      for (int i = 0; i < 36; ++i) {
-        const double a = kTwoPi * i / 36.0;
-        poly.push_back({e->center.x + e->radius * std::cos(a),
-                        e->center.y + e->radius * std::sin(a)});
-      }
-    } else if (e->type == SketchEntityType::Spline) {
-      const int n = spline::spans(*e);
-      bool reverse = !poly.empty() && near_pt(poly.back(), e->poles.back());
-      for (int j = 0; j <= 24 * n; ++j)
-        poly.push_back(
-            spline::coord(spline::at(*e, reverse ? n - j / 24. : j / 24.)));
-    } else { // Arc: 起止角之间采样 (含端点, 便于与相邻图元链式匹配)
-      double span = std::fmod(e->end_angle - e->start_angle, kTwoPi);
-      if (span <= 0.0) {
-        span += kTwoPi;
-      }
-      for (int i = 0; i <= 24; ++i) {
-        const double a = e->start_angle + span * i / 24.0;
-        poly.push_back({e->center.x + e->radius * std::cos(a),
-                        e->center.y + e->radius * std::sin(a)});
-      }
-    }
-  }
-  return poly;
-}
-
-// 射线法: 点是否在多边形内
-bool point_in_polygon(const SketchPoint2d& p,
-                      const std::vector<SketchPoint2d>& poly) {
-  bool inside = false;
-  const size_t n = poly.size();
-  for (size_t i = 0, j = n - 1; i < n; j = i++) {
-    const auto& a = poly[i];
-    const auto& b = poly[j];
-    if ((a.y > p.y) != (b.y > p.y) &&
-        p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-// 草图 -> 轮廓 face 列表。
-// 支持多闭环: 相离的环各自成面 (如两个圆 -> 拉伸得到两个圆柱);
-// 嵌套环按奇偶层: 偶数层为实体区域, 奇数层作其最近偶数层容器的内孔。
+// Each planar loop is built on the same oriented support. Inside=true
+// normalizes the wire regardless of the order in which it was drawn.
+// Never infer nesting from a chord approximation or a section centroid.
 std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
                                            QString* error,
                                            QStringList* keys = nullptr,
@@ -226,52 +158,60 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
     return {};
   }
   struct LoopInfo {
-    std::vector<int> ids;
-    std::vector<SketchPoint2d> poly;
-    double area = 0.0;
+    TopoDS_Face face;
+    TopoDS_Wire boundary;
+    Bnd_Box bounds;
+    gp_Pnt witness;
     int depth = 0;
+    std::vector<size_t> containers;
   };
   std::vector<LoopInfo> infos(loops.size());
+  const gp_Pln plane(gp::XOY());
+  constexpr double tolerance = 1.e-7;
   for (size_t i = 0; i < loops.size(); ++i) {
-    infos[i].ids = loops[i];
-    infos[i].poly = sample_loop_polygon(doc, loops[i]);
-    if (infos[i].poly.empty()) {
-      *error = "internal error: empty loop polygon";
+    auto &info = infos[i];
+    BRepBuilderAPI_MakeFace maker(plane, wire_from_loop(doc, loops[i]), true);
+    if (!maker.IsDone() || !BRepCheck_Analyzer(maker.Face()).IsValid()) {
+      *error = QString("第 %1 个闭环无效，请检查自交及闭合位置").arg(i+1);
       return {};
     }
-    double area2 = 0.0;
-    const auto& pl = infos[i].poly;
-    for (size_t k = 0, j = pl.size() - 1; k < pl.size(); j = k++) {
-      area2 += pl[j].x * pl[k].y - pl[k].x * pl[j].y;  // 鞋带公式
-    }
-    infos[i].area = std::fabs(area2) / 2.0;
+    info.face = maker.Face();
+    info.boundary = BRepTools::OuterWire(info.face);
+    info.witness = BRep_Tool::Pnt(TopoDS::Vertex(TopExp_Explorer(info.boundary, TopAbs_VERTEX).Current()));
+    BRepBndLib::AddOptimal(info.boundary, info.bounds, false, false);
+    info.bounds.SetGap(tolerance);
   }
-  // 包含深度: 用各环边界上的采样点 (不能用质心——质心可能恰落在别的环内,
-  // 例如矩形质心恰为内孔圆心, 会造成双向包含误判)。取各环首个采样点
-  // (位于该环边界上), 统计它落在多少其他环内部。
   for (size_t i = 0; i < infos.size(); ++i) {
-    for (size_t j = 0; j < infos.size(); ++j) {
-      if (i != j && point_in_polygon(infos[i].poly.front(), infos[j].poly)) {
-        ++infos[i].depth;
+    for (size_t j = 0; j < i; ++j) {
+      auto &a = infos[i], &b = infos[j];
+      if (a.bounds.IsOut(b.bounds)) continue;
+      // Only disjoint wires can be classified from a single boundary point.
+      BRepExtrema_DistShapeShape gap(a.boundary, b.boundary);
+      if (!gap.IsDone() || gap.Value() <= tolerance) {
+        *error = QString("闭环 %1 与 %2 相交或相切，请在轮廓之间保留间隙").arg(j+1).arg(i+1);
+        return {};
+      }
+      auto classify = [&](LoopInfo &child, size_t parent) {
+        auto state = BRepClass_FaceClassifier(infos[parent].face, child.witness, tolerance).State();
+        if (state == TopAbs_IN) {
+          child.containers.push_back(parent);
+          ++child.depth;
+        }
+        return state == TopAbs_IN || state == TopAbs_OUT;
+      };
+      if (!classify(a, j) || !classify(b, i)) {
+        *error = "无法确定闭环内外关系，请检查轮廓间隙";
+        return {};
       }
     }
   }
-  // 偶数层 -> 外轮廓 face
   std::vector<TopoDS_Face> faces;
   std::vector<int> face_index(infos.size(), -1);
   for (size_t i = 0; i < infos.size(); ++i) {
-    if (infos[i].depth % 2 != 0) {
-      continue;
-    }
-    BRepBuilderAPI_MakeFace mf(wire_from_loop(doc, infos[i].ids),
-                               /*OnlyPlane=*/Standard_True);
-    if (!mf.IsDone()) {
-      *error = "failed to build a planar face from the closed profile";
-      return {};
-    }
+    if (infos[i].depth % 2 != 0) continue;
     face_index[i] = static_cast<int>(faces.size());
-    faces.push_back(mf.Face());
-    if (contours) contours->push_back(infos[i].ids);
+    faces.push_back(infos[i].face);
+    if (contours) contours->push_back(loops[i]);
   }
   // Canonical entity sets preserve ownership under dimension changes,
   // traversal reversal and reordering, including a hole within an island.
@@ -289,30 +229,29 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
       continue;
     }
     int parent = -1;
-    for (size_t j = 0; j < infos.size(); ++j) {
-      if (i == j || infos[j].depth != infos[i].depth - 1) {
-        continue;
+    for (size_t candidate : infos[i].containers)
+      if (infos[candidate].depth == infos[i].depth - 1) {
+        if (parent >= 0) {
+          *error = "内孔对应多个外轮廓";
+          return {};
+        }
+        parent = int(candidate);
       }
-      if (point_in_polygon(infos[i].poly.front(), infos[j].poly) &&
-          (parent < 0 || infos[j].area < infos[parent].area)) {
-        parent = static_cast<int>(j);
-      }
-    }
     if (parent < 0 || face_index[parent] < 0) {
       *error = "hole has no unique outer profile";
       return {};
     }
-    TopoDS_Wire hole = wire_from_loop(doc, infos[i].ids);
+    const auto &hole = infos[i].boundary;
     BRepBuilderAPI_MakeFace adder(faces[face_index[parent]],
                                   TopoDS::Wire(hole.Reversed()));
     if (adder.IsDone()) {
       faces[face_index[parent]] = adder.Face();
       if (contours) {
         auto& ids = (*contours)[face_index[parent]];
-        ids.insert(ids.end(), infos[i].ids.begin(), infos[i].ids.end());
+        ids.insert(ids.end(), loops[i].begin(), loops[i].end());
       }
       if (keys)
-        holes[face_index[parent]].append(loopKey(infos[i].ids));
+        holes[face_index[parent]].append(loopKey(loops[i]));
     } else {
       *error = "failed to add a profile hole";
       return {};
@@ -324,7 +263,7 @@ std::vector<TopoDS_Face> faces_from_sketch(const SketchDocument& doc,
         continue;
       auto& inner = holes[face_index[i]];
       inner.sort();
-      keys->append(loopKey(infos[i].ids) + "|" + inner.join(';'));
+      keys->append(loopKey(loops[i]) + "|" + inner.join(';'));
     }
   }
   if (faces.empty() && error->isEmpty()) {
@@ -731,8 +670,27 @@ std::vector<RevolutionContour> revolution_contours(const SketchDocument& doc, in
     std::vector<std::vector<int>> groups;
     const auto faces = faces_from_sketch(doc, &error, nullptr, &groups);
     std::vector<RevolutionContour> result;
-    for (size_t i = 0; i < faces.size(); ++i)
-      result.push_back({section_frame(faces[i], axis), std::move(groups[i])});
+    for (size_t i = 0; i < faces.size(); ++i) {
+      const auto &face = faces[i];
+      result.push_back({section_frame(face, axis), std::move(groups[i]), {}, {}});
+      auto &region = result.back();
+      // Tessellate the trimmed face locally once per dialog. Reuse the
+      // connectivity as the user changes pitch or flips either direction.
+      Bnd_Box bounds;
+      BRepBndLib::AddOptimal(face, bounds, false, false);
+      BRepMesh_IncrementalMesh mesh(face, std::max(1.e-6,
+          bounds.CornerMin().Distance(bounds.CornerMax()) * .00025), false, .12);
+      TopLoc_Location loc;
+      auto poly = BRep_Tool::Triangulation(face, loc);
+      if (poly.IsNull()) continue;
+      for (int k = 1; k <= poly->NbNodes(); ++k)
+        region.vertices.push_back(poly->Node(k).Transformed(loc.Transformation()));
+      for (int k = 1; k <= poly->NbTriangles(); ++k) {
+        int a, b, c;
+        poly->Triangle(k).Get(a, b, c);
+        region.triangles.push_back({a-1, b-1, c-1});
+      }
+    }
     return result;
   } catch (const Standard_Failure&) {
     return {};

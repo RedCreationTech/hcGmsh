@@ -189,6 +189,7 @@ VOLUMES = [
     ("p0-e07aq", "E07AQ", "视口旋转与平移箭头", "独立反转两个方向、取消恢复草图与相机、桌面接手 MCP 创建的旋转特征。"),
     ("p0-e07ar", "E07AR", "斜轴、法向截面与联动视口", "MCP 双圆绕斜轴旋转，两个轮廓独立倾转，临时预览不干扰另一视口，核对实体端面。"),
     ("p0-e07as", "E07AS", "三视口异向联动与独立观察", "MCP 创建双体部件，三个不同方向同步旋转、缩放和向左平移，排除与重新加入视口。"),
+    ("p0-e07at", "E07AT", "嵌套截面与螺旋孔道", "同向四层轮廓、矩形孔和偏心圆孔，反转平移，检查孔中岛、扩孔失败保护及保存重开。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -305,6 +306,7 @@ def build():
                   ROOT / "tools/verify_e04_million.py",
                   ROOT / "tools/verify_e04_bulk_hex.py",
                   ROOT / "tools/verify_e04_warped_hex.py",
+                  ROOT / "tools/verify_nested_revolution.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",
                   ROOT / "tests/e07_support.py", ROOT / "tests/fixtures/cae/e07-supported.inp", ROOT / "tests/fixtures/cae/e07-motion.inp",
                   ROOT / "tests/fixtures/cae/e05-node-set.inp",

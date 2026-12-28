@@ -1,0 +1,39 @@
+native_nested_revolution_contract
+E07AT PASS pitch 36 bore 1, 2 volumes, 4 perforated caps and 24 interior probes
+E07AT PASS pitch -54 bore 1, 2 volumes, 4 perforated caps and 24 interior probes
+E07AT PASS pitch -54 bore 1.4, 2 volumes, 4 perforated caps and 24 interior probes
+E07AT PASS pitch -54 bore 1.4, 2 volumes, 4 perforated caps and 24 interior probes
+E07AT PASS MCP nested profile, 2 holes, island, rollback, resize, reopen
+native_nested_revolution_contract PASS
+E07AT PASS circular hole with 0.01 mm ligament, volume 314.1514114
+sketch_nested_loop_hole_extrude PASS
+E07AT PASS stdio 2025-03-26 54 tools
+E07AT PASS axis on draw, edit and revolve
+E07AT PASS construction_line on draw and axis_entity_id on revolve
+E07AT PASS keep_changes_for advertises failure details and exact IDs
+E07AT PASS machining parent IDs advertised
+E07AT PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AT PASS pitch, flip_pitch, normal_to_path optional
+Warning : 1 ill-shaped tets are still in the mesh
+Info    : Optimizing mesh (Netgen)...
+E07AT body 0 pitch 36 radius 18.5556 volume 5856.93633 expected 5856.93639
+E07AT body 1 pitch 36 radius 19.5719 volume 1400.40786 expected 1400.41084
+E07AT preview pitch 36 areas 96 21.860282
+E07AT preview pitch 0 areas 96 21.860282
+E07AT preview pitch 54 areas 96 21.860282
+E07AT preview pitch -54 areas 96 21.860282
+E07AT body 0 pitch -54 radius 18.5556 volume 6167.34801 expected 6167.3482
+E07AT body 1 pitch -54 radius 19.5719 volume 1467.87118 expected 1467.87447
+E07AT body 0 pitch -54 radius 18.5556 volume 6167.34801 expected 6167.3482
+E07AT body 1 pitch -54 radius 19.6634 volume 1270.30311 expected 1270.3064
+E07AT preview pitch -54 areas 96 18.846153
+E07AT body 0 pitch -54 radius 18.5556 volume 6167.34801 expected 6167.3482
+E07AT body 1 pitch -54 radius 19.6634 volume 1270.30311 expected 1270.3064
+E07AT PASS pitch 36 bore 1.0 cell 1 TET4 863 min_det 4.451886 min_mean_ratio 0.2769568 volume 5846.9415
+E07AT PASS pitch 36 bore 1.0 cell 2 TET4 10059 min_det 0.01014442 min_mean_ratio 0.1588261 volume 1401.9576
+E07AT PASS pitch -54 bore 1.4 cell 1 TET4 1736 min_det 1.914048 min_mean_ratio 0.3522535 volume 6144.005
+E07AT PASS pitch -54 bore 1.4 cell 2 TET4 18601 min_det 0.003834034 min_mean_ratio 0.06600067 volume 1268.9237
+E07AT PASS pitch -54 bore 1.0 cell 1 TET4 862 min_det 5.262736 min_mean_ratio 0.2876098 volume 6126.5195
+E07AT PASS pitch -54 bore 1.0 cell 2 TET4 10219 min_det 0.01069199 min_mean_ratio 0.1188954 volume 1465.5891

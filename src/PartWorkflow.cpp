@@ -44,6 +44,7 @@
 #include <QUuid>
 #ifdef GMP_ENABLE_GMSH_GUI
 #include <gmsh.h>
+#include "FeaturePreviewMesh.h"
 #endif
 #include <cmath>
 
@@ -1498,7 +1499,9 @@ bool MainWindow::edit_extrusion(Item *feature, NativeExtrusion *request) {
     if (curvedSolid)
       gmsh::option::setNumber("Mesh.MeshSizeFromCurvature", priorCurvature);
   });
-  if (!mesh_current_model(mesh, &error)) {
+  const bool hollowHelix = curvedSolid && revolving && rev.value("pitch").toDouble() > 0. &&
+      doc->closed_loops().size() > result.gmsh_volume_tags.size();
+  if (!mesh_feature_preview(mesh, &error, hollowHelix)) {
     warn("部件预览", error);
     return false;
   }

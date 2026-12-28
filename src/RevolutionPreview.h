@@ -24,10 +24,10 @@ class RevolutionPreview final : public QObject {
   vtkGenericOpenGLRenderWindow *window_;
   QWidget *overlay_;
   vtkSmartPointer<vtkCamera> saved_;
-  vtkNew<vtkPoints> original_, displayed_;
+  vtkNew<vtkPoints> original_, displayed_, material_, tiltedMaterial_;
   struct Region {
     RevolutionSection frame;
-    vtkIdType first, end;
+    vtkIdType first, end, firstVertex, endVertex;
   };
   std::vector<Region> regions_;
   vtkActor *reference_ = nullptr;
@@ -105,7 +105,8 @@ public:
     }
     auto points = original_.GetPointer();
     points->SetDataTypeToDouble();
-    vtkNew<vtkCellArray> lines, vertices;
+    vtkNew<vtkCellArray> lines, vertices, triangles;
+    material_->SetDataTypeToDouble();
     // Cache the exact area centroid of each section once. Holes move with
     // their outer boundary, while disconnected sections tilt independently.
     for (const auto &contour : revolution_contours(doc, axisId)) {
@@ -113,11 +114,25 @@ public:
       for (const int id : contour.entities)
         if (auto entity = doc.entity(id))
           append_sketch_entity(*entity, points, lines, vertices);
-      regions_.push_back({contour.section, first, points->GetNumberOfPoints()});
+      const auto offset = material_->GetNumberOfPoints();
+      for (const auto &p : contour.vertices)
+        material_->InsertNextPoint(p.X(), p.Y(), p.Z());
+      for (auto t : contour.triangles) {
+        const vtkIdType ids[] = {offset + t[0], offset + t[1], offset + t[2]};
+        triangles->InsertNextCell(3, ids);
+      }
+      regions_.push_back({contour.section, first, points->GetNumberOfPoints(),
+                          offset, material_->GetNumberOfPoints()});
     }
     if (regions_.empty())
       for (const auto &e : doc.entities())
         if (!e.is_construction()) append_sketch_entity(e, points, lines, vertices);
+    if (triangles->GetNumberOfCells()) {
+      tiltedMaterial_->SetDataTypeToDouble();
+      tiltedMaterial_->DeepCopy(material_);
+      auto fill = add(tiltedMaterial_, nullptr, triangles, "RevolveMaterial", 1., .81, .24, 1);
+      fill->GetProperty()->SetOpacity(.56);
+    }
     displayed_->SetDataTypeToDouble();
     displayed_->DeepCopy(points);
     add(displayed_, lines, nullptr, "RevolveProfile", 1., 1., .46, 3);
@@ -204,14 +219,19 @@ public:
       // accumulate rotations or change the underlying sketch.
       for (const auto &region : regions_) {
         const auto tilt = region.frame.tilt(advance);
-        for (auto i = region.first; i < region.end; ++i) {
-          double p[3];
-          original_->GetPoint(i, p);
-          const auto q = gp_Pnt(p[0], p[1], p[2]).Transformed(tilt);
-          displayed_->SetPoint(i, q.X(), q.Y(), q.Z());
-        }
+        auto move = [&](vtkPoints *from, vtkPoints *to, vtkIdType begin, vtkIdType end) {
+          for (auto i = begin; i < end; ++i) {
+            double p[3];
+            from->GetPoint(i, p);
+            const auto q = gp_Pnt(p[0], p[1], p[2]).Transformed(tilt);
+            to->SetPoint(i, q.X(), q.Y(), q.Z());
+          }
+        };
+        move(original_, displayed_, region.first, region.end);
+        move(material_, tiltedMaterial_, region.firstVertex, region.endVertex);
       }
       displayed_->Modified();
+      tiltedMaterial_->Modified();
       reference_->SetVisibility(advance != 0.);
       scene_->ResetCameraClippingRange();
       lastAdvance_ = advance;
