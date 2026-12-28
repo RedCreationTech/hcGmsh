@@ -702,26 +702,13 @@ class PartOperations final : public QWidget {
     if (orphan) {
       vtkNew<vtkCellPicker> picker;
       picker->PickFromListOn();
-      picker->AddPickList(meshShell() ? directionActors.front().GetPointer()
-                                      : v->actor_.GetPointer());
-      // Occluding volumes participate in the depth test but have no
-      // shellLabel and therefore cannot become a selection or a reference.
-      if (meshShell() && !shellMesh.solidCells.empty())
-        picker->AddPickList(directionActors.back());
+      picker->AddPickList(v->actor_);
       auto size = v->render_window_->GetSize();
       if (!picker->Pick(p.x() * size[0] / width(),
                         size[1] - 1 - p.y() * size[1] / height(), 0,
                         v->renderer_))
         return 0;
       auto mesh = picker->GetDataSet();
-      if (meshShell()) {
-        const auto cell = picker->GetCellId();
-        auto labels =
-            mesh ? mesh->GetCellData()->GetArray("shellLabel") : nullptr;
-        return labels && cell >= 0 && cell < labels->GetNumberOfTuples()
-                   ? int(labels->GetTuple1(cell))
-                   : 0;
-      }
       auto ids = mesh ? mesh->GetCellData()->GetArray("phys_id") : nullptr;
       auto i = picker->GetCellId();
       int tag = ids && i >= 0 && i < ids->GetNumberOfTuples()
@@ -6305,18 +6292,17 @@ class PartOperations final : public QWidget {
         if (shellStep == ShellStep::Method ||
             (directionSetMode && shellStep == ShellStep::Pick))
           return;
-        if (closestShell->isChecked())
-          acceptShell(cellAt(pos), mods);
+        auto hits = shellHits(pos);
+        if (hits.size() < 2)
+          acceptShell(hits.value(0), mods);
         else {
-          auto hits = shellHits(pos);
-          if (hits.size() < 2)
-            acceptShell(hits.value(0), mods);
-          else {
-            shellSelectionState.candidates = hits;
-            shellSelectionState.modifiers = mods;
-            shellSelectionState.index = 0;
-            shellPrompt(shellStep);
-          }
+          auto &s = shellSelectionState;
+          s.candidates = hits;
+          s.modifiers = mods;
+          s.index = 0;
+          s.cameraStamp = v->renderer_->GetActiveCamera()->GetMTime();
+          s.viewport = size();
+          shellPrompt(shellStep);
         }
         return;
       }
@@ -7930,7 +7916,7 @@ class PartOperations final : public QWidget {
       closestShell->setObjectName("shellClosest");
       closestShell->setAccessibleName("最近优先");
       closestShell->setToolTip(
-          "选择最靠近屏幕的单元 · 关闭后可逐层确认被遮挡的壳与膜");
+          "最近优先 · 等深重合时逐个确认，关闭后可选择被遮挡的壳与膜");
       closestShell->setIcon(icons::toolbar("pick"));
       closestShell->setCheckable(true);
       closestShell->setChecked(true);
@@ -7951,15 +7937,25 @@ class PartOperations final : public QWidget {
     shellToolbar->show();
   }
   QList<int> shellHits(QPointF point) const {
-    auto a = unproject(point, 0), b = unproject(point, 1);
-    double from[] = {a.X(), a.Y(), a.Z()}, to[] = {b.X(), b.Y(), b.Z()};
-    return shellSelectionState.hits(from, to);
+    return shellSelectionState.hits(v->renderer_, size(), point,
+                                    closestShell->isChecked());
+  }
+  bool validShellChoice() {
+    auto &s = shellSelectionState;
+    if (s.candidates.isEmpty())
+      return false;
+    if (s.cameraStamp == v->renderer_->GetActiveCamera()->GetMTime() &&
+        s.viewport == size())
+      return true;
+    abortShellChoice();
+    w->statusBar()->showMessage("视角已变化，请重新选择单元", 5000);
+    return false;
   }
   void cycleShell(int delta) {
     auto &s = shellSelectionState;
-    const int n = int(s.candidates.size());
-    if (!n)
+    if (!validShellChoice())
       return;
+    const int n = int(s.candidates.size());
     parentWidget()->setFocus(Qt::OtherFocusReason);
     s.index = (s.index + delta + n) % n;
     say(QString("候选 %1 / %2 · 单元 %3 · 中键确认")
@@ -8001,7 +7997,7 @@ class PartOperations final : public QWidget {
   }
   void confirmShellCandidate() {
     auto &s = shellSelectionState;
-    if (!s.candidates.isEmpty())
+    if (validShellChoice())
       acceptShell(s.candidates[s.index], s.modifiers);
   }
   void selectShellArea(const QPainterPath &area, Qt::KeyboardModifiers keys) {
@@ -8057,8 +8053,7 @@ class PartOperations final : public QWidget {
       hover = 0;
       s.modifiers = m->modifiers();
     }
-    if (m->type() == QEvent::MouseMove && !dragStart &&
-        !closestShell->isChecked()) {
+    if (m->type() == QEvent::MouseMove && !dragStart) {
       s.preview = shellHits(cursor);
       hover = 0;
       update();
@@ -8208,6 +8203,8 @@ class PartOperations final : public QWidget {
       // VTK's quadratic subdivision draws false diagonals across the solid.
       vtkNew<vtkDataSetSurfaceFilter> skin;
       skin->SetInputConnection(solids->GetOutputPort());
+      skin->Update();
+      shellSelectionState.setOccluder(skin->GetOutput());
       vtkNew<vtkFeatureEdges> creases;
       creases->SetInputConnection(skin->GetOutputPort());
       creases->ManifoldEdgesOff();

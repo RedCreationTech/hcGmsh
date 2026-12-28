@@ -1,4 +1,6 @@
 #pragma once
+#include "ShellPickWindow.h"
+#include <QMap>
 #include <QPainterPath>
 #include <QPolygonF>
 #include <QSet>
@@ -13,7 +15,13 @@ namespace gmp {
 // Query the surface actually drawn, including the curved elements' display
 // triangles. The context volume and its edges are not selectable shells.
 struct ShellSelection {
-  vtkSmartPointer<vtkStaticCellLocator> locator;
+  vtkSmartPointer<vtkStaticCellLocator> locator, solid;
+  vtkMTimeType cameraStamp = 0;
+  QSize viewport;
+  void setOccluder(vtkPolyData *surface) {
+    solid = vtkSmartPointer<vtkStaticCellLocator>::New();
+    solid->SetDataSet(surface);
+  }
   QList<int> preview, candidates;
   int index = 0;
   QPolygonF polygon;
@@ -22,28 +30,48 @@ struct ShellSelection {
   void setSurface(vtkPolyData *surface) {
     locator = vtkSmartPointer<vtkStaticCellLocator>::New();
     locator->SetDataSet(surface);
+    solid = nullptr;
     preview.clear();
     candidates.clear();
     polygon.clear();
   }
-  QList<int> hits(const double *nearPoint, const double *farPoint) const {
+  QList<int> hits(vtkRenderer *renderer, QSize size, QPointF point,
+                  bool closest) const {
     QList<int> result;
-    if (!locator)
+    if (!locator || size.isEmpty() || !renderer->GetSize()[0] ||
+        !renderer->GetSize()[1])
       return result;
-    vtkNew<vtkGenericCell> cell;
-    vtkNew<vtkIdList> ids;
-    vtkNew<vtkPoints> points;
-    // Passing a cell requests actual intersections in depth order, not
-    // just bounding boxes. Adjacent display triangles share a parent ID.
-    locator->IntersectWithLine(nearPoint, farPoint, 0., points, ids, cell);
-    auto labels = locator->GetDataSet()->GetCellData()->GetArray("shellLabel");
-    QSet<int> seen;
-    for (vtkIdType i = 0; i < ids->GetNumberOfIds(); ++i) {
-      const int id = int(labels->GetTuple1(ids->GetId(i)));
-      if (!seen.contains(id)) {
-        seen.insert(id);
-        result.append(id);
-      }
+    auto mesh = vtkPolyData::SafeDownCast(locator->GetDataSet());
+    auto labels = mesh->GetCellData()->GetArray("shellLabel");
+    ShellPickWindow window(renderer, size, point);
+    vtkNew<vtkIdList> cells;
+    window.collect(locator, cells);
+    QMap<int, ShellPickWindow::Hit> best;
+    for (vtkIdType i = 0; i < cells->GetNumberOfIds(); i++) {
+      auto cell = cells->GetId(i);
+      auto hit = window.test(mesh, cell);
+      if (!std::isfinite(hit.distance2))
+        continue;
+      int id = int(labels->GetTuple1(cell));
+      auto it = best.constFind(id);
+      if (it != best.cend() &&
+          (it->distance2 < hit.distance2 ||
+           (it->distance2 == hit.distance2 && it->z <= hit.z)))
+        continue;
+      if (closest && window.occluded(solid, hit))
+        continue;
+      best[id] = hit;
+    }
+    result = best.keys();
+    // The keys start in label order. Preserve it within each group of
+    // coincident hits, without silently choosing a label for the user.
+    std::stable_sort(result.begin(), result.end(), [&](int a, int b) {
+      return best.constFind(a)->rank() < best.constFind(b)->rank();
+    });
+    if (closest && !result.empty()) {
+      const auto front = best.constFind(result.first())->rank();
+      while (best.constFind(result.last())->rank() != front)
+        result.removeLast();
     }
     return result;
   }

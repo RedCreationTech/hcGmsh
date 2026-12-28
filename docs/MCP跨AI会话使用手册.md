@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BR · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BS · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -327,6 +327,14 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 - 在[同一试样](p0-e07br/Layers.inp)的两个独立副本执行。用 cae_model_read 读取 Mesh 的 inp_sets 与 inp_shell_types，STACK 为 10、21、42，COVERED 为 50、70。按 Parts 的 shell_normal_reversed 核对，[参考对齐](p0-e07br/index.html#E07BR-10)只反转 S4 单元 10，[穿透拖选](p0-e07br/index.html#E07BR-23)反转 S8R 单元 21 与 M3D3 单元 70。
 - 这两个实验的 inp_mesh_hash 应各自保持到重开以后。MCP 只读结果不包括临时悬停和候选切换。请用[实录](p0-e07br/index.html)复核交互，用当前导出的 INP 核对 C3D8 单元 50 的连接顺序。
+
+**核对近邻和等深壳膜（E07BS）**
+
+> 只读检查当前 Proximity 工程，列出窄膜、等深壳膜和已反转的单元。重开后比较网格摘要，核对共面的另一片是否保持原方向。
+
+- [同一份 INP](p0-e07bs/Proximity.inp)分别独立导入。用 cae_model_read 读 Mesh 的 inp_sets 和 inp_shell_types。NARROW 只有 8，STACK 为 10、21、42。8 和 42 均为 M3D4，21 为 S8R。
+- 用 Parts 的 shell_normal_reversed 检查[近邻实验](p0-e07bs/index.html#E07BS-10)只出现 8，[等深实验](p0-e07bs/index.html#E07BS-23)只出现 42。核对重开前后 inp_mesh_hash。临时高亮与候选顺序见[分章实录](p0-e07bs/index.html)，不能从反转记录推断鼠标命中位置。
+
 
 
 

@@ -227,6 +227,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 189 | [E07BP 复测](p0-e07bp/verification.md) · [壳](p0-e07bp/Quadratic.inp)与[膜](p0-e07bp/Membrane.inp) · [00:00.00～01:39.05](p0-e07bp/index.html#E07BP-01) | Windows 两档缩放。核对 6、8、9 节点混排、外凸区域拾取、共边中点与角度选择、投影着色、反向前后连接及重开。 |
 | 190 | [E07BQ 复测](p0-e07bq/verification.md) · [壳与实体](p0-e07bq/Hybrid.inp) · [膜与实体](p0-e07bq/Skin.inp) · [00:00.00～01:39.40](p0-e07bq/index.html#E07BQ-01) | 两档缩放下点选实体和重合区。记录混合集 PATCH 的可选性和实际选中编号。核对反转、重开、实体连接及共享节点。 |
 | 191 | [E07BR 复测](p0-e07br/verification.md) · [三层壳膜](p0-e07br/Layers.inp) · [00:00.00～01:28.15](p0-e07br/index.html#E07BR-01) | 两档缩放。核对最近优先、候选深度顺序、中键与右键、实体背后选取、五种范围、圆形与多边形。比较反转编号和 INP。 |
+| 192 | [E07BS 复测](p0-e07bs/verification.md) · [窄膜与重叠层](p0-e07bs/Proximity.inp) · [00:00.00～01:25.25](p0-e07bs/index.html#E07BS-01) | 两档系统缩放下分别改变模型缩放。记录窄膜命中偏移、等深候选、转到背面和透视后的顺序、是否阻止视角变化前的选择，核对导出。 |
 
 ## 3　交付记录
 
@@ -234,4 +235,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～191 逐行复制 | | | | 待验 |
+| 01～192 逐行复制 | | | | 待验 |

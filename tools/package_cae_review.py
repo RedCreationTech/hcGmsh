@@ -216,6 +216,7 @@ VOLUMES = [
     ("p0-e07bp", "E07BP", "二次壳与膜单元的方向", "点选外凸弧边，按共边夹角扩选。连续反向后检查六、八、九节点单元的边中点和中心节点。"),
     ("p0-e07bq", "E07BQ", "实体与壳膜混合网格", "在带实体的网格上指派法向。用混合集反向膜单元，检查实体连接和共享节点。"),
     ("p0-e07br", "E07BR", "遮挡候选与分层拖选", "在三层重叠壳膜之间切换，选择实体背后的单元。对照矩形、圆形、多边形与五种范围。"),
+    ("p0-e07bs", "E07BS", "近邻拾取和等深确认", "比较两档缩放下的窄膜拾取，检查共面候选、视角切换、透视下的实体遮挡和参考法向。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -427,6 +428,7 @@ def build():
                   DOCS / "p0-e07bp/Quadratic.inp", DOCS / "p0-e07bp/Membrane.inp", DOCS / "p0-e07bp/aligned.inp", DOCS / "p0-e07bp/flipped.inp",
                   DOCS / "p0-e07bq/Hybrid.inp", DOCS / "p0-e07bq/Skin.inp", DOCS / "p0-e07bq/aligned.inp", DOCS / "p0-e07bq/flipped.inp",
                   DOCS / "p0-e07br/Layers.inp", DOCS / "p0-e07br/aligned.inp", DOCS / "p0-e07br/flipped.inp",
+                  DOCS / "p0-e07bs/Proximity.inp", DOCS / "p0-e07bs/narrow.inp", DOCS / "p0-e07bs/reference.inp",
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",

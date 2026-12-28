@@ -22407,6 +22407,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"part_ui_e07_mixed_membrane", [this, dir] { run_part_ui_contract(false, dir, 65); }, this});
   steps.append({"part_ui_e07_layer_pick", [this, dir] { run_part_ui_contract(false, dir, 66); }, this});
   steps.append({"part_ui_e07_layer_drag", [this, dir] { run_part_ui_contract(false, dir, 67); }, this});
+  steps.append({"part_ui_e07_narrow_pick", [this, dir] { run_part_ui_contract(false, dir, 68); }, this});
+  steps.append({"part_ui_e07_equal_depth", [this, dir] { run_part_ui_contract(false, dir, 69); }, this});
   steps.append({"part_ui_e07_orphan_angle", [this, dir] { run_part_ui_contract(false, dir, 60); }, this});
   steps.append({"part_ui_e07_orphan_set", [this, dir] { run_part_ui_contract(false, dir, 61); }, this});
   steps.append({"part_ui_e07_shell_sides", [this, dir] { run_part_ui_contract(false, dir, 58); }, this});

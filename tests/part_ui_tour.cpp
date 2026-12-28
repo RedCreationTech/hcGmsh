@@ -103,7 +103,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
-  const bool layerPick = batchB == 66, layerDrag = batchB == 67;
+  const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
+  const bool finePick = narrowPick || equalDepth;
+  const bool layerPick = batchB == 66 || equalDepth, layerDrag = batchB == 67 || narrowPick;
   const bool mixedShell = batchB == 64, mixedMembrane = batchB == 65;
   const bool mixedGrid = mixedShell || mixedMembrane;
   const bool quadraticShell = batchB == 62 || mixedShell, membrane = batchB == 63 || mixedMembrane;
@@ -124,7 +126,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -310,7 +312,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (layerPick || layerDrag        ? "E07BR"
+      qInfo().noquote() << (finePick                      ? "E07BS"
+                            : layerPick || layerDrag        ? "E07BR"
                             : mixedGrid                     ? "E07BQ"
                             : curvedOrphan                  ? "E07BP"
                             : orphanAngle || orphanSet    ? "E07BO"
@@ -2839,7 +2842,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       if (layerPick || layerDrag) {
         const auto path = dir + "/Layers.gmp.yaml";
         check(save_project(path), "prepare layers");
-        const QByteArray deck =
+        QByteArray deck =
             "*Node\n1,-48,-23,10\n2,-2,-23,10\n3,-2,23,10\n4,-48,23,10\n"
             "5,-25,-23,10\n6,-2,0,10\n7,-25,33,10\n8,-48,0,10\n"
             "9,-42,-14,0\n10,-10,-14,0\n11,-10,14,0\n12,-42,14,0\n"
@@ -2853,19 +2856,34 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             "*Element,type=M3D3\n70,17,18,19\n"
             "*Element,type=C3D8\n50,20,21,22,23,24,25,26,27\n"
             "*Elset,elset=Stack\n10,21,42\n*Elset,elset=Covered\n50,70\n";
-        QFile input(dir + "/Layers.inp");
+        if (finePick) {
+          deck.replace(
+              "9,-42,-14,0\n10,-10,-14,0\n11,-10,14,0\n12,-42,14,0\n",
+              "9,-42,-14,10\n10,-10,-14,10\n11,-10,14,10\n12,-42,14,10\n");
+          deck.insert(
+              deck.indexOf("*Element"),
+              "28,-1,-15,10\n29,-0.95,-15,10\n30,-0.95,15,10\n31,-1,15,10\n"
+              "*Element,type=M3D4\n8,28,29,30,31\n");
+          deck += "*Elset,elset=Narrow\n8\n";
+        }
+        const auto batchName = finePick ? "E07BS" : "E07BR";
+        const auto fileName =
+            QString(finePick ? "Proximity.inp" : "Layers.inp");
+        QFile input(dir + "/" + fileName);
         check(input.open(QIODevice::WriteOnly) &&
                   input.write(deck) == deck.size(),
               "write Layers");
         input.close();
-        mark(layerPick ? "导入三层重叠壳膜和被实体遮住的三角膜"
-                       : "打开同一份混合网格，进入单元法向指派");
+        mark(narrowPick   ? "导入含窄膜的试样，宽度为 0.05 个模型单位"
+             : equalDepth ? "导入两片等深壳膜和一片后层壳"
+             : layerPick  ? "导入三层重叠壳膜和被实体遮住的三角膜"
+                          : "打开同一份混合网格，进入单元法向指派");
         findChild<QAction *>("importModel")->trigger();
         wait(700);
         auto fileDialog =
             qobject_cast<QFileDialog *>(widget("modelFileDialog"));
         fileDialog->setDirectory(dir);
-        field("fileNameEdit", "Layers.inp");
+        field("fileNameEdit", fileName);
         wait(890);
         check(QMetaObject::invokeMethod(fileDialog, "accept"), "import");
         wait(790);
@@ -2873,7 +2891,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(900);
         auto part = [&] { return find_root_item("Parts")->child(0); };
         auto mesh = [&] { return find_root_item("Mesh")->child(0); };
-        check(part() && mesh() && mesh_snapshot_.element_count == 5,
+        check(part() && mesh() &&
+                  mesh_snapshot_.element_count == (finePick ? 6 : 5),
               "Layers import");
         const auto original = mesh_snapshot_.mesh_sha256;
         model_tree_->setCurrentItem(part());
@@ -2900,7 +2919,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(740);
           auto actual = findChild<QLabel *>("operationHint")->text();
           check(actual.contains(text + " ·"), text + " / " + actual);
-          qInfo().noquote() << "E07BR prompt" << actual;
+          qInfo().noquote() << batchName << "prompt" << actual;
         };
         auto pick = [&](QPoint p, Qt::KeyboardModifiers keys = Qt::NoModifier) {
           pointer = mapFromGlobal(surface->mapToGlobal(p));
@@ -2929,11 +2948,122 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 ++n;
             }
           check(n > 110, "candidate overlay " + id);
-          qInfo().noquote() << "E07BR overlay" << id << n;
+          qInfo().noquote() << batchName << "overlay" << id << n;
           return n;
         };
         auto center = pos(-25, 0), hidden = pos(20, -9);
-        if (layerPick) {
+        if (narrowPick) {
+          auto camera = viewer_->renderer_->GetActiveCamera();
+          auto scale = [&](double ppu) {
+            camera->SetFocalPoint(-2, 0, 0);
+            camera->SetPosition(-2, 0, 350);
+            camera->SetParallelScale(.5 * surface->height() / ppu);
+            viewer_->renderer_->ResetCameraClippingRange();
+            viewer_->render_window_->Render();
+            wait(780);
+            auto left = pos(-2.5, 0);
+            auto edge = pos(-.95, 0);
+            auto dx = edge.x() - left.x();
+            check(qAbs(dx - 1.55 * ppu) < 1.1, "projection scale");
+            qInfo() << "E07BS gap" << ppu << dx;
+          };
+          mark("在窄膜右侧偏三像素拾取，偏六像素清空");
+          scale(2);
+          auto probe = [&](int pixels) {
+            pick(pos(-.95, 0) + QPoint(pixels, 0));
+            expect(pixels == 3 ? "编号 8" : "已选 0");
+          };
+          probe(3);
+          probe(6);
+          mark("点击外凸壳边内侧，指针落点优先于近邻");
+          pick(pos(-2.5, 0));
+          expect("编号 21");
+          mark("关闭最近优先，检查相邻的 21 和 8 均高亮");
+          button("shellClosest");
+          auto nearPixel = pos(-2.5, 0);
+          mouse(surface, nearPixel, QEvent::MouseMove, Qt::NoButton,
+                Qt::NoButton);
+          wait(740);
+          ink("near");
+          pick(nearPixel);
+          expect("1 / 2 · 单元 21");
+          mark("切换到亚像素宽的 8 号膜，按中键确认");
+          button("shellNext");
+          expect("2 / 2 · 单元 8");
+          doneTool();
+          expect("编号 8");
+          mark("放大四倍，点相同模型位置，只命中 21");
+          scale(8);
+          pick(pos(-2.5, 0));
+          expect("编号 21");
+          mark("放大后重复三像素与六像素偏移");
+          probe(3);
+          probe(6);
+          mark("在窄膜右上角斜向偏三像素，核对方形拾取范围");
+          pick(pos(-.95, 15) + QPoint(3, -3));
+          expect("编号 8");
+          mark("切回全图，完成选择，准备反转窄膜");
+          planarCamera(true);
+          doneTool();
+        } else if (equalDepth) {
+          mark("开启最近优先，重合处仍有 21 和 42 两个候选");
+          mouse(surface, center, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+          wait(820);
+          ink("coplanar");
+          pick(center);
+          expect("1 / 2 · 单元 21");
+          button("shellNext");
+          expect("2 / 2 · 单元 42");
+          mark("视角改变后放弃旧候选，防止误确认");
+          planarCamera(false);
+          doneTool();
+          expect("已选 0");
+          mark("从背面单击，最近的单元变为 10");
+          pick(pos(-25, 0));
+          expect("编号 10");
+          mark("关掉最近优先，从背面按深度逐层切换");
+          button("shellClosest");
+          pick(pos(-25, 0));
+          expect("1 / 3 · 单元 10");
+          button("shellNext");
+          expect("2 / 3 · 单元 21");
+          button("shellNext");
+          expect("3 / 3 · 单元 42");
+          escape();
+          expect("编号 10");
+          mark("换到透视视图，从正面选择共面的 42");
+          planarCamera(true);
+          auto camera = viewer_->renderer_->GetActiveCamera();
+          camera->ParallelProjectionOff();
+          viewer_->renderer_->ResetCamera();
+          viewer_->render_window_->Render();
+          wait(850);
+          center = pos(-25, 0);
+          pick(center);
+          expect("1 / 3 · 单元 21");
+          button("shellNext");
+          expect("2 / 3 · 单元 42");
+          button("shellAccept");
+          expect("编号 42");
+          mark("检查实体遮挡，开启最近优先时无法加选 70");
+          button("shellClosest");
+          pick(pos(20, -9), Qt::ShiftModifier);
+          expect("编号 42");
+          mark("关闭最近优先，临时加选 70，再移除");
+          button("shellClosest");
+          pick(pos(20, -9), Qt::ShiftModifier);
+          expect("编号 42、70");
+          pick(pos(20, -9), Qt::ControlModifier);
+          expect("编号 42");
+          mark("中键完成，指定后层的 10 为参考法向");
+          doneTool();
+          button("shellSelectNormal");
+          pick(center);
+          button("shellPrevious");
+          expect("3 / 3 · 单元 10");
+          doneTool();
+          expect("参考单元 10");
+        } else if (layerPick) {
           mark("最近优先只取前层，灰色实体挡住右侧膜");
           pick(center);
           expect("编号 21");
@@ -3058,8 +3188,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         check(model_session_.revision() == version &&
                   original == mesh_snapshot_.mesh_sha256,
               "premature write");
-        mark(layerPick ? "确定参考方向，仅反转最深层的 10"
-                       : "全部反转，检查弧边壳和被遮挡的三角膜");
+        mark(narrowPick   ? "确认反转，只有 8 号膜改变方向"
+             : equalDepth ? "对齐后仅 42 号膜反转，21 保持不变"
+             : layerPick  ? "确定参考方向，仅反转最深层的 10"
+                          : "全部反转，检查弧边壳和被遮挡的三角膜");
         button(layerPick ? "shellConfirmNormal" : "shellFlipAll");
         wait(1100);
         doneTool();
@@ -3072,19 +3204,23 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           auto data = rpcFields("Mesh", key(mesh()));
           check(hash != original && data["inp_mesh_hash"].toString() == hash &&
                     hash == mesh_snapshot_.mesh_sha256 &&
-                    flips.keys() == (layerPick ? QStringList{"10"}
-                                               : QStringList{"21", "70"}),
+                    flips.keys() == (equalDepth   ? QStringList{"42"}
+                                     : narrowPick ? QStringList{"8"}
+                                     : layerPick  ? QStringList{"10"}
+                                                  : QStringList{"21", "70"}),
                 "layers metadata");
           for (auto f : flips)
             check(f.toBool(), "inactive reversal");
-          qInfo().noquote() << "E07BR MCP" << flips.keys().join(",") << hash;
+          qInfo().noquote()
+              << batchName << "MCP" << flips.keys().join(",") << hash;
         };
         verify();
         mark("保存重开，核对 MCP 反转记录与网格摘要");
         check(save_project(path) && load_project(path), "reopen Layers");
         wait(1080);
         verify();
-        mark("导出当前 INP，逐个核对五个单元的连接");
+        mark(finePick ? "导出 INP，核对六个单元的连接与集合"
+                      : "导出当前 INP，逐个核对五个单元的连接");
         findChild<QAction *>("exportPart")->trigger();
         wait(700);
         select("exchangeKind", 4);
@@ -3097,6 +3233,24 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         QFile output(dir + "/changed.inp");
         check(output.open(QIODevice::ReadOnly), "export Layers");
         auto bytes = output.readAll();
+        if (finePick) {
+          check(bytes.contains("10, 13, 16, 15, 14\n") &&
+                    bytes.contains("21, 1, 2, 3, 4, 5, 6, 7, 8\n") &&
+                    bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n") &&
+                    bytes.contains("70, 17, 18, 19\n") &&
+                    bytes.contains(narrowPick ? "8, 28, 31, 30, 29\n"
+                                              : "8, 28, 29, 30, 31\n") &&
+                    bytes.contains(equalDepth ? "42, 9, 12, 11, 10\n"
+                                              : "42, 9, 10, 11, 12\n") &&
+                    bytes.contains("elset=NARROW\n8\n"),
+                "proximity connectivity");
+          button("caeClose");
+          qInfo("E07BS PASS proximity, depth, revision, connectivity and MCP");
+          mcpCheck();
+          qInfo("%s PASS", narrowPick ? "part_ui_e07_narrow_pick"
+                                      : "part_ui_e07_equal_depth");
+          return;
+        }
         check(bytes.contains(layerPick ? "10, 13, 14, 15, 16\n"
                                        : "10, 13, 16, 15, 14\n") &&
                   bytes.contains(layerPick ? "21, 1, 2, 3, 4, 5, 6, 7, 8\n"
