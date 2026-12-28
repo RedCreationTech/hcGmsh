@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07BR · 遮挡候选切换与壳膜分层拖选 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07BR</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07BR · 遮挡候选切换与壳膜分层拖选</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07BR.mp4", "sha256": "7a03dfb66f667a8e9a420c3fec79cb7badcfb1a1a808f52c7494eeb771f3c8f6", "groups": [{"id": "pick", "title": "遮挡候选与参考方向", "start": 0.0}, {"id": "drag", "title": "拖选形状与五种范围", "start": 43.15}], "rows": [{"id": "E07BR-01", "group": "pick", "title": "导入三层重叠壳膜和被实体遮住的三角膜", "start": 0.0, "end": 7.3}, {"id": "E07BR-02", "group": "pick", "title": "最近优先只取前层，灰色实体挡住右侧膜", "start": 7.3, "end": 9.7}, {"id": "E07BR-03", "group": "pick", "title": "关闭最近优先，移到三层重叠区查看预选轮廓", "start": 9.7, "end": 12.1}, {"id": "E07BR-04", "group": "pick", "title": "单击从最近的 21 开始，用右键菜单预览 42", "start": 12.1, "end": 14.95}, {"id": "E07BR-05", "group": "pick", "title": "回到前层，再向前循环至最深的 10，取消候选", "start": 14.95, "end": 17.85}, {"id": "E07BR-06", "group": "pick", "title": "重新选最深层，按中键只确认候选", "start": 17.85, "end": 20.25}, {"id": "E07BR-07", "group": "pick", "title": "Shift 加选中层，Ctrl 再移除，原选区不变", "start": 20.25, "end": 23.6}, {"id": "E07BR-08", "group": "pick", "title": "穿过实体加选 70，点取消保留已有选区", "start": 23.6, "end": 26.3}, {"id": "E07BR-09", "group": "pick", "title": "中键结束选区，选择法向，循环查看参考单元", "start": 26.3, "end": 29.95}, {"id": "E07BR-10", "group": "pick", "title": "确定参考方向，仅反转最深层的 10", "start": 29.95, "end": 32.35}, {"id": "E07BR-11", "group": "pick", "title": "保存重开，核对 MCP 反转记录与网格摘要", "start": 32.35, "end": 34.75}, {"id": "E07BR-12", "group": "pick", "title": "导出当前 INP，逐个核对五个单元的连接", "start": 34.75, "end": 39.1}, {"id": "E07BR-13", "group": "pick", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 39.1, "end": 43.15}, {"id": "E07BR-14", "group": "drag", "title": "打开同一份混合网格，进入单元法向指派", "start": 43.15, "end": 50.4}, {"id": "E07BR-15", "group": "drag", "title": "默认内部及相交，正反两次拖动都选三层", "start": 50.4, "end": 53.4}, {"id": "E07BR-16", "group": "drag", "title": "仅内部保留两层，切到仅相交只选外层", "start": 53.4, "end": 57.5}, {"id": "E07BR-17", "group": "drag", "title": "外部及相交选两片，仅外部只剩被遮挡的 70", "start": 57.5, "end": 61.7}, {"id": "E07BR-18", "group": "drag", "title": "框住三角膜包围盒的空角，检查没有误选", "start": 61.7, "end": 64.1}, {"id": "E07BR-19", "group": "drag", "title": "改用圆形，仅内部只选中层 42", "start": 64.1, "end": 66.75}, {"id": "E07BR-20", "group": "drag", "title": "拖多边形首边，按 Esc 放弃，保留 42", "start": 66.75, "end": 69.85}, {"id": "E07BR-21", "group": "drag", "title": "沿弧边内部画三角形，中键闭合，只选中 21", "start": 69.85, "end": 72.5}, {"id": "E07BR-22", "group": "drag", "title": "关闭最近优先，Shift 加选实体背后的 70", "start": 72.5, "end": 74.9}, {"id": "E07BR-23", "group": "drag", "title": "全部反转，检查弧边壳和被遮挡的三角膜", "start": 74.9, "end": 77.3}, {"id": "E07BR-24", "group": "drag", "title": "保存重开，核对 MCP 反转记录与网格摘要", "start": 77.3, "end": 79.7}, {"id": "E07BR-25", "group": "drag", "title": "导出当前 INP，逐个核对五个单元的连接", "start": 79.7, "end": 84.2}, {"id": "E07BR-26", "group": "drag", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 84.2, "end": 88.15}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "73280456fa372316d71779df65226ed92ad297a4809f71817e1b439cbcc4b15b", "cues": [[0.1, 2.46, "导入三层壳膜和右侧实体"], [7.4, 8.83, "默认只选前层"], [9.8, 11.18, "关掉最近优先"], [12.2, 13.87, "从前层切到中层"], [15.05, 16.99, "回到前层，再到后层"], [17.95, 19.49, "中键确认最深层"], [20.35, 22.2, "加选中层，再移除"], [23.7, 25.32, "取消时保留选区"], [26.4, 28.02, "选前层作为参考"], [30.05, 31.51, "只反转最深层"], [32.45, 33.83, "重开核对方向"], [34.85, 36.19, "核对五个单元"], [39.2, 40.89, "独立进程只读自测"], [43.25, 44.96, "打开单元法向指派"], [50.5, 52.42, "双向拖动都选三层"], [53.5, 55.0, "比较内部和相交"], [57.6, 58.99, "切换外部范围"], [61.8, 63.39, "空白角落没有误选"], [64.2, 65.81, "圆形只包住中层"], [66.85, 68.16, "放弃多边形"], [69.95, 71.27, "圈住外凸弧边"], [72.6, 74.06, "加选被挡住的膜"], [75.0, 76.47, "反转这两个单元"], [77.4, 78.78, "重开核对方向"], [79.8, 81.14, "核对五个单元"], [84.3, 85.99, "独立进程只读自测"]], "supporting": {}}}, docs={"pick": "<h1 id=\"e07br--遮挡候选切换与壳膜分层拖选\">E07BR · 遮挡候选切换与壳膜分层拖选<\/h1>\n<p><a href=\"index.html\">26 步分章实录<\/a> · <a href=\"checks.txt\">定向检查<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 只读复核<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端验收第 191 项<\/a><\/p>\n<h2 id=\"试样与入口\">试样与入口<\/h2>\n<p>两段分别从 <a href=\"Layers.inp\">Layers.inp<\/a> 原件开始，前一段的方向变化不带入后一段。文件 → 导入 → 模型，切到属性模块，选择指派 → 单元法向。使 +Z 朝向观察者。左侧三个单元自前向后为外凸弧边的 S8R 21、中层 M3D4 42、背向的 S4 10。右侧 C3D8 实体 50 完全挡住 M3D3 三角形 70。试样只含网格和集合，没有材料、截面或分析步。工作流检查会提示缺项，本次未提交求解。<\/p>\n<p>操作依据为 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm\">Abaqus/CAE 循环候选<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-picmulti.htm\">拖选多个对象<\/a>、<a href=\"https://aei.colorado.edu/v2016/books/usi/pt01ch06s03s05.html\">拖选范围<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm\">壳膜法向<\/a>。工具栏靶标图标切换“最近优先”。拖选按二维投影选取各层，与单击的最近优先开关独立。<\/p>\n<h2 id=\"第一段--单击与参考法向\">第一段 · 单击与参考法向<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>本机判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BR-01\">01～03<\/a><\/td>\n<td>单击左侧中心，按 Shift 单击右下实体，再点空白。关闭最近优先，把鼠标移回左侧中心。<\/td>\n<td>先选 21，不能加选实体背后的膜。清空后，预选同时显示三片青色轮廓及省略号。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-04\">04～05<\/a><\/td>\n<td>单击左侧中心，在视口右键菜单中选“下一个”。按提示区“上一个”两次，再按 Esc。<\/td>\n<td>由 21 到 42，再返回 21 并循环到 10。取消后已选数为零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-06\">06～08<\/a><\/td>\n<td>重新单击，按“上一个”，中键确认。Shift 加选中层并按“确定”，Ctrl 再移除。Shift 单击右侧 (20, −9)。再单击左侧并取消当前候选。<\/td>\n<td>中键只确认 10。中层能加入和移除。右侧只命中 70。取消候选后 10 和 70 都保留。Ctrl 移除 70。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-09\">09～10<\/a><\/td>\n<td>再按中键完成选区，点“选择法向”。在左侧循环到 42 再回 21。中键确认参考，按“确定”。<\/td>\n<td>确认候选时工程版本不变。确定对齐时新增一次修改，仅 10 反转。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-11\">11～13<\/a><\/td>\n<td>保存重开、导出当前网格，执行 MCP 自测。<\/td>\n<td>对照 <a href=\"aligned.inp\">aligned.inp<\/a>。10 由 13、16、15、14 改为 13、14、15、16，其余四个单元连接不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"第二段--拖选形状和范围\">第二段 · 拖选形状和范围<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>本机判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BR-14\">14～17<\/a><\/td>\n<td>用 (−47, 25) 与 (−4, −25) 作矩形对角，正反拖动。依次切换“仅内部”“仅相交”“外部及相交”“仅外部”。<\/td>\n<td>默认“内部及相交”两次均为 10、21、42。其余四种依次为 10 和 42、仅 21、21 和 70、仅 70。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-18\">18<\/a><\/td>\n<td>恢复默认范围，从 (38, 14) 拖至 (48, 7)。<\/td>\n<td>位于 70 外接矩形内、三角形外，已选数为零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-19\">19～21<\/a><\/td>\n<td>圆形选“仅内部”，圆心 (−26, 0)，半径 24。切换到多边形、内部及相交，拖首边后 Esc。重画三角形 (−33, 26)、(−17, 26)、(−25, 31)，中键闭合。<\/td>\n<td>圆形只包含 42，取消未闭合多边形保留 42。闭合三角形只与外凸弧边区域 21 相交。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-22\">22～23<\/a><\/td>\n<td>关闭最近优先，Shift 点选 70，中键完成，全部反转。<\/td>\n<td>只改变 21 和 70。21 的边中点次序随角点反向。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-24\">24～26<\/a><\/td>\n<td>保存重开，导出并检查 <a href=\"flipped.inp\">flipped.inp<\/a>，执行 MCP 自测。<\/td>\n<td>70 的连接变为 17、19、18。50 仍为 20 至 27。反转编号与网格摘要均应和重开前相同。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复核范围\">复核范围<\/h2>\n<p>两份导出文件均需按编号核对 27 个节点、五个单元及 STACK 和 COVERED 的成员。MCP 读回 Parts 的 shell_normal_reversed 和 Mesh 的 inp_mesh_hash。临时预选、按键及焦点需要通过实录或实机复核。此处核对的是射线命中的不同深度、弧边轮廓投影和小样件。近邻像素容差、等深排序、强翘曲投影、多屏缩放及大网格性能仍需补测。<\/p>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在包含同版 <code>gmp_ise.exe<\/code> 与 <code>gmp_mcp.exe<\/code> 的解压目录中打开 PowerShell。打开其他工程前先保存工作。分别在两档系统缩放下运行。独立测试进程只使用新目录。记录显示缩放、屏幕尺寸、版本、日志和两段录像。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;layer_pick&#39;,&#39;layer_drag&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path $log -Pattern &quot;part_ui_e07_$case PASS&quot;)) {\n    throw &quot;核对 $case 日志 $log&quot;\n  }\n  Get-Content $log | Select-String &#39;E07BR|PASS|FAILED|MCP&#39;\n}\nRemove-Item Env:GMP_TOUR_REAL_CLICKS, Env:GMP_TOUR_STEP_FILTER, Env:GMP_SCREENSHOT_DIR<\/code><\/pre>\n", "drag": "<h1 id=\"e07br--遮挡候选切换与壳膜分层拖选\">E07BR · 遮挡候选切换与壳膜分层拖选<\/h1>\n<p><a href=\"index.html\">26 步分章实录<\/a> · <a href=\"checks.txt\">定向检查<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">MCP 只读复核<\/a> · <a href=\"../E01-Windows与Abaqus双端验收.md\">双端验收第 191 项<\/a><\/p>\n<h2 id=\"试样与入口\">试样与入口<\/h2>\n<p>两段分别从 <a href=\"Layers.inp\">Layers.inp<\/a> 原件开始，前一段的方向变化不带入后一段。文件 → 导入 → 模型，切到属性模块，选择指派 → 单元法向。使 +Z 朝向观察者。左侧三个单元自前向后为外凸弧边的 S8R 21、中层 M3D4 42、背向的 S4 10。右侧 C3D8 实体 50 完全挡住 M3D3 三角形 70。试样只含网格和集合，没有材料、截面或分析步。工作流检查会提示缺项，本次未提交求解。<\/p>\n<p>操作依据为 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm\">Abaqus/CAE 循环候选<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-picmulti.htm\">拖选多个对象<\/a>、<a href=\"https://aei.colorado.edu/v2016/books/usi/pt01ch06s03s05.html\">拖选范围<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm\">壳膜法向<\/a>。工具栏靶标图标切换“最近优先”。拖选按二维投影选取各层，与单击的最近优先开关独立。<\/p>\n<h2 id=\"第一段--单击与参考法向\">第一段 · 单击与参考法向<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>本机判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BR-01\">01～03<\/a><\/td>\n<td>单击左侧中心，按 Shift 单击右下实体，再点空白。关闭最近优先，把鼠标移回左侧中心。<\/td>\n<td>先选 21，不能加选实体背后的膜。清空后，预选同时显示三片青色轮廓及省略号。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-04\">04～05<\/a><\/td>\n<td>单击左侧中心，在视口右键菜单中选“下一个”。按提示区“上一个”两次，再按 Esc。<\/td>\n<td>由 21 到 42，再返回 21 并循环到 10。取消后已选数为零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-06\">06～08<\/a><\/td>\n<td>重新单击，按“上一个”，中键确认。Shift 加选中层并按“确定”，Ctrl 再移除。Shift 单击右侧 (20, −9)。再单击左侧并取消当前候选。<\/td>\n<td>中键只确认 10。中层能加入和移除。右侧只命中 70。取消候选后 10 和 70 都保留。Ctrl 移除 70。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-09\">09～10<\/a><\/td>\n<td>再按中键完成选区，点“选择法向”。在左侧循环到 42 再回 21。中键确认参考，按“确定”。<\/td>\n<td>确认候选时工程版本不变。确定对齐时新增一次修改，仅 10 反转。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-11\">11～13<\/a><\/td>\n<td>保存重开、导出当前网格，执行 MCP 自测。<\/td>\n<td>对照 <a href=\"aligned.inp\">aligned.inp<\/a>。10 由 13、16、15、14 改为 13、14、15、16，其余四个单元连接不变。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"第二段--拖选形状和范围\">第二段 · 拖选形状和范围<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>本机判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07BR-14\">14～17<\/a><\/td>\n<td>用 (−47, 25) 与 (−4, −25) 作矩形对角，正反拖动。依次切换“仅内部”“仅相交”“外部及相交”“仅外部”。<\/td>\n<td>默认“内部及相交”两次均为 10、21、42。其余四种依次为 10 和 42、仅 21、21 和 70、仅 70。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-18\">18<\/a><\/td>\n<td>恢复默认范围，从 (38, 14) 拖至 (48, 7)。<\/td>\n<td>位于 70 外接矩形内、三角形外，已选数为零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-19\">19～21<\/a><\/td>\n<td>圆形选“仅内部”，圆心 (−26, 0)，半径 24。切换到多边形、内部及相交，拖首边后 Esc。重画三角形 (−33, 26)、(−17, 26)、(−25, 31)，中键闭合。<\/td>\n<td>圆形只包含 42，取消未闭合多边形保留 42。闭合三角形只与外凸弧边区域 21 相交。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-22\">22～23<\/a><\/td>\n<td>关闭最近优先，Shift 点选 70，中键完成，全部反转。<\/td>\n<td>只改变 21 和 70。21 的边中点次序随角点反向。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07BR-24\">24～26<\/a><\/td>\n<td>保存重开，导出并检查 <a href=\"flipped.inp\">flipped.inp<\/a>，执行 MCP 自测。<\/td>\n<td>70 的连接变为 17、19、18。50 仍为 20 至 27。反转编号与网格摘要均应和重开前相同。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复核范围\">复核范围<\/h2>\n<p>两份导出文件均需按编号核对 27 个节点、五个单元及 STACK 和 COVERED 的成员。MCP 读回 Parts 的 shell_normal_reversed 和 Mesh 的 inp_mesh_hash。临时预选、按键及焦点需要通过实录或实机复核。此处核对的是射线命中的不同深度、弧边轮廓投影和小样件。近邻像素容差、等深排序、强翘曲投影、多屏缩放及大网格性能仍需补测。<\/p>\n<h2 id=\"windows-复测\">Windows 复测<\/h2>\n<p>在包含同版 <code>gmp_ise.exe<\/code> 与 <code>gmp_mcp.exe<\/code> 的解压目录中打开 PowerShell。打开其他工程前先保存工作。分别在两档系统缩放下运行。独立测试进程只使用新目录。记录显示缩放、屏幕尺寸、版本、日志和两段录像。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($case in &#39;layer_pick&#39;,&#39;layer_drag&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = &quot;part_ui_e07_$case&quot;\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $log = Join-Path $env:GMP_SCREENSHOT_DIR &#39;tour.log&#39;\n  $proc = Start-Process .\\gmp_ise.exe -Wait -PassThru -RedirectStandardError $log\n  if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path $log -Pattern &quot;part_ui_e07_$case PASS&quot;)) {\n    throw &quot;核对 $case 日志 $log&quot;\n  }\n  Get-Content $log | Select-String &#39;E07BR|PASS|FAILED|MCP&#39;\n}\nRemove-Item Env:GMP_TOUR_REAL_CLICKS, Env:GMP_TOUR_STEP_FILTER, Env:GMP_SCREENSHOT_DIR<\/code><\/pre>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

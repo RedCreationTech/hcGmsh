@@ -226,6 +226,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 188 | 按 [E07BO 复测说明](p0-e07bo/verification.md) 打开 [Fold.inp](p0-e07bo/Fold.inp)。见 [00:00.00～01:33.95](p0-e07bo/index.html#E07BO-01)。 | Windows 两档缩放。对照两端 0°、45°、46° 的选区，核对参考单元 11、两次选集、保存重开及 INP 节点顺序。 |
 | 189 | [E07BP 复测](p0-e07bp/verification.md) · [壳](p0-e07bp/Quadratic.inp)与[膜](p0-e07bp/Membrane.inp) · [00:00.00～01:39.05](p0-e07bp/index.html#E07BP-01) | Windows 两档缩放。核对 6、8、9 节点混排、外凸区域拾取、共边中点与角度选择、投影着色、反向前后连接及重开。 |
 | 190 | [E07BQ 复测](p0-e07bq/verification.md) · [壳与实体](p0-e07bq/Hybrid.inp) · [膜与实体](p0-e07bq/Skin.inp) · [00:00.00～01:39.40](p0-e07bq/index.html#E07BQ-01) | 两档缩放下点选实体和重合区。记录混合集 PATCH 的可选性和实际选中编号。核对反转、重开、实体连接及共享节点。 |
+| 191 | [E07BR 复测](p0-e07br/verification.md) · [三层壳膜](p0-e07br/Layers.inp) · [00:00.00～01:28.15](p0-e07br/index.html#E07BR-01) | 两档缩放。核对最近优先、候选深度顺序、中键与右键、实体背后选取、五种范围、圆形与多边形。比较反转编号和 INP。 |
 
 ## 3　交付记录
 
@@ -233,4 +234,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～190 逐行复制 | | | | 待验 |
+| 01～191 逐行复制 | | | | 待验 |

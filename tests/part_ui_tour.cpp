@@ -103,12 +103,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
+  const bool layerPick = batchB == 66, layerDrag = batchB == 67;
   const bool mixedShell = batchB == 64, mixedMembrane = batchB == 65;
   const bool mixedGrid = mixedShell || mixedMembrane;
   const bool quadraticShell = batchB == 62 || mixedShell, membrane = batchB == 63 || mixedMembrane;
   const bool curvedOrphan = quadraticShell || membrane;
   const bool orphanAngle = batchB == 60 || quadraticShell, orphanSet = batchB == 61 || membrane;
-  const bool properties = batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
+  const bool properties = layerPick || layerDrag || batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
   const bool conePoles = batchB == 52;
   const bool trimPoles = batchB == 53 || axisLabels;
   const bool shellDatum = batchB == 50;
@@ -123,7 +124,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -309,7 +310,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (mixedGrid                     ? "E07BQ"
+      qInfo().noquote() << (layerPick || layerDrag        ? "E07BR"
+                            : mixedGrid                     ? "E07BQ"
                             : curvedOrphan                  ? "E07BP"
                             : orphanAngle || orphanSet    ? "E07BO"
                             : sides || arrows             ? "E07BN"
@@ -2834,6 +2836,283 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         viewer_->render_window_->Render();
         wait(850);
       };
+      if (layerPick || layerDrag) {
+        const auto path = dir + "/Layers.gmp.yaml";
+        check(save_project(path), "prepare layers");
+        const QByteArray deck =
+            "*Node\n1,-48,-23,10\n2,-2,-23,10\n3,-2,23,10\n4,-48,23,10\n"
+            "5,-25,-23,10\n6,-2,0,10\n7,-25,33,10\n8,-48,0,10\n"
+            "9,-42,-14,0\n10,-10,-14,0\n11,-10,14,0\n12,-42,14,0\n"
+            "13,-45,-19,-20\n14,-6,-19,-20\n15,-6,19,-20\n16,-45,19,-20\n"
+            "17,13,-18,0\n18,51,-18,0\n19,13,18,0\n"
+            "20,10,-22,10\n21,54,-22,10\n22,54,22,10\n23,10,22,10\n"
+            "24,10,-22,18\n25,54,-22,18\n26,54,22,18\n27,10,22,18\n"
+            "*Element,type=S8R\n21,1,2,3,4,5,6,7,8\n"
+            "*Element,type=M3D4\n42,9,10,11,12\n"
+            "*Element,type=S4\n10,13,16,15,14\n"
+            "*Element,type=M3D3\n70,17,18,19\n"
+            "*Element,type=C3D8\n50,20,21,22,23,24,25,26,27\n"
+            "*Elset,elset=Stack\n10,21,42\n*Elset,elset=Covered\n50,70\n";
+        QFile input(dir + "/Layers.inp");
+        check(input.open(QIODevice::WriteOnly) &&
+                  input.write(deck) == deck.size(),
+              "write Layers");
+        input.close();
+        mark(layerPick ? "导入三层重叠壳膜和被实体遮住的三角膜"
+                       : "打开同一份混合网格，进入单元法向指派");
+        findChild<QAction *>("importModel")->trigger();
+        wait(700);
+        auto fileDialog =
+            qobject_cast<QFileDialog *>(widget("modelFileDialog"));
+        fileDialog->setDirectory(dir);
+        field("fileNameEdit", "Layers.inp");
+        wait(890);
+        check(QMetaObject::invokeMethod(fileDialog, "accept"), "import");
+        wait(790);
+        button("inpModelOk");
+        wait(900);
+        auto part = [&] { return find_root_item("Parts")->child(0); };
+        auto mesh = [&] { return find_root_item("Mesh")->child(0); };
+        check(part() && mesh() && mesh_snapshot_.element_count == 5,
+              "Layers import");
+        const auto original = mesh_snapshot_.mesh_sha256;
+        model_tree_->setCurrentItem(part());
+        module_tabs_->setCurrentIndex(2);
+        wait(640);
+        button("elementNormal");
+        planarCamera(true);
+        const auto version = model_session_.revision();
+        auto closest = qobject_cast<QToolButton *>(widget("shellClosest"));
+        check(closest && closest->isChecked() && !closest->icon().isNull() &&
+                  combo("shellDragRule")->currentIndex() == 1,
+              "selection defaults");
+        auto pos = [&](double x, double y) {
+          auto r = viewer_->renderer_;
+          r->SetWorldPoint(x, y, 0., 1.);
+          r->WorldToDisplay();
+          auto q = r->GetDisplayPoint();
+          auto size = viewer_->render_window_->GetSize();
+          return QPoint(
+              qRound(q[0] * surface->width() / size[0]),
+              qRound((size[1] - 1 - q[1]) * surface->height() / size[1]));
+        };
+        auto expect = [&](QString text) {
+          wait(740);
+          auto actual = findChild<QLabel *>("operationHint")->text();
+          check(actual.contains(text + " ·"), text + " / " + actual);
+          qInfo().noquote() << "E07BR prompt" << actual;
+        };
+        auto pick = [&](QPoint p, Qt::KeyboardModifiers keys = Qt::NoModifier) {
+          pointer = mapFromGlobal(surface->mapToGlobal(p));
+          for (auto type :
+               {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, p, surface->mapToGlobal(p), Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton
+                                                           : Qt::NoButton,
+                          keys);
+            QApplication::sendEvent(surface, &e);
+          }
+        };
+        auto escape = [&] {
+          QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(surface, &key);
+          wait(450);
+        };
+        auto ink = [&](QString id) {
+          auto view = widget("partOperationOverlay")->grab().toImage();
+          int n = 0;
+          for (int y = 0; y < view.height(); ++y)
+            for (int x = 0; x < view.width(); ++x) {
+              auto c = view.pixelColor(x, y);
+              if (c.alpha() > 160 && c.blue() > 210 && c.green() > 210 &&
+                  c.red() < 80)
+                ++n;
+            }
+          check(n > 110, "candidate overlay " + id);
+          qInfo().noquote() << "E07BR overlay" << id << n;
+          return n;
+        };
+        auto center = pos(-25, 0), hidden = pos(20, -9);
+        if (layerPick) {
+          mark("最近优先只取前层，灰色实体挡住右侧膜");
+          pick(center);
+          expect("编号 21");
+          pick(hidden, Qt::ShiftModifier);
+          expect("编号 21");
+          pick(pos(0, 33));
+          expect("已选 0");
+          mark("关闭最近优先，移到三层重叠区查看预选轮廓");
+          button("shellClosest");
+          mouse(surface, center, QEvent::MouseMove, Qt::NoButton, Qt::NoButton);
+          wait(980);
+          auto all = ink("all");
+          mark("单击从最近的 21 开始，用右键菜单预览 42");
+          pick(center);
+          expect("1 / 3 · 单元 21");
+          auto first = ink("front");
+          click(surface, center, Qt::RightButton);
+          wait(600);
+          auto menu = qobject_cast<QMenu *>(widget("shellCandidateMenu"));
+          check(menu && menu->actions().size() == 3 &&
+                    menu->actions()[1]->text() == "下一个",
+                "cycle menu");
+          auto next = menu->actions()[1];
+          menu->setActiveAction(next);
+          wait(690);
+          click(menu, menu->actionGeometry(next).center());
+          expect("2 / 3 · 单元 42");
+          check(all > first && first > ink("middle"), "preview outlines");
+          mark("回到前层，再向前循环至最深的 10，取消候选");
+          button("shellPrevious");
+          button("shellPrevious");
+          expect("3 / 3 · 单元 10");
+          escape();
+          expect("已选 0");
+          mark("重新选最深层，按中键只确认候选");
+          pick(center);
+          button("shellPrevious");
+          doneTool();
+          expect("编号 10");
+          mark("Shift 加选中层，Ctrl 再移除，原选区不变");
+          pick(center, Qt::ShiftModifier);
+          button("shellNext");
+          button("shellAccept");
+          expect("编号 10、42");
+          pick(center, Qt::ControlModifier);
+          button("shellNext");
+          doneTool();
+          expect("编号 10");
+          mark("穿过实体加选 70，点取消保留已有选区");
+          pick(hidden, Qt::ShiftModifier);
+          expect("编号 10、70");
+          pick(center);
+          button("opCancel");
+          expect("编号 10、70");
+          pick(hidden, Qt::ControlModifier);
+          expect("编号 10");
+          mark("中键结束选区，选择法向，循环查看参考单元");
+          doneTool();
+          button("shellSelectNormal");
+          pick(center);
+          button("shellNext");
+          expect("2 / 3 · 单元 42");
+          button("shellPrevious");
+          doneTool();
+          expect("参考单元 21");
+        } else {
+          auto drag = [&](QPoint a, QPoint b) {
+            mouse(surface, a, QEvent::MouseButtonPress, Qt::LeftButton,
+                  Qt::LeftButton);
+            mouse(surface, b, QEvent::MouseMove, Qt::NoButton, Qt::LeftButton);
+            wait(710);
+            mouse(surface, b, QEvent::MouseButtonRelease, Qt::LeftButton,
+                  Qt::NoButton);
+          };
+          auto a = pos(-47, 25), b = pos(-4, -25);
+          mark("默认内部及相交，正反两次拖动都选三层");
+          drag(a, b);
+          expect("编号 10、21、42");
+          drag(b, a);
+          expect("编号 10、21、42");
+          mark("仅内部保留两层，切到仅相交只选外层");
+          select("shellDragRule", 0);
+          drag(a, b);
+          expect("编号 10、42");
+          select("shellDragRule", 2);
+          drag(a, b);
+          expect("编号 21");
+          mark("外部及相交选两片，仅外部只剩被遮挡的 70");
+          select("shellDragRule", 3);
+          drag(a, b);
+          expect("编号 21、70");
+          select("shellDragRule", 4);
+          drag(a, b);
+          expect("编号 70");
+          mark("框住三角膜包围盒的空角，检查没有误选");
+          select("shellDragRule", 1);
+          drag(pos(38, 14), pos(48, 7));
+          expect("已选 0");
+          mark("改用圆形，仅内部只选中层 42");
+          select("shellDragShape", 1);
+          select("shellDragRule", 0);
+          drag(pos(-26, 0), pos(-2, 0));
+          expect("编号 42");
+          mark("拖多边形首边，按 Esc 放弃，保留 42");
+          select("shellDragShape", 2);
+          select("shellDragRule", 1);
+          drag(pos(-33, 26), pos(-17, 26));
+          escape();
+          expect("编号 42");
+          mark("沿弧边内部画三角形，中键闭合，只选中 21");
+          drag(pos(-33, 26), pos(-17, 26));
+          pick(pos(-25, 31));
+          wait(780);
+          doneTool();
+          expect("编号 21");
+          mark("关闭最近优先，Shift 加选实体背后的 70");
+          button("shellClosest");
+          pick(hidden, Qt::ShiftModifier);
+          expect("编号 21、70");
+          doneTool();
+        }
+        check(model_session_.revision() == version &&
+                  original == mesh_snapshot_.mesh_sha256,
+              "premature write");
+        mark(layerPick ? "确定参考方向，仅反转最深层的 10"
+                       : "全部反转，检查弧边壳和被遮挡的三角膜");
+        button(layerPick ? "shellConfirmNormal" : "shellFlipAll");
+        wait(1100);
+        doneTool();
+        check(!closest->isVisible() && model_session_.revision() == version + 1,
+              "selection toolbar or revision");
+        const auto hash = mesh_snapshot_.mesh_sha256;
+        auto verify = [&] {
+          auto flips = rpcFields("Parts", key(part()))["shell_normal_reversed"]
+                           .toObject();
+          auto data = rpcFields("Mesh", key(mesh()));
+          check(hash != original && data["inp_mesh_hash"].toString() == hash &&
+                    hash == mesh_snapshot_.mesh_sha256 &&
+                    flips.keys() == (layerPick ? QStringList{"10"}
+                                               : QStringList{"21", "70"}),
+                "layers metadata");
+          for (auto f : flips)
+            check(f.toBool(), "inactive reversal");
+          qInfo().noquote() << "E07BR MCP" << flips.keys().join(",") << hash;
+        };
+        verify();
+        mark("保存重开，核对 MCP 反转记录与网格摘要");
+        check(save_project(path) && load_project(path), "reopen Layers");
+        wait(1080);
+        verify();
+        mark("导出当前 INP，逐个核对五个单元的连接");
+        findChild<QAction *>("exportPart")->trigger();
+        wait(700);
+        select("exchangeKind", 4);
+        auto list = combo("exchangeSource");
+        select("exchangeSource", list->findText(mesh()->text(0)));
+        field("exchangePath", dir + "/changed.inp");
+        wait(680);
+        button("exportFile");
+        wait(900);
+        QFile output(dir + "/changed.inp");
+        check(output.open(QIODevice::ReadOnly), "export Layers");
+        auto bytes = output.readAll();
+        check(bytes.contains(layerPick ? "10, 13, 14, 15, 16\n"
+                                       : "10, 13, 16, 15, 14\n") &&
+                  bytes.contains(layerPick ? "21, 1, 2, 3, 4, 5, 6, 7, 8\n"
+                                           : "21, 1, 4, 3, 2, 8, 7, 6, 5\n") &&
+                  bytes.contains(layerPick ? "70, 17, 18, 19\n"
+                                           : "70, 17, 19, 18\n") &&
+                  bytes.contains("42, 9, 10, 11, 12\n") &&
+                  bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n"),
+              "mixed output " + QString::fromUtf8(bytes));
+        button("caeClose");
+        qInfo("E07BR PASS selection, revision, connectivity and MCP");
+        mcpCheck();
+        qInfo("%s PASS",
+              layerPick ? "part_ui_e07_layer_pick" : "part_ui_e07_layer_drag");
+        return;
+      }
       if (orphanAngle || orphanSet) {
         const auto path = dir + "/Folded.gmp.yaml";
         check(save_project(path), "prepare shell project");

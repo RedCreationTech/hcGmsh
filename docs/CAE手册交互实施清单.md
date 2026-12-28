@@ -119,6 +119,7 @@
 | A113 | P1 [独立壳单元法向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) | 逐个、按夹角或通过集选择单元，中键后全部反转或选参考单元并确认。 | [E07BO](p0-e07bo/verification.md) 已验 S3、S4、S4R，膜、高阶、装配及双端待核 |
 | A114 | P1 [壳与膜法向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) · [壳单元](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEELMRefMap/simaelm-r-shellgeneral.htm) · [膜单元](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-r-membranelibrary.htm) | 从外凸弧边内点选，按角度扩选、参考法向对齐和按集反向。复查中心点和边中点。 | [E07BP](p0-e07bp/verification.md) 已验二次壳与膜各三种，其他膜类型、跨端夹角规则与求解待核 |
 | A115 | P1 [壳膜法向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) · [三维实体单元](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEELMRefMap/simaelm-r-3delem.htm) | 保留同一部件中的实体，按角度或集合选取壳膜，检查反向前后的实体连接。 | [E07BQ](p0-e07bq/verification.md) 已验两组混合样件，混合集过滤、遮挡拾取与颜色待双端复核 |
+| A116 | P1 [循环候选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-piccycle.htm) · [拖选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-picmulti.htm) · [五种范围](https://aei.colorado.edu/v2016/books/usi/pt01ch06s03s05.html) | 在重叠的壳与膜之间循环选择，确认前不提交。按不同形状和范围穿透拖选。 | [E07BR](p0-e07br/verification.md) 已验法向编辑与参考选择，等深排序、近邻容差及实机对照待验 |
 
 ## 后续核验范围
 

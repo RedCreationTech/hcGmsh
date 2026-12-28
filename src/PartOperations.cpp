@@ -1,23 +1,25 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "CaeGeometry.h"
-#include "OrphanShell.h"
-#include "gmp/MoosePanel.h"
-#include "MachiningProfile.h"
+#include "FeaturePreviewMesh.h"
 #include "InstanceBoundary.h"
+#include "MachiningProfile.h"
+#include "OrphanShell.h"
 #include "PlasticEditor.h"
 #include "PlasticKeywords.h"
+#include "RevolutionButton.h"
+#include "RevolutionSection.h"
 #include "SectionProfile.h"
+#include "ShellSelection.h"
+#include "SketchAxis.h"
 #include "SketchJunctions.h"
 #include "SketchSections.h"
 #include "SketchSpline.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
+#include "gmp/MoosePanel.h"
 #include "gmp/OccBridge.h"
-#include "RevolutionSection.h"
-#include "RevolutionButton.h"
-#include "SketchAxis.h"
 #include "gmp/PropertyEditor.h"
 #include "gmp/VtkViewer.h"
 #include <BRepAdaptor_Curve.hxx>
@@ -27,12 +29,12 @@
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBndLib.hxx>
-#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -59,24 +61,23 @@
 #include <TopoDS_Compound.hxx>
 #include <exception>
 #include <gmsh.h>
-#include "FeaturePreviewMesh.h"
 #include <gp_Lin.hxx>
 #include <gp_Pln.hxx>
 #include <unordered_set>
 #include <vtkActor.h>
 #include <vtkCamera.h>
+#include <vtkCellArray.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
-#include <vtkIntArray.h>
 #include <vtkDataSetMapper.h>
-#include <vtkExtractCells.h>
 #include <vtkDataSetSurfaceFilter.h>
+#include <vtkExtractCells.h>
 #include <vtkFeatureEdges.h>
-#include <vtkProperty.h>
-#include <vtkPolyDataMapper.h>
-#include <vtkPolyData.h>
-#include <vtkCellArray.h>
 #include <vtkGenericOpenGLRenderWindow.h>
+#include <vtkIntArray.h>
+#include <vtkPolyData.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
 #include <vtkRenderer.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -493,6 +494,9 @@ class PartOperations final : public QWidget {
       if (shellMesh.curved || !shellMesh.solidCells.empty())
         vtkMapper::SetResolveCoincidentTopology(priorOffsetMode);
       shellMesh = {};
+      shellSelectionState = {};
+      if (shellToolbar)
+        shellToolbar->hide();
       directionSetMode = false;
       elementDisplay = ElementDisplay::Off;
       clearDirectionActors();
@@ -5993,19 +5997,17 @@ class PartOperations final : public QWidget {
     if (meshShell() && phase == Assign) {
       if (shellStep != ShellStep::Pick)
         return;
-      if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
-        selected.clear();
-      for (int id : shellMesh.faces.keys()) {
-        auto bounds = shellOutline(id).boundingRect();
-        if (cursor.x() >= start.x() ? box.contains(bounds)
-                                    : box.intersects(bounds)) {
-          if (mods.testFlag(Qt::ControlModifier))
-            selected.remove(id);
-          else
-            selected.insert(id);
-        }
+      auto &s = shellSelectionState;
+      if (directionSetMode)
+        return;
+      if (dragShape->currentIndex() == 2) {
+        parentWidget()->setFocus(Qt::OtherFocusReason);
+        s.polygon << start << cursor;
+        say("单击续点 · 中键闭合多边形 · Esc 放弃");
+      } else {
+        selectShellArea(s.outline(dragShape->currentIndex(), start, cursor),
+                        s.modifiers);
       }
-      shellPrompt(ShellStep::Pick);
       return;
     }
     if (orphan && phase == Assign) {
@@ -6299,29 +6301,27 @@ class PartOperations final : public QWidget {
       break;
     case Cells:
     case Assign: {
-      int id = cellAt(pos);
-      if (meshShell() && !id) {
-        shellPrompt(shellStep);
+      if (meshShell()) {
+        if (shellStep == ShellStep::Method ||
+            (directionSetMode && shellStep == ShellStep::Pick))
+          return;
+        if (closestShell->isChecked())
+          acceptShell(cellAt(pos), mods);
+        else {
+          auto hits = shellHits(pos);
+          if (hits.size() < 2)
+            acceptShell(hits.value(0), mods);
+          else {
+            shellSelectionState.candidates = hits;
+            shellSelectionState.modifiers = mods;
+            shellSelectionState.index = 0;
+            shellPrompt(shellStep);
+          }
+        }
         return;
       }
+      int id = cellAt(pos);
       require(id > 0, "请在部件上选择区域");
-      if (meshShell()) {
-        if (shellStep == ShellStep::Reference) {
-          referenceLabel = id;
-          shellPrompt(shellStep);
-        } else if (shellStep == ShellStep::Pick) {
-          if (mods.testFlag(Qt::ControlModifier))
-            selected.remove(id);
-          else if (mods.testFlag(Qt::ShiftModifier))
-            selected.insert(id);
-          else if (pickMethod->currentIndex())
-            selected = shellMesh.connected(id, angleLimit->value());
-          else
-            selected = {id};
-          shellPrompt(shellStep);
-        }
-        break;
-      }
       if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
         selected.clear();
       pickMember(id, !mods.testFlag(Qt::ControlModifier));
@@ -6424,6 +6424,11 @@ class PartOperations final : public QWidget {
     }
     if (e->type() == QEvent::Resize)
       setGeometry(parentWidget()->rect());
+    if (e->type() == QEvent::Leave && meshShell()) {
+      shellSelectionState.preview.clear();
+      hover = 0;
+      update();
+    }
     if (e->type() == QEvent::Wheel || e->type() == QEvent::MouseMove)
       if (phase != Idle || failed || w->module_tabs_->currentIndex() == 2 ||
           (w->module_tabs_->currentIndex() == 1 && root("Datums") &&
@@ -6431,6 +6436,8 @@ class PartOperations final : public QWidget {
         update();
     if (elementDisplay != ElementDisplay::Off && e->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+      if (abortShellChoice())
+        return true;
       cancel();
       return true;
     }
@@ -6469,6 +6476,8 @@ class PartOperations final : public QWidget {
         m->modifiers().testFlag(Qt::ControlModifier))
       return false;
     cursor = m->position();
+    if (meshShell() && shellMouse(m))
+      return true;
     if (QLineF(cursor, layerPoint).length() >= 5)
       pickLayer = 0;
     if (e->type() == QEvent::MouseMove) {
@@ -7890,26 +7899,219 @@ class PartOperations final : public QWidget {
     return orphan && elementDisplay == ElementDisplay::Shell;
   }
 
+  ShellSelection shellSelectionState;
+  QToolBar *shellToolbar = nullptr;
+  QComboBox *dragShape = nullptr, *dragRule = nullptr;
+  QToolButton *closestShell = nullptr;
+  QPushButton *previousHit, *nextHit, *acceptHit;
+  void prepareShellTools() {
+    if (!shellToolbar) {
+      shellToolbar = new QToolBar("选择", w);
+      shellToolbar->setObjectName("shellSelectionTools");
+      shellToolbar->setMovable(false);
+      shellToolbar->setFloatable(false);
+      shellToolbar->addWidget(new QLabel("  选择单元  "));
+      dragShape = new QComboBox;
+      dragShape->setObjectName("shellDragShape");
+      dragShape->setAccessibleName("拖选形状");
+      dragShape->addItems({"矩形", "圆形", "多边形"});
+      dragShape->setToolTip(
+          "矩形拖对角，圆形拖半径，多边形拖首边后单击续点，中键闭合");
+      shellToolbar->addWidget(dragShape);
+      dragRule = new QComboBox;
+      dragRule->setObjectName("shellDragRule");
+      dragRule->setAccessibleName("拖选范围");
+      dragRule->addItems(
+          {"仅内部", "内部及相交", "仅相交", "外部及相交", "仅外部"});
+      dragRule->setCurrentIndex(1);
+      dragRule->setToolTip("按投影轮廓穿透选择所有层的壳与膜单元");
+      shellToolbar->addWidget(dragRule);
+      closestShell = new QToolButton;
+      closestShell->setObjectName("shellClosest");
+      closestShell->setAccessibleName("最近优先");
+      closestShell->setToolTip(
+          "选择最靠近屏幕的单元 · 关闭后可逐层确认被遮挡的壳与膜");
+      closestShell->setIcon(icons::toolbar("pick"));
+      closestShell->setCheckable(true);
+      closestShell->setChecked(true);
+      shellToolbar->addWidget(closestShell);
+      auto reset = [this] {
+        if (!abortShellChoice()) {
+          hover = 0;
+          shellSelectionState.preview.clear();
+          dragStart.reset();
+          update();
+        }
+      };
+      connect(closestShell, &QToolButton::toggled, this, reset);
+      for (auto c : {dragRule, dragShape})
+        connect(c, &QComboBox::currentIndexChanged, this, reset);
+      w->addToolBar(Qt::TopToolBarArea, shellToolbar);
+    }
+    shellToolbar->show();
+  }
+  QList<int> shellHits(QPointF point) const {
+    auto a = unproject(point, 0), b = unproject(point, 1);
+    double from[] = {a.X(), a.Y(), a.Z()}, to[] = {b.X(), b.Y(), b.Z()};
+    return shellSelectionState.hits(from, to);
+  }
+  void cycleShell(int delta) {
+    auto &s = shellSelectionState;
+    const int n = int(s.candidates.size());
+    if (!n)
+      return;
+    parentWidget()->setFocus(Qt::OtherFocusReason);
+    s.index = (s.index + delta + n) % n;
+    say(QString("候选 %1 / %2 · 单元 %3 · 中键确认")
+            .arg(s.index + 1)
+            .arg(n)
+            .arg(s.candidates[s.index]));
+    update();
+  }
+  bool abortShellChoice() {
+    auto &s = shellSelectionState;
+    if (!meshShell() ||
+        (s.candidates.isEmpty() && s.polygon.isEmpty() && !dragStart))
+      return false;
+    s.candidates.clear();
+    s.polygon.clear();
+    dragStart.reset();
+    shellPrompt(shellStep);
+    return true;
+  }
+  void acceptShell(int id, Qt::KeyboardModifiers mods) {
+    shellSelectionState.candidates.clear();
+    if (shellStep == ShellStep::Reference) {
+      if (id)
+        referenceLabel = id;
+    } else if (shellStep == ShellStep::Pick) {
+      if (!id) {
+        if (!(mods & (Qt::ShiftModifier | Qt::ControlModifier)))
+          selected.clear();
+      } else if (mods.testFlag(Qt::ControlModifier))
+        selected.remove(id);
+      else if (mods.testFlag(Qt::ShiftModifier))
+        selected.insert(id);
+      else if (pickMethod->currentIndex())
+        selected = shellMesh.connected(id, angleLimit->value());
+      else
+        selected = {id};
+    }
+    shellPrompt(shellStep);
+  }
+  void confirmShellCandidate() {
+    auto &s = shellSelectionState;
+    if (!s.candidates.isEmpty())
+      acceptShell(s.candidates[s.index], s.modifiers);
+  }
+  void selectShellArea(const QPainterPath &area, Qt::KeyboardModifiers keys) {
+    if (area.simplified().isEmpty()) {
+      say("拖选区域没有面积，请重新选择");
+      return;
+    }
+    if (!(keys & (Qt::ShiftModifier | Qt::ControlModifier)))
+      selected.clear();
+    for (auto it = shellMesh.faces.cbegin(); it != shellMesh.faces.cend();
+         ++it) {
+      if (!ShellSelection::matches(area, shellOutline(it.key()),
+                                   dragRule->currentIndex()))
+        continue;
+      if (keys.testFlag(Qt::ControlModifier))
+        selected.remove(it.key());
+      else
+        selected.insert(it.key());
+    }
+    shellPrompt(ShellStep::Pick);
+  }
+  bool shellMouse(QMouseEvent *m) {
+    auto &s = shellSelectionState;
+    bool press = m->type() == QEvent::MouseButtonPress;
+    if (!s.candidates.empty()) {
+      if (press && m->button() == Qt::MiddleButton)
+        confirmShellCandidate();
+      else if (press && m->button() == Qt::RightButton) {
+        auto menu = new QMenu(parentWidget());
+        menu->setObjectName("shellCandidateMenu");
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto b : {previousHit, nextHit, acceptHit})
+          menu->addAction(b->text(), b, &QPushButton::click);
+        menu->popup(m->globalPosition().toPoint());
+      }
+      return true;
+    }
+    if (!s.polygon.isEmpty()) {
+      if (press && m->button() == Qt::LeftButton && cursor != s.polygon.last())
+        s.polygon << cursor;
+      if (press && m->button() == Qt::MiddleButton) {
+        safe([this] { completeSelection(); });
+      }
+      update();
+      return true;
+    }
+    if (shellStep == ShellStep::Method ||
+        (shellStep == ShellStep::Pick && directionSetMode))
+      return false;
+    if (press && m->button() == Qt::LeftButton) {
+      parentWidget()->setFocus(Qt::OtherFocusReason);
+      s.preview.clear();
+      hover = 0;
+      s.modifiers = m->modifiers();
+    }
+    if (m->type() == QEvent::MouseMove && !dragStart &&
+        !closestShell->isChecked()) {
+      s.preview = shellHits(cursor);
+      hover = 0;
+      update();
+      return true;
+    }
+    return false;
+  }
   void shellPrompt(ShellStep step) {
     shellStep = step;
     const bool active = meshShell() && phase == Assign;
-    const bool picking = active && step == ShellStep::Pick;
+    const bool cycling = active && !shellSelectionState.candidates.isEmpty();
+    const bool picking = active && !cycling && step == ShellStep::Pick;
+    for (auto b : {previousHit, nextHit, acceptHit})
+      b->setVisible(cycling);
+    shellSelectionState.preview.clear();
+    if (active)
+      hover = 0;
+    if (shellToolbar) {
+      closestShell->setEnabled(
+          active && !cycling &&
+          (step == ShellStep::Reference || (picking && !directionSetMode)));
+      dragRule->setEnabled(picking && !directionSetMode);
+      dragShape->setEnabled(picking && !directionSetMode);
+    }
     pickMethod->setVisible(picking && !directionSetMode);
     angleLimit->setVisible(picking && !directionSetMode &&
                            pickMethod->currentIndex());
     flipAll->setVisible(active && step == ShellStep::Method);
     selectNormal->setVisible(active && step == ShellStep::Method);
-    confirmNormal->setVisible(active && step == ShellStep::Reference);
+    confirmNormal->setVisible(active && !cycling &&
+                              step == ShellStep::Reference);
     confirmNormal->setEnabled(referenceLabel > 0);
     if (!active)
       return;
     sets->setVisible(picking);
     done->setVisible(picking);
-    if (picking)
-      say(QString("选择要反向的%1 · 已选 %2 · 中键完成")
+    if (cycling) {
+      cycleShell(0);
+      return;
+    }
+    if (picking) {
+      QStringList ids;
+      if (selected.size() <= 4) {
+        auto values = selected.values();
+        std::sort(values.begin(), values.end());
+        for (auto id : values)
+          ids << QString::number(id);
+      }
+      say(QString("选择要反向的%1 · 已选 %2%3 · 中键完成")
               .arg(shellMesh.surfaceLabel)
-              .arg(selected.size()));
-    else if (step == ShellStep::Method)
+              .arg(selected.size())
+              .arg(ids.isEmpty() ? QString() : " · 编号 " + ids.join("、")));
+    } else if (step == ShellStep::Method)
       say(QString("已选 %1 个%2 · 选择反向方式")
               .arg(selected.size())
               .arg(shellMesh.surfaceLabel));
@@ -7962,6 +8164,7 @@ class PartOperations final : public QWidget {
     surface->SetPoints(shellMesh.curved ? samples.GetPointer() : source);
     surface->SetPolys(polys);
     surface->GetCellData()->AddArray(labels);
+    shellSelectionState.setSurface(surface);
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(surface);
     mapper->ScalarVisibilityOff();
@@ -8205,8 +8408,28 @@ class PartOperations final : public QWidget {
         p.drawPolygon(shellOutline(referenceLabel));
       if (hover && !selected.contains(hover))
         p.drawPolygon(shellOutline(hover));
-      if (dragStart)
-        p.drawRect(QRectF(*dragStart, cursor).normalized());
+      auto &s = shellSelectionState;
+      for (int id : std::as_const(s.preview))
+        p.drawPolygon(shellOutline(id));
+      if (s.preview.size() > 1) {
+        p.setPen(QPen(Qt::black, 5, Qt::SolidLine, Qt::RoundCap));
+        for (int i = 0; i < 3; ++i)
+          p.drawPoint(cursor + QPointF(12 + 6 * i, 6));
+      }
+      if (!s.candidates.isEmpty()) {
+        p.setBrush(QColor(0, 230, 255, 55));
+        p.drawPolygon(shellOutline(s.candidates[s.index]));
+        p.setPen(Qt::white);
+        p.drawText(QPoint(12, height() - 16),
+                   QString("单元 %1").arg(s.candidates[s.index]));
+      }
+      if ((dragStart || !s.polygon.isEmpty()) && shellStep == ShellStep::Pick &&
+          dragShape) {
+        p.setPen(QPen(QColor("#0059ac"), 2, Qt::DashLine));
+        p.setBrush(QColor(26, 121, 218, 45));
+        p.drawPath(s.outline(dragShape->currentIndex(),
+                             dragStart.value_or(cursor), cursor));
+      }
       return;
     }
     for (int i = 1; i <= regions.Extent(); ++i) {
@@ -8277,6 +8500,8 @@ class PartOperations final : public QWidget {
       elementDisplay = ElementDisplay::Shell;
       hideDirectionSource();
       showOrphanSides();
+      if (edit)
+        prepareShellTools();
       phaseTo(edit ? Assign : Inspect,
               edit ? "选择要反向的" + shellMesh.surfaceLabel + " · 中键完成"
                    : shellMesh.surfaceLabel +
@@ -9187,6 +9412,17 @@ class PartOperations final : public QWidget {
     accept(l, "previewClose", [this] { cancel(); }, "关闭");
   }
   void completeSelection() {
+    if (meshShell() && !shellSelectionState.polygon.empty()) {
+      auto &s = shellSelectionState;
+      QPainterPath path;
+      path.addPolygon(s.polygon);
+      path.closeSubpath();
+      require(s.polygon.size() >= 3 && !path.simplified().isEmpty(),
+              "多边形至少需要三个不共线的顶点 · Esc 放弃");
+      s.polygon.clear();
+      selectShellArea(path, s.modifiers);
+      return;
+    }
     if (phase == PathFaces) {
       require(!pathFaces.empty(), "请选择待切分的平面");
       phaseTo(PathPoints, "选择路径起点");
@@ -9275,6 +9511,7 @@ class PartOperations final : public QWidget {
     accept(l, "assignOk", [=] { assignTo(c->currentText()); });
   }
   void chooseSet() {
+    abortShellChoice();
     if (elementDisplay != ElementDisplay::Off) {
       directionSetMode = true;
       sets->setText("在视口中选择");
@@ -10035,7 +10272,10 @@ public:
               [this, callback] { safe(callback); });
       return b;
     };
-    button("opCancel", "取消", [this] { cancel(); });
+    button("opCancel", "取消", [this] {
+      if (!abortShellChoice())
+        cancel();
+    });
     back = button("opBack", "上一步", [this] { backStep(); });
     hint = new QLabel;
     hint->setObjectName("operationHint");
@@ -10167,6 +10407,10 @@ public:
       }
       split();
     });
+    previousHit = button("shellPrevious", "上一个", [this] { cycleShell(-1); });
+    nextHit = button("shellNext", "下一个", [this] { cycleShell(1); });
+    acceptHit =
+        button("shellAccept", "确定", [this] { confirmShellCandidate(); });
     pickMethod = new QComboBox;
     pickMethod->setObjectName("shellPickMethod");
     pickMethod->addItems({"逐个选择", "按角度"});
