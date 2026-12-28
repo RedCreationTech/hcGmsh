@@ -163,7 +163,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "element_probe",
                               "node_probe",
                               "shell_probe",
-                              "recovery"}[scenario],
+                              "recovery",
+                              "feature_edges"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -195,7 +196,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 97   ? "E06BA"
+      qInfo().noquote() << (scenario == 98   ? "E04W"
+                            : scenario == 97 ? "E06BA"
                             : scenario == 96 ? "E06AZ"
                             : scenario == 95 ? "E06AY"
                             : scenario == 94 ? "E06AX"
@@ -457,7 +459,7 @@ $EndElements
     if (scenario == 2)
       add_child_item(find_root_item("Assembly"), "Block-1", "Assembly", d);
     model_tree_->setCurrentItem(find_root_item("Parts")->child(0));
-  } else {
+  } else if (scenario != 98) {
     viewer_->set_mesh_file(mesh);
     upsert_mesh_item(mesh);
     moose_panel_->set_mesh_path(mesh);
@@ -11540,7 +11542,8 @@ $EndElements
       scenario == 29 || scenario == 30 || scenario == 31 || scenario == 32 ||
       scenario == 33 || scenario == 34 || scenario == 35 || scenario == 36 ||
       scenario == 37 || scenario == 38 || scenario == 39 || scenario == 40 ||
-      scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45) {
+      scenario == 41 || scenario == 42 || scenario == 44 || scenario == 45 ||
+      scenario == 98) {
     project_path_ = dir + "/Motion.gmp.yaml";
     check(save_project(project_path_), "displacement project");
     auto importDeck = [&](QString folder, QString file) {
@@ -11552,9 +11555,10 @@ $EndElements
       check(QMetaObject::invokeMethod(dialog, "accept"), "select displacement");
       wait(950);
     };
-    if (scenario >= 23 && scenario <= 27) {
-      const bool quadratic = scenario == 26 || scenario == 27;
-      const bool hex20 = scenario == 27;
+    const bool features = scenario == 98;
+    if ((scenario >= 23 && scenario <= 27) || features) {
+      const bool hex20 = scenario == 27 || features;
+      const bool quadratic = scenario == 26 || hex20;
       if (quadratic) {
         mark(hex20
                  ? "导入 e05-c3d20.inp，八个二阶六面体，81 个节点。源模量选 MPa"
@@ -11625,6 +11629,83 @@ $EndElements
         click(join, {9, join->height() / 2});
         button("caeClose");
       }
+      auto topPoint = [&](double x, double y) {
+        auto r = viewer_->renderer_;
+        auto view = viewer_->vtk_widget_;
+        r->SetWorldPoint(x, y, 2, 1);
+        r->WorldToDisplay();
+        auto pt = r->GetDisplayPoint();
+        auto sz = r->GetSize();
+        return QPoint(qRound(pt[0] * view->width() / sz[0]),
+                      qRound((sz[1] - 1 - pt[1]) * view->height() / sz[1]));
+      };
+      auto limit = [&](QString key, double value) {
+        auto spin = qobject_cast<QDoubleSpinBox *>(get(key));
+        check(spin->minimum() == 0 && spin->maximum() == 90, "pick range");
+        spin->setValue(value);
+        wait(540);
+      };
+      if (features) {
+        mark("网格验证 → 单元面，按角度选择顶层四个单元");
+        module(9);
+        button("stageTool_top");
+        button("stageTool_fit");
+        button("meshVerify");
+        auto tested = [&](const QStringList &expected) {
+          auto text = qobject_cast<QLabel *>(get("verifyPrompt"))->text();
+          auto highlighted =
+              viewer_->property("verifyHighlighted").toStringList();
+          highlighted.sort();
+          check(
+              text.contains(QString("已选择 %1 个单元").arg(expected.size())) &&
+                  highlighted == expected,
+              "selection " + text + " IDs " + highlighted.join(","));
+          wait(680);
+        };
+        select("verifyScope", 4);
+        select("verifyPickMethod", 1);
+        limit("verifyPickAngle", 20);
+        click(viewer_->vtk_widget_, topPoint(.43, .25));
+        tested({"5", "6", "7", "8"});
+        mark("单元边 → 按特征边，排除内部接缝");
+        select("verifyScope", 5);
+        select("verifyPickMethod", 1);
+        click(viewer_->vtk_widget_, topPoint(.5, .99));
+        auto miss = [&] {
+          check(qobject_cast<QLabel *>(get("verifyPrompt"))
+                    ->text()
+                    .contains("未命中"),
+                "not feature");
+        };
+        miss();
+        mark("设为九十度，直角棱不满足大于条件");
+        limit("verifyPickAngle", 90);
+        click(viewer_->vtk_widget_, topPoint(.45, .04));
+        miss();
+        mark("改为二十度，沿直棱只检查两个单元");
+        limit("verifyPickAngle", 20);
+        click(viewer_->vtk_widget_, topPoint(.45, .04));
+        tested({"5", "6"});
+        auto v = viewer_->vtk_widget_;
+        auto pt = v->rect().center();
+        for (auto t : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+          QMouseEvent e(t, pt, v->mapToGlobal(pt), Qt::MiddleButton,
+                        t == QEvent::MouseButtonPress ? Qt::MiddleButton
+                                                      : Qt::NoButton,
+                        Qt::NoModifier);
+          QApplication::sendEvent(v, &e);
+        }
+        wait(850);
+        button("verifyHighlight");
+        auto summary = get("verifySummary");
+        check(summary->property("tested").toInt() == 2 &&
+                  summary->property("errors").toInt() == 0,
+              "feature audit");
+        wait(920);
+        button("verifyDismiss");
+        qInfo() << "E04W PASS top four elements, seam and 90 excluded, two "
+                   "ridge elements";
+      }
       const auto groups = mesh_snapshot_.group_names(0);
       module(8);
       button("caeLoads");
@@ -11686,6 +11767,107 @@ $EndElements
           check(field() == ids,
                 "expected " + ids + " got " + field() + " " + message());
         };
+        if (features) {
+          mark("按角度点顶面中心，核对二十一个表面节点");
+          select("loadPickMethod", 1);
+          limit("loadPickAngle", 20);
+          pick(topPoint(1, 1));
+          expect(
+              "19 20 21 22 23 24 25 26 27 30 63 64 65 69 70 71 74 75 76 79 80");
+          mark("切到按特征边，点边中点，保留五个节点");
+          select("loadPickMethod", 2);
+          pick(topPoint(.5, 0));
+          const QString rim = "19 20 21 63 69";
+          expect(rim);
+          mark("直接点对边的边段，再点原边，核对两组编号");
+          pick(topPoint(.25, 1.99));
+          expect("25 26 27 75 80");
+          pick(topPoint(.25, .01));
+          expect(rim);
+          mark("点顶面中心和交叉顶点，原选区不变");
+          pick(topPoint(1, 1));
+          expect(rim);
+          check(message().contains("特征边"), "feature miss");
+          pick(topPoint(0, 0));
+          expect(rim);
+          wait(630);
+          mark("改角度并按 Shift 加选对边，Ctrl 整条移除");
+          limit("loadPickAngle", 35);
+          pick(topPoint(1, 2), Qt::ShiftModifier);
+          expect("19 20 21 25 26 27 63 69 75 80");
+          pick(topPoint(1, 2), Qt::ControlModifier);
+          expect(rim);
+          mark("平行投影下关闭最近优先，确认重叠候选再扩选");
+          // A perspective view separates the off-axis back edge in screen
+          // space. Use an orthographic camera to force a real depth tie.
+          auto camera = viewer_->renderer_->GetActiveCamera();
+          const auto wasParallel = camera->GetParallelProjection();
+          camera->ParallelProjectionOn();
+          viewer_->render_window_->Render();
+          wait(700);
+          button("loadNodeClosest");
+          pick(topPoint(.5, 2));
+          button("loadNodeAccept");
+          expect("25 26 27 75 80");
+          button("loadNodeClosest");
+          camera->SetParallelProjection(wasParallel);
+          viewer_->render_window_->Render();
+          pick(topPoint(.5, 0));
+          expect(rim);
+          mark("切回逐个，移除并补回一个边中点");
+          select("loadPickMethod", 0);
+          pick(topPoint(.5, 0), Qt::ControlModifier);
+          expect("19 20 21 69");
+          pick(topPoint(.5, 0), Qt::ShiftModifier);
+          expect(rim);
+          done();
+          mark("五个节点分别施加负八牛，检查生成的五个点源");
+          select("caeAmplitude", 0);
+          input("caeValue", "-8");
+          button("caeOK");
+          button("caeClose");
+          auto checkForces = [&] {
+            auto loads = MooseInputGenerator::generate(generator_input());
+            auto targets = params("Loads")["node_targets"].toMap();
+            const auto tags = rim.split(' ');
+            check(loads.errors.empty() && targets.size() == 5 &&
+                      loads.loads.count("type = ConstantPointSource") == 5 &&
+                      loads.loads.count("value = -8") == 5,
+                  "point sources " + loads.errors.join(",") + loads.loads);
+            int i = 0;
+            for (auto x : {"0", "1", "2", "0.5", "1.5"}) {
+              auto pos = QString(x) + " 0 2";
+              check(targets[tags[i++]].toMap()["point"] == pos &&
+                        loads.loads.contains("point = '" + pos + "'"),
+                    "point " + pos);
+            }
+            return loads.loads;
+          };
+          auto before = checkForces();
+          mark("保存后重开，编辑载荷核对节点编号");
+          check(save_project(project_path_) && load_project(project_path_) &&
+                    before == checkForces(),
+                "reload feature nodes");
+          module(8);
+          button("caeLoads");
+          cell(0, 3);
+          button("caeEdit");
+          expect(rim);
+          wait(890);
+          button("caeCancel");
+          button("caeClose");
+          qInfo() << "E04W PASS 21 face nodes, 5 ridge nodes" << rim
+                  << "CF3 -8 each, reload";
+          mark("交换 → MCP 只读自测，核对重开的工程");
+          QString reason;
+          check(start_mcp_bridge(0, &reason), "bridge " + reason);
+          auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+          button("caeExchange");
+          checkBridge();
+          button("caeClose");
+          qInfo("cae_ui_e04_feature_edges PASS");
+          return;
+        }
         auto drag = [&] {
           event(QEvent::MouseButtonPress, center - QPoint(18, 18),
                 Qt::LeftButton, {});

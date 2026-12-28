@@ -1,0 +1,13 @@
+cae_ui_e04_feature_edges
+E04W PASS top four elements, seam and 90 excluded, two ridge elements
+E04W PASS 21 face nodes, 5 ridge nodes "19 20 21 63 69" CF3 -8 each, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+cae_ui_e04_feature_edges PASS
+E04W PASS top elements [5, 6, 7, 8] ridge elements [5, 6] ridge nodes [19, 20, 21, 63, 69] CF3 total -40 N (input only)
+cae_ui_e05_hex20_nodes
+E05O PASS all node IDs, filter 0 count 74
+E05O PASS all node IDs, filter 1 count 7
+E05O PASS all node IDs, filter 2 count 81
+MCP 只读自测通过 · 握手、工具清单、会话和 10 个对象一致 · 版本 1
+E05O PASS quadratic connectivity, two midside loads, reload and MCP C3D20
+cae_ui_e05_hex20_nodes PASS

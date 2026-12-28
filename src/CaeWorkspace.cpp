@@ -350,6 +350,16 @@ class CaeWorkspace : public QObject {
     w->statusBar()->showMessage(s, 6000);
   }
   std::optional<double> surfaceOpacity;
+  vtkSmartPointer<vtkActor> nodeWire;
+  void showNodeEdges() {
+    if (!loadNodes || nodeWire)
+      return;
+    nodeWire = vtkSmartPointer<vtkActor>::New();
+    loadNodes->drawEdges(nodeWire);
+    v->renderer_->AddActor(nodeWire);
+    overlays << nodeWire;
+    v->render_window_->Render();
+  }
   vtkSmartPointer<vtkActor> exteriorNodes;
   void clearExteriorNodes() {
     if (!exteriorNodes)
@@ -363,6 +373,7 @@ class CaeWorkspace : public QObject {
       v->renderer_->RemoveActor(loadNodes->actor());
       loadNodes.reset();
     }
+    nodeWire = nullptr;
     clearExteriorNodes();
     if (surfaceOpacity && v->actor_) {
       v->actor_->GetProperty()->SetOpacity(*surfaceOpacity);
@@ -2049,6 +2060,26 @@ class CaeWorkspace : public QObject {
     };
     auto prompt = new QWidget(box);
     prompt->setObjectName("loadNodePrompt");
+    auto methods = new QWidget(box);
+    auto methodsRow = new QHBoxLayout(methods);
+    methodsRow->setContentsMargins(0, 0, 0, 0);
+    auto method = new QComboBox;
+    method->setObjectName("loadPickMethod");
+    method->setAccessibleName("节点选择方法");
+    method->addItems({"逐个", "按角度", "按特征边"});
+    auto angle = new QDoubleSpinBox;
+    angle->setObjectName("loadPickAngle");
+    angle->setAccessibleName("节点选择角度");
+    angle->setRange(0, 90);
+    angle->setDecimals(1);
+    angle->setValue(20);
+    angle->setSuffix("°");
+    angle->hide();
+    methodsRow->addWidget(new QLabel("选择节点"));
+    methodsRow->addWidget(method);
+    methodsRow->addWidget(angle);
+    methodsRow->addStretch();
+    l->insertWidget(2, methods);
     auto cycleRow = new QHBoxLayout(prompt);
     cycleRow->setContentsMargins(0, 0, 0, 0);
     l->insertWidget(2, prompt);
@@ -2086,7 +2117,9 @@ class CaeWorkspace : public QObject {
                            : zone->currentText();
           loadNodes = std::make_unique<CaeLoadNodes>(v->mesh_grid_, targets,
                                                      block, meshHash);
-          loadNodes->setPrompt(prompt);
+          loadNodes->setPrompt(prompt, method, angle);
+          if (method->currentIndex())
+            showNodeEdges();
           selectedNodes(true);
           v->renderer_->AddActor(loadNodes->actor());
           v->render_window_->Render();
@@ -2300,6 +2333,7 @@ class CaeWorkspace : public QObject {
       auto type = types[kind->currentIndex()];
       bool fixed = type == "Encastre" || type.endsWith("sym");
       bool selecting = i == 1 && viewportNodes();
+      methods->setVisible(selecting);
       if (selecting && !nodeTools) {
         nodeTools = new CaeNodeTools(w);
         w->addToolBar(Qt::TopToolBarArea, nodeTools);
@@ -2309,6 +2343,19 @@ class CaeWorkspace : public QObject {
             loadNodes->clearChoice();
           }
         };
+        auto pickHelp = [=] {
+          reset();
+          int m = method->currentIndex();
+          angle->setVisible(m > 0);
+          if (m)
+            showNodeEdges();
+          notice(!m       ? "点选或拖框选择节点 · Shift 追加，Ctrl 移除"
+                 : m == 1 ? "点选外表面节点，沿转角小于设定值的面扩选。"
+                          : "点选特征边上的节点，面间转角须大于设定值。交叉处请"
+                            "改点边段。");
+        };
+        connect(method, &QComboBox::currentIndexChanged, box, pickHelp);
+        connect(angle, &QDoubleSpinBox::valueChanged, box, pickHelp);
         connect(nodeTools->closest, &QToolButton::toggled, box, [=](bool on) {
           reset();
           notice(on ? "单击选择最靠近屏幕的节点"

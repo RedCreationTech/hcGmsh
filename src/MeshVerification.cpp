@@ -1,6 +1,7 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MeshGeometricDeviation.h"
+#include "MeshSurfaceSelection.h"
 #include "ViewportInternal.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -12,6 +13,7 @@
 #include <QtWidgets>
 #include <array>
 #include <limits>
+#include <memory>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
@@ -364,7 +366,10 @@ class MeshVerification final : public QObject {
   VtkViewer *v;
   QWidget *bar;
   QLabel *hint, *summary;
-  QComboBox *scope;
+  QComboBox *scope, *method;
+  QDoubleSpinBox *angle;
+  std::unique_ptr<MeshSurfaceSelection> surfaceSelection;
+  vtkNew<vtkActor> surfaceWire;
   QToolButton *verify, *recall;
   QDialog *dialog;
   QTableWidget *table;
@@ -583,7 +588,7 @@ class MeshVerification final : public QObject {
     auto p = actor->GetProperty();
     p->SetColor(color.redF(), color.greenF(), color.blueF());
     p->SetAmbient(.58);
-    p->EdgeVisibilityOn();
+    p->SetEdgeVisibility(!surfaceSelection || scope->currentIndex() < 4);
     p->SetEdgeColor(.14, .14, .14);
     p->SetLineWidth(2);
   }
@@ -678,6 +683,9 @@ class MeshVerification final : public QObject {
     }
     rows.clear();
     transfer->setChecked(false);
+    v->renderer_->RemoveActor(surfaceWire);
+    surfaceWire->SetMapper(nullptr);
+    surfaceSelection.reset();
     data = Audit{};
     v->setProperty("verifyHighlighted", QStringList());
     v->setProperty("verifyLocated", -1);
@@ -884,7 +892,17 @@ class MeshVerification final : public QObject {
       tell("未找到所属物理组");
       return;
     }
-    if (kind >= 4) {
+    if (kind >= 4 && method->currentIndex() == 1) {
+      auto hits = surfaceSelection->fromCell(data.grid, index, where, kind == 5,
+                                             angle->value());
+      if (hits.cells.empty()) {
+        tell(kind == 5 ? "未命中特征边，请选择相邻面夹角大于设定值的边"
+                       : "请点选网格外表面");
+        return;
+      }
+      for (auto cell : hits.cells)
+        adjacent.insert(int(cell));
+    } else if (kind >= 4) {
       // Work on top-dimensional cells even when the file has no explicit
       // surface elements. Collect all cells sharing the picked face/edge.
       auto cell = data.grid->GetCell(index);
@@ -1432,6 +1450,21 @@ public:
     scope->addItems(
         {"部件", "几何区域", "单元", "实例 / 物理组", "单元面", "单元边"});
     line->addWidget(scope);
+    method = new QComboBox;
+    method->setObjectName("verifyPickMethod");
+    method->setAccessibleName("选择方法");
+    method->addItems({"逐个", "按角度"});
+    method->hide();
+    line->addWidget(method);
+    angle = new QDoubleSpinBox;
+    angle->setObjectName("verifyPickAngle");
+    angle->setAccessibleName("选择角度");
+    angle->setRange(0, 90);
+    angle->setDecimals(1);
+    angle->setSuffix("°");
+    angle->setValue(20);
+    angle->hide();
+    line->addWidget(angle);
     hint = new QLabel;
     hint->setObjectName("verifyPrompt");
     line->addWidget(hint, 1);
@@ -1439,9 +1472,28 @@ public:
     line->addWidget(done);
     bar->hide();
     connect(done, &QPushButton::clicked, this, [this] { complete(); });
-    connect(scope, &QComboBox::currentIndexChanged, this, [this](int) {
+    connect(method, &QComboBox::currentIndexChanged, this, [this](int m) {
+      angle->setVisible(m && scope->currentIndex() >= 4);
       if (active)
+        tell(!m ? "逐个选择 · Shift 加选，Ctrl 移除"
+             : scope->currentIndex() == 5
+                 ? "点选特征边 · Shift 加选，Ctrl 移除"
+                 : "点选相邻面 · 转角达到设定值时停止");
+    });
+    connect(scope, &QComboBox::currentIndexChanged, this, [this](int i) {
+      method->setCurrentIndex(0);
+      method->setItemText(1, i == 5 ? "按特征边" : "按角度");
+      method->setVisible(i >= 4);
+      if (active) {
+        if (i >= 4 && !surfaceSelection) {
+          surfaceSelection = std::make_unique<MeshSurfaceSelection>(data.grid);
+          surfaceSelection->drawEdges(data.grid, surfaceWire);
+          v->renderer_->AddActor(surfaceWire);
+        }
+        surfaceWire->SetVisibility(i >= 4);
+        base->GetProperty()->SetEdgeVisibility(i < 4);
         clearSelection();
+      }
     });
     buildDialog();
     w->end_mesh_verification_ = [this] { close(); };

@@ -66,7 +66,8 @@
 | A60 | P1 [偏置和尺寸](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm) · [约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 多选不同设置的边，保留其中两项，仅修改第三项。新局部种子默认部分约束。 | [E04S 复测](p0-e04s/verification.md) · 双边异构、取消、单边反向与重开通过，含指定节点的批量编辑见 A61，双端待核 |
 | A61 | P1 [保持各边约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 对照固定、自由与保持设置。手册约束仅控制数量，精确弧长指定为 GMP-ISE 扩展。 | [E04T 复测](p0-e04t/verification.md) · 直边混选、冲突、取消和重开通过，双孔见 A62，双端待核 |
 | A62 | P1 [指定扫掠路径](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributessweeppath.htm) · [种子约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 按区确认或翻转路径，对照分段与约束。扩展项单独核对弧长方向、指定位置和非等距分层。 | [E04U 复测](p0-e04u/verification.md) · 双孔五层、重开与三种冲突通过，分段孔见 A63，双端待核 |
-| A63 | P1 [播种选区](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcseedtowhat.htm) · [按角度选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 在提示区选边或面，按角度沿相邻几何扩选，转角达到阈值时停止。 | [E04V 复测](p0-e04v/verification.md) · 四段圆弧与椭圆弧、四片孔壁、0° 与 90° 通过，按特征边及双端待核 |
+| A63 | P1 [播种选区](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcseedtowhat.htm) · [按角度选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 在提示区选边或面，按角度沿相邻几何扩选，转角达到阈值时停止。 | [E04V 复测](p0-e04v/verification.md) · 四段圆弧与椭圆弧、四片孔壁、0° 与 90° 通过，网格特征边见 A64，双端待核 |
+| A64 | P1 [按角度和按特征边选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 先输入角度，再点单元边或节点。核对夹角严格大于阈值、相交截断及逐个加减选。 | [E04W 复测](p0-e04w/verification.md) · 二次六面体直棱与共面接缝通过，复杂曲面、非流形与双端待核 |
 
 ## 后续核验范围
 

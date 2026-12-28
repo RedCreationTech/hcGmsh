@@ -1,7 +1,9 @@
 #pragma once
 
+#include "MeshSurfaceSelection.h"
 #include <QApplication>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -16,6 +18,7 @@
 #include <QToolButton>
 #include <QVariantMap>
 #include <algorithm>
+#include <memory>
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellPicker.h>
@@ -207,6 +210,11 @@ class CaeLoadNodes {
   QPointer<CaeNodeOutline> circles;
   QPointer<QLabel> hint;
   QPointer<QWidget> prompt;
+  QPointer<QComboBox> method;
+  QPointer<QDoubleSpinBox> angle;
+  std::unique_ptr<MeshSurfaceSelection> surface;
+  double direction[3]{};
+  int location = 0;
   void preview(QWidget *view, const QList<Hit> &hits, bool all) {
     if (hits.isEmpty()) {
       hideHint();
@@ -287,9 +295,13 @@ public:
       return;
     auto tag = candidates.at(current).tag;
     clearChoice();
-    applyHits({tag}, field, message);
+    applyNode(tag, field, message);
   }
-  void setPrompt(QWidget *row) { prompt = row; }
+  void setPrompt(QWidget *row, QComboBox *mode, QDoubleSpinBox *limit) {
+    prompt = row;
+    method = mode;
+    angle = limit;
+  }
 
   bool cancelDrag() {
     bool active = !band.isNull();
@@ -330,6 +342,11 @@ public:
     }
   }
   vtkActor *actor() const { return marker; }
+  void drawEdges(vtkActor *actor) {
+    if (!surface)
+      surface = std::make_unique<MeshSurfaceSelection>(mesh);
+    surface->drawEdges(mesh, actor);
+  }
   bool matches(vtkUnstructuredGrid *grid, const QString &hash) const {
     return mesh == grid && !hash.isEmpty() && digest == hash;
   }
@@ -494,6 +511,8 @@ public:
       classify();
     project(view, renderer);
     QSet<qint64> hits;
+    location = mode;
+    renderer->GetActiveCamera()->GetDirectionOfProjection(direction);
     if (drag) {
       for (auto it = buckets.cbegin(); it != buckets.cend(); ++it)
         for (const auto &hit : *it) {
@@ -527,6 +546,26 @@ public:
       if (picker->Pick(double(pos.x()) * size[0] / view->width(),
                        size[1] - 1 - double(pos.y()) * size[1] / view->height(),
                        0, renderer)) {
+        if (method && method->currentIndex() == 2 && picker->GetDataSet() &&
+            picker->GetCellId() >= 0) {
+          if (!surface)
+            surface = std::make_unique<MeshSurfaceSelection>(mesh);
+          auto camera = renderer->GetActiveCamera();
+          const auto hit = picker->GetPickPosition();
+          const double height =
+              camera->GetParallelProjection()
+                  ? 2 * camera->GetParallelScale()
+                  : 2 *
+                        std::sqrt(vtkMath::Distance2BetweenPoints(
+                            hit, camera->GetPosition())) *
+                        std::tan(vtkMath::RadiansFromDegrees(
+                            camera->GetViewAngle() * .5));
+          const auto result = surface->fromSegment(
+              mesh, picker->GetDataSet()->GetCell(picker->GetCellId()), hit,
+              8 * height / view->height(), angle->value());
+          applyExpansion(result, field, message);
+          return true;
+        }
         auto id = picker->GetPointId();
         if (id >= 0 && blocks.contains(id) && allowed(id, mode)) {
           auto tag =
@@ -536,11 +575,43 @@ public:
         }
       }
     }
-    applyHits(hits, field, message);
+    if (!drag && !hits.empty())
+      applyNode(*hits.cbegin(), field, message);
+    else
+      applyHits(hits, field, message);
     return true;
   }
 
 private:
+  void applyNode(qint64 tag, QLineEdit *field, QString &message) {
+    const int m = method ? method->currentIndex() : 0;
+    if (!m) {
+      applyHits({tag}, field, message);
+      return;
+    }
+    if (!surface)
+      surface = std::make_unique<MeshSurfaceSelection>(mesh);
+    const auto result = surface->fromNode(mesh, ids.value(tag, -1), m == 2,
+                                          angle->value(), direction);
+    applyExpansion(result, field, message);
+  }
+  void applyExpansion(const MeshSurfaceSelection::Selection &result,
+                      QLineEdit *field, QString &message) {
+    auto labels = mesh->GetPointData()->GetArray("node_tag");
+    QSet<qint64> hits;
+    for (auto id : result.nodes) {
+      auto label = qint64(labels->GetTuple1(id));
+      if (ids.value(label, -1) == id && allowed(id, location))
+        hits.insert(label);
+    }
+    if (hits.empty()) {
+      message = method->currentIndex() == 2
+                    ? "未命中唯一特征边，请点选边段或调整角度"
+                    : "请点选外表面节点";
+      return;
+    }
+    applyHits(hits, field, message);
+  }
   void applyHits(const QSet<qint64> &hits, QLineEdit *field, QString &message) {
     if (hits.isEmpty()) {
       if (!(keys & (Qt::ShiftModifier | Qt::ControlModifier))) {
