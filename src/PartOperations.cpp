@@ -1049,7 +1049,7 @@ class PartOperations final : public QWidget {
     QHash<QString, QVariantMap> repairs;
     QHash<QString, QString> repairedSketches;
     QHash<Row *, QVariantMap> definitions;
-    QStringList parentGroups;
+    QStringList parentGroups, parentShellGroups;
     QList<ModelEdit> edits;
     QStringList files;
     QSet<Row *> affected;
@@ -1419,7 +1419,9 @@ class PartOperations final : public QWidget {
 
   void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
               const QStringList &shellTargets = {},
-              const QStringList &baseGroups = {}, bool hollowHelix = false) {
+              const QStringList &baseGroups = {}, bool hollowHelix = false,
+              const QStringList &retainedSheets = {}) {
+    const bool hybrid = !retainedSheets.isEmpty();
     const bool converting = !shellTargets.isEmpty();
     auto r = part();
     require(r && dataOf(r)["brep"].toString() == file,
@@ -1488,7 +1490,10 @@ class PartOperations final : public QWidget {
       else if (operation == "SolidExtrude")
         requireFeature(after > before + 1e-8, "未增加实体体积，请检查轮廓与方向");
       else
-        requireFeature(after < before - 1e-8, "未移除材料，请检查轮廓与方向");
+        requireFeature(after < before - 1e-8 ||
+                       (hybrid && std::abs(after-before) < 1.e-6 &&
+                        shellArea < area(compound(freeFaces(shape))) - 1.e-8),
+                       "未移除材料，请检查轮廓与方向");
     } else if (partitioning)
       requireFeature((lowerDimension() ? map.Extent() == solids.Extent()
                                 : map.Extent() > solids.Extent()) &&
@@ -1516,8 +1521,8 @@ class PartOperations final : public QWidget {
     scope.temporary = token.toStdString();
     gmsh::model::add(scope.temporary);
     gmsh::vectorpair tags;
-    const bool attachedShell = cut && shell() && toolMode == machining::Revolve;
-    const bool hasShell = baseShell || converting || (cut && shell());
+    const bool attachedShell = hybrid || (cut && shell() && toolMode == machining::Revolve);
+    const bool hasShell = hybrid || baseShell || converting || (cut && shell());
     std::vector<int> skin;
     gmsh::model::occ::importShapes(brep.toStdString(), tags, !hasShell, "brep");
     gmsh::model::occ::synchronize();
@@ -1559,7 +1564,10 @@ class PartOperations final : public QWidget {
               "体域顺序不明确，请重新切分");
       ids << tag;
       auto name = QString("cell_%1_%2").arg(token.left(8)).arg(i + 1);
-      if (converting)
+      if (hybrid) {
+        require(map.Extent() == 1 && parentGroups().size() == 1, "混合部件加工后无法保留原体域");
+        name = parentGroups().first();
+      } else if (converting)
         name = retainedGroups.at(i);
       else if (baseFeature && !baseGroups.empty())
         name = baseGroups.at(i);
@@ -1602,6 +1610,9 @@ class PartOperations final : public QWidget {
                  : QStringList{};
       require(!replay || previous.size() == int(skin.size()),
               "壳面数量改变，请复核原面域");
+      require(!hybrid || (int(skin.size()) == retainedSheets.size() &&
+                           (!replay || previous == retainedSheets)),
+              "加工前后壳面引用不一致");
       TopTools_IndexedMapOfShape freeFaces;
       for (TopExp_Explorer it(result, TopAbs_FACE, TopAbs_SOLID); it.More();
            it.Next())
@@ -1615,7 +1626,7 @@ class PartOperations final : public QWidget {
         require(props.CentreOfMass().Distance(gp_Pnt(x, y, z)) < span * 1e-6,
                 "壳面顺序不明确，请检查所选体");
         PhysicalGroupEntry entry;
-        entry.name = replay
+        entry.name = hybrid ? retainedSheets.at(i) : replay
                          ? previous.at(i)
                          : QString("face_%1_%2").arg(token.left(8)).arg(i + 1);
         entry.dim = 2;
@@ -1635,7 +1646,7 @@ class PartOperations final : public QWidget {
     // Keep curved boundaries equally resolved after partitioning a drilled
     // part.
     gmsh::option::setNumber("Mesh.MeshSizeFromCurvature",
-                            qMax(baseShell || (cut && toolMode == machining::Revolve) ? 64. : 28., savedCurvature));
+                            qMax(baseShell || hybrid || (cut && toolMode == machining::Revolve) ? 64. : 28., savedCurvature));
     bool ok = false;
     kernel([&] { ok = mesh_feature_preview(mesh, &err, hollowHelix); });
     require(ok, err);
@@ -1723,6 +1734,7 @@ class PartOperations final : public QWidget {
       if (replay->target != replay->last) {
         replay->parentPreview = mesh;
         replay->parentGroups = names;
+        replay->parentShellGroups = shellGroups;
         shape = result;
         solids.Clear();
         TopExp::MapShapes(shape, TopAbs_SOLID, solids);
@@ -1823,9 +1835,9 @@ class PartOperations final : public QWidget {
           {"cell_groups", QJsonArray::fromStringList(names)},
           {"cell_volumes", cellVolumes(map, names)},
           {"cells", map.Extent()}, {"shared_interfaces", interfaces}});
-      if (baseShell) {
+      if (baseShell || !shellGroups.isEmpty()) {
         auto receipt = replay->parts.last().toObject();
-        receipt["region_groups"] = QJsonArray::fromStringList(shellGroups);
+        receipt[baseShell ? "region_groups" : "shell_groups"] = QJsonArray::fromStringList(shellGroups);
         receipt["shell_area"] = shellArea;
         replay->parts.replace(replay->parts.size()-1, receipt);
       }
@@ -1867,10 +1879,10 @@ class PartOperations final : public QWidget {
         receipt["angle_deg"] = rotationAngle();
         receipt["axis_entity_id"] = machiningAxis;
         receipt["axial_travel"] = pitch.advance * toolValue / 360.;
-        if (shell()) {
-          receipt["shell_area"] = shellArea;
-          receipt["shell_groups"] = QJsonArray::fromStringList(shellGroups);
-        }
+      }
+      if (hasShell) {
+        receipt["shell_area"] = shellArea;
+        receipt["shell_groups"] = QJsonArray::fromStringList(shellGroups);
       }
       if (!preview) {
         receipt["feature_id"] = change.aliases["Features"].toString();
@@ -1980,6 +1992,86 @@ class PartOperations final : public QWidget {
       builder.Add(result, piece);
     return result;
   }
+  // Free faces in a hybrid BREP have their own physical groups. A Boolean
+  // on the volume alone can drop those faces and their shared edges.
+  static QList<TopoDS_Shape> freeFaces(const TopoDS_Shape &body) {
+    TopTools_IndexedMapOfShape unique;
+    QList<TopoDS_Shape> faces;
+    for (TopExp_Explorer it(body, TopAbs_FACE, TopAbs_SOLID); it.More(); it.Next())
+      if (!unique.Contains(it.Current())) {
+        unique.Add(it.Current());
+        faces << it.Current();
+      }
+    return faces;
+  }
+  static bool sharesEdge(const TopoDS_Shape &face, const TopoDS_Shape &body) {
+    TopTools_IndexedMapOfShape edges;
+    TopExp::MapShapes(body, TopAbs_EDGE, edges);
+    for (TopExp_Explorer it(face,TopAbs_EDGE); it.More(); it.Next())
+      if (edges.Contains(it.Current()))
+        return true;
+    return false;
+  }
+  // Keep the order of the input face groups. Validate each image in the
+  // Boolean history rather than guessing by centroid or result order.
+  template <class Algorithm>
+  static void mapShellFaces(Algorithm &op, QList<TopoDS_Shape> &faces) {
+    const auto output = freeFaces(op.Shape());
+    require(output.size() == faces.size(), "加工会移除或分割壳面，请先复核面组");
+    QSet<int> used;
+    for (auto &face : faces) {
+      const auto &images = op.Modified(face);
+      require(!op.IsDeleted(face) && images.Extent() <= 1, "壳面已分割或失效，请复核面组");
+      const auto &image = images.IsEmpty() ? face : images.First();
+      int found = -1;
+      for (int j = 0; j < output.size(); ++j)
+        if (image.IsSame(output[j])) found = j;
+      require(found >= 0 && !used.contains(found), "无法唯一确认加工后的壳面");
+      face = output[found];
+      used.insert(found);
+    }
+  }
+  TopoDS_Shape retainShells(const TopoDS_Shape &result, const TopoDS_Shape &tool,
+                           QList<TopoDS_Shape> faces) {
+    const auto &stock = solids(1);
+    QList<bool> attached;
+    for (const auto &face : faces)
+      attached << sharesEdge(face, stock);
+    if (operation == "CutExtrude") {
+      BRepAlgoAPI_Cut trim(compound(faces), tool);
+      require(trim.IsDone(), "无法修剪独立壳面");
+      mapShellFaces(trim, faces);
+    } else {
+      BRepAlgoAPI_Common overlap(compound(faces), tool);
+      require(overlap.IsDone() && area(overlap.Shape()) < 1.e-8,
+              "加料会覆盖现有壳面，请调整轮廓");
+    }
+    TopoDS_Shape volume = result;
+    if (attached.contains(true)) {
+      TopTools_ListOfShape objects;
+      objects.Append(result);
+      objects.Append(compound(faces));
+      BRepAlgoAPI_Splitter join;
+      join.SetNonDestructive(true);
+      join.SetArguments(objects);
+      join.Build();
+      require(join.IsDone() && countShapes(join.Shape(), TopAbs_SOLID) == 1,
+              "无法恢复壳与实体间的内部边界");
+      mapShellFaces(join, faces);
+      volume = TopExp_Explorer(join.Shape(), TopAbs_SOLID).Current();
+      for (int i = 0; i < faces.size(); ++i)
+        require(!attached[i] || sharesEdge(faces[i], volume), "加工会断开壳与实体的共享边");
+    }
+    shellArea = 0.;
+    for (const auto &face : faces) {
+      GProp_GProps props;
+      BRepGProp::SurfaceProperties(face, props, 1.e-8);
+      shellArea += props.Mass();
+    }
+    faces.prepend(volume);
+    return compound(faces);
+  }
+
   // Split a finite prism with the actual trimmed face. An incomplete or
   // tangent intersection cannot separate the whole section. Keep only
   // the side containing the start cap, never extend an infinite plane.
@@ -2142,6 +2234,13 @@ class PartOperations final : public QWidget {
     for (int i : active)
       picked << solids(i);
     auto stock = compound(picked);
+    const auto sheets = freeFaces(shape);
+    const auto sheetNames = replay ? replay->parentShellGroups
+                                   : tokens(dataOf(part())["shell_groups"].toString());
+    require(sheets.size() == sheetNames.size(), "独立壳面缺少对应面组，请复核部件");
+    require(sheets.empty() || (!multi && !shell() && !keepInternal &&
+            operation != "IntersectExtrude"), "混合部件请选择单体切削或合并加料");
+    const auto &solidBase = sheets.empty() ? shape : stock;
     auto direction = gp_Vec(n) * sign();
     const double reach = span * 1.2 + origin.Distance(center(shape));
     const double forward = limit == 0 ? depth : reach;
@@ -2286,8 +2385,12 @@ class PartOperations final : public QWidget {
       }
       if (subtract()) {
         BRepAlgoAPI_Common overlap(stock, piece);
-        requireFeature(overlap.IsDone() && mass(overlap.Shape()) > 1e-9,
-                QString("轮廓 %1 未穿过实体，请翻向或重画").arg(index));
+        bool hit = overlap.IsDone() && mass(overlap.Shape()) > 1.e-9;
+        if (!hit && !sheets.empty()) {
+          BRepAlgoAPI_Common patch(compound(sheets), piece);
+          hit = patch.IsDone() && area(patch.Shape()) > 1.e-8;
+        }
+        requireFeature(hit, QString("轮廓 %1 未穿过实体或壳面，请翻向或重画").arg(index));
       }
       pieces << piece;
     }
@@ -2349,7 +2452,7 @@ class PartOperations final : public QWidget {
         result = compound({shape, prism});
       }
     } else if (operation == "SolidExtrude") {
-      BRepAlgoAPI_Fuse fuse(shape, prism);
+      BRepAlgoAPI_Fuse fuse(solidBase, prism);
       require(fuse.IsDone(), "实体无法合并");
       fuse.SimplifyResult();
       result = fuse.Shape();
@@ -2372,11 +2475,13 @@ class PartOperations final : public QWidget {
       common.SimplifyResult();
       result = common.Shape();
     } else {
-      BRepAlgoAPI_Cut cut(shape, prism);
+      BRepAlgoAPI_Cut cut(solidBase, prism);
       require(cut.IsDone(), "切削失败，请检查方向和深度");
       cut.SimplifyResult();
       result = cut.Shape();
     }
+    if (!sheets.empty())
+      result = retainShells(result, prism, sheets);
     if (!editingId.isEmpty() && !replay) {
       auto feature =
           w->model_tree_adapter_->item_for_id(core::ObjectId(editingId));
@@ -2386,7 +2491,7 @@ class PartOperations final : public QWidget {
       rebuild(feature, "edit", changes, &editedProfile);
       return;
     }
-    commit(result, true);
+    commit(result, true, false, {}, {}, false, sheetNames);
   }
   static gp_Pnt curvePoint(const TopoDS_Edge &edge, double fraction) {
     BRepAdaptor_Curve c(edge);
@@ -2738,6 +2843,8 @@ class PartOperations final : public QWidget {
     TopExp::MapShapes(body, TopAbs_SOLID, bodies);
     require(!bodies.IsEmpty() && offset <= faces.Extent(), "部件无实体或分页越界");
     const auto names = tokens(data["cell_groups"].toString());
+    const auto sheets = freeFaces(body);
+    const auto sheetNames = tokens(data["shell_groups"].toString());
     const int last = offset + std::min(page, faces.Extent() - offset);
     QMap<int, QJsonArray> owners;
     for (int i = 1; i <= bodies.Extent() && i <= names.size(); ++i) {
@@ -2753,12 +2860,19 @@ class PartOperations final : public QWidget {
     for (int i = offset + 1; i <= last; ++i) {
       auto item = faceInfo(i, TopoDS::Face(faces(i)));
       item["cell_groups"] = owners.value(i);
+      if (owners.value(i).isEmpty() && sheetNames.size() == sheets.size())
+        for (int j = 0; j < sheets.size(); ++j)
+          if (faces(i).IsSame(sheets[j])) item["shell_group"] = sheetNames[j];
       entries.append(item);
     }
     QJsonObject result{{"ok", true}, {"part_id", keyOf(r)}, {"name", r->text(0)},
                        {"face_count", faces.Extent()}, {"faces", entries},
                        {"cell_volumes", cellVolumes(bodies, names)},
                        {"cell_groups", QJsonArray::fromStringList(names)}};
+    if (!sheetNames.empty() && sheetNames.size() == sheets.size()) {
+      result["shell_groups"] = QJsonArray::fromStringList(sheetNames);
+      result["shell_area"] = data["shell_area"].toDouble();
+    }
     if (last < faces.Extent())
       result["next_offset"] = last;
     return result;
@@ -2773,8 +2887,7 @@ class PartOperations final : public QWidget {
   MachineRequest *machiningRequest = nullptr;
 
   void machineFace(Row *r, const QJsonObject &args, const SketchDocument &doc) {
-    require(load(true, r, false, false) && part() == r && solids.Extent() > 0 &&
-                dataOf(r).value("shell_area", 0).toDouble() == 0,
+    require(load(true, r, false, false) && part() == r && solids.Extent() > 0,
             "请选择有几何和预览网格的三维实体部件");
     require(!dataOf(r)["feature"].toString().isEmpty() && !history(r).empty(),
             "部件缺少可编辑的特征历史");
@@ -3177,6 +3290,7 @@ class PartOperations final : public QWidget {
     for (;;) {
       plan.featureCount = featureCount;
       plan.parentGroups.clear();
+      plan.parentShellGroups.clear();
       plan.featureIds = {};
       plan.suppressed = {};
       plan.resumed = {};
@@ -7001,9 +7115,10 @@ class PartOperations final : public QWidget {
       phaseTo(Cells, "选择要转换为壳的体 · Shift 加选 / Ctrl 减选 · 中键完成");
       return;
     }
-    if (extruding || id == "cellPartition")
-      require(dataOf(part()).value("shell_area", 0).toDouble() == 0,
-              "混合壳体暂不支持继续加工，请先移除壳特征");
+    if ((extruding || id == "cellPartition") && dataOf(part()).value("shell_area", 0).toDouble() > 0)
+      require(extruding && !id.startsWith("shell") && solids.Extent() == 1 &&
+                  !dataOf(part())["shell_groups"].toString().isEmpty(),
+              "混合部件请选择单体切削或合并加料，并核对壳面组");
     if (extruding) {
       bodyTargets.clear();
       toolMode = id.endsWith("Revolve")   ? machining::Revolve

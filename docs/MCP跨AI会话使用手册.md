@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AV · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AW · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -375,7 +375,16 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 1. 客户端仍有 54 项工具。核对 `cae_part_machine.inputSchema.properties.end_condition.enum` 包含 `revolve`。先核对当前工程和权限，用 base 调 `cae_sketch_draw`，将 sketch_id 填入 extrude 调 `cae_part_extrude`，记下 part_id。
 2. 用 `cae_part_faces` 找正 Z 方向、Z=10 的最大平面。对 add 取两端 X=40 的直边编号填入 edge_id。给样例 add、cut、shell 依次补上 part_id、最新 face_id 和四个公共写字段。shell 增加 `keep_internal=true`。每步先设 `dry_run=true` 调用 `cae_part_machine`，确认后换请求号提交并重新查面。预演额外比较 add 带 keep_internal 时的两体域结果，正式加料省略该选项。
 3. `end_condition="revolve"` 时传有符号 angle_deg，依据局部构造线的右手定则，不能混传 depth、flip 或 target_face_id。构造线多于一条时显式传 axis_entity_id。正螺距 pitch 单位为每圈毫米，flip_pitch 仅反转平移，normal_to_path 控制截面方向。附加壳用 `operation="shell"`，可用开放截面。keep_internal 仅限加料和壳。选面编号、局部构造线编号和模型对象 ID 不可互换。
-4. 依次核对 axial_travel 为 +3、−1.5、+3，净体积约 40125.664 mm³，shell_area 约 169.646 mm²，shell_groups 有一项。附加壳后暂不能继续加工。[视频第 14 步](p0-e07av/index.html#E07AV-14) · [验收说明](p0-e07av/verification.md)。
+4. 依次核对 axial_travel 为 +3、−1.5、+3，净体积约 40125.664 mm³，shell_area 约 169.646 mm²，shell_groups 有一项。[视频第 14 步](p0-e07av/index.html#E07AV-14) · [验收说明](p0-e07av/verification.md)。
+
+**带壳面的实体如何继续加工**
+
+> 在空白工程按[安装板样例](p0-e07aw/hybrid.json)画板、拉伸、附加旋转壳。保留面组和体域，在两侧分别做路径法向旋转加料和切削，最后只修剪壳面的外缘。请先预演，再提交。把壳的源线段下端延长 1 mm，重建后报告体积、壳面积和共享边。不要使用试件模板。
+
+1. 沿用上面的公共字段和建板步骤。依次选择样例中的 shell、add、cut、trim 调用 `cae_part_machine`。每次用 `cae_part_faces` 重查顶面和面组，为 add 重新选 X=40 的直边。通过 shell_group 识别独立壳面。每次预演后换请求号正式提交，使用最新版本。
+2. 两个旋转操作都设 `normal_to_path=true`。加料后体积约 40254.342 mm³，切削后约 40127.935 mm³。trim 后体积不变，壳面积从 54π 减到 27π mm²。split 是负例坐标，代替 trim 的 points 会导致壳面分裂并拒绝，勿自动重试。
+3. 用创建壳时返回的 sketch_id 读回源草图，找到直线的 entity_id。调用 `cae_sketch_edit`，设 `regenerate=true`，operations 中传 op=replace、entity_id 及 geometry（样例的 resize）。预演成功再提交。核对 regeneration 中 5 个特征、壳面积 36π mm² 和原组名。共享边长 5.5 mm 由验收程序读 BREP 复核。[第 13 步起](p0-e07aw/index.html#E07AW-13) · [复测说明](p0-e07aw/verification.md)。
+
 
 **面上拉伸切削**
 

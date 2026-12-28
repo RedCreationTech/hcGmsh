@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E07AW · 在带壳面的实体上旋转加料、切削和修剪 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E07AW</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E07AW · 在带壳面的实体上旋转加料、切削和修剪</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E07AW.mp4", "sha256": "4e18c51cfaff0cc12a9300c5649a43502c9b9df2894965416924ffe63d1a2fa4", "groups": [{"id": "combined", "title": "桌面混合部件加工与撤销", "start": 0.0}, {"id": "hybrid", "title": "MCP法向旋转与壳面修剪", "start": 81.2}], "rows": [{"id": "E07AW-01", "group": "combined", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "E07AW-02", "group": "combined", "title": "绘制矩形，建立 100 × 60 × 60 mm 实体", "start": 2.4, "end": 8.15}, {"id": "E07AW-03", "group": "combined", "title": "在顶面选择旋转壳，设定原点和右侧直边", "start": 8.15, "end": 13.6}, {"id": "E07AW-04", "group": "combined", "title": "画开放线段，沿轴前进三毫米并保留内部边界", "start": 13.6, "end": 21.6}, {"id": "E07AW-05", "group": "combined", "title": "保留已有壳面，在顶面另一侧创建旋转加料", "start": 21.6, "end": 32.25}, {"id": "E07AW-06", "group": "combined", "title": "启用路径法向并正式提交九十度旋转", "start": 32.25, "end": 38.2}, {"id": "E07AW-07", "group": "combined", "title": "从同一支承面反向平移，创建四十五度旋转切削", "start": 38.2, "end": 50.1}, {"id": "E07AW-08", "group": "combined", "title": "启用法向切削，核对净体积和原壳面积", "start": 50.1, "end": 55.85}, {"id": "E07AW-09", "group": "combined", "title": "选择拉伸切削，在顶面画矩形，仅向外修剪壳面", "start": 55.85, "end": 66.4}, {"id": "E07AW-10", "group": "combined", "title": "确认修剪，原体域体积不变，壳面积缩小", "start": 66.4, "end": 71.7}, {"id": "E07AW-11", "group": "combined", "title": "撤销壳面修剪，恢复完整面组后保存重开", "start": 71.7, "end": 77.15}, {"id": "E07AW-12", "group": "combined", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 77.15, "end": 81.2}, {"id": "E07AW-13", "group": "hybrid", "title": "在当前工程创建八十乘五十毫米的安装板，厚十毫米", "start": 81.2, "end": 85.7}, {"id": "E07AW-14", "group": "hybrid", "title": "选取顶面和右边，校验旋转轴与参数冲突保护", "start": 85.7, "end": 89.05}, {"id": "E07AW-15", "group": "hybrid", "title": "先在顶面旋转开放线段，保留六毫米共享边", "start": 89.05, "end": 93.45}, {"id": "E07AW-16", "group": "hybrid", "title": "重新查面与定向边，沿路径法向旋转加料九十度", "start": 93.45, "end": 98.85}, {"id": "E07AW-17", "group": "hybrid", "title": "向内旋转切削四十五度，核对倾斜起始截面扣量", "start": 98.85, "end": 104.45}, {"id": "E07AW-18", "group": "hybrid", "title": "试切壳面中部，检查分成两片时整笔回退", "start": 104.45, "end": 108.05}, {"id": "E07AW-19", "group": "hybrid", "title": "只修剪壳面外缘，核对面积减半、实体不变", "start": 108.05, "end": 113.45}, {"id": "E07AW-20", "group": "hybrid", "title": "修改源线段，预演并重建五个关联特征", "start": 113.45, "end": 122.45}, {"id": "E07AW-21", "group": "hybrid", "title": "保存重开，复核面组、体域和五点五毫米共享边", "start": 122.45, "end": 127.65}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "87dec7bd1da440cd67d735fd7b7361534f37cb9416441c906990a49984d3a075", "cues": [[0.1, 1.25, "新建实体"], [2.5, 4.49, "画矩形，拉伸六十毫米"], [8.25, 10.59, "选顶面、原点和定向边"], [13.7, 16.45, "旋转线段，保留与顶面的共享边"], [21.7, 24.69, "保留壳面，在另一侧绘制加料截面"], [32.35, 35.59, "将草图调整到路径法向，再旋转九十度"], [38.3, 41.2, "沿相反方向平移，绘制切削轮廓"], [50.2, 52.7, "提交法向切削，核对净体积"], [55.95, 58.27, "向板外拉伸，只修剪壳面"], [66.5, 68.92, "壳面积减小，实体体积不变"], [71.8, 73.83, "撤销修剪，保存重开"], [77.25, 78.66, "核对只读接口"], [81.3, 83.01, "由助手创建安装板"], [85.8, 87.76, "核对定向边和写权限"], [89.15, 91.81, "生成壳面，保留六毫米共享边"], [93.55, 95.13, "沿路径法向加料"], [98.95, 101.39, "切削时扣除起点的板外部分"], [104.55, 106.5, "壳面分裂，整笔回退"], [108.15, 110.26, "修剪外缘，壳面积减半"], [113.55, 115.92, "延长源线段，重建五个特征"], [122.55, 124.32, "重开核对共享边长"]], "supporting": {}}}, docs={"combined": "<h1 id=\"e07aw--在带壳面的实体上旋转加料切削和修剪\">E07AW · 在带壳面的实体上旋转加料、切削和修剪<\/h1>\n<p><a href=\"index.html\">分章演示<\/a> · <a href=\"hybrid.json\">MCP 参数<\/a> · <a href=\"checks.txt\">测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">跨 AI 使用手册<\/a><\/p>\n<p>桌面和 MCP 分别从新工程开始。长度单位为毫米。以顶面中心为原点，右侧直边定向，局部正 Y 轴为构造线，螺距为 12。两组都先转出半径 18、长 6、转角 −90° 的壳，保留内部边界。随后在不同位置提交路径法向加料和切削。<\/p>\n<h2 id=\"逐项复验\">逐项复验<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AW-01\">01～04<\/a><\/td>\n<td>画 100 × 60 矩形并拉伸 60。选形状 → 壳 → 旋转，指定顶面、原点和右边，沿构造线旋转 (18,−3) 到 (18,3) 的开放线段。<\/td>\n<td>实体体积 360000 mm³，壳面积 54π mm²。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-05\">05～08<\/a><\/td>\n<td>选实体旋转，绘制 (8,−14) 至 (12,−10) 的矩形。启用路径法向，向外旋转 90°。换切削旋转，改为 (8,10) 至 (12,14)，反向平移，向内转 45°。<\/td>\n<td>壳面组和体域名称保持原值。体积约 360127.935 mm³。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-09\">09～12<\/a><\/td>\n<td>用拉伸切削朝板外修剪壳，矩形下边 Y=2。撤销，保存重开，运行 MCP 只读自测。<\/td>\n<td>壳面积先变为 31.5π，再恢复到 54π。两次实体体积都不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-13\">13～15<\/a><\/td>\n<td>由 MCP 绘制 80 × 50 × 10 安装板，检验编辑权限、顶面与定向边。用 shell 追加壳，核对面归属。<\/td>\n<td>面组由 shell_group 标识，壳自身不属于实体的 cell_groups。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-16\">16～17<\/a><\/td>\n<td>每次重新查面，依次预演、提交 add 和 cut。<\/td>\n<td>预演不改工程。体积约 40254.342、40127.935 mm³。两个操作后壳面积都为 54π。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-18\">18～19<\/a><\/td>\n<td>用 split 的点替换 trim 矩形坐标，试切壳中部，再按 trim 从 Y=1.5 开始向板外切。<\/td>\n<td>第一次拒绝，模型和文件不变。第二次只修剪壳，壳面积为 27π，体积不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-20\">20～21<\/a><\/td>\n<td>用 cae_sketch_edit 把源线段下端改到 Y=−4，先预演再重建。保存重开。<\/td>\n<td>重建 5 个特征，壳面积 36π，原面组和体域可查，壳与实体在 BREP 中共用长 5.5 的边。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>矩形面积 16 mm²，中心半径 10。沿路径法向旋转时，每弧度中心线长 v = √(10² + (12/2π)²)。加料和切削各有约 1.52825 mm³ 因起点倾转与板面相交而需扣除，净增量为 4πv。核对体积允许差 0.01 mm³，面积允许差 0.005 mm²。<\/p>\n<h2 id=\"windows-复测和双端差异\">Windows 复测和双端差异<\/h2>\n<p>解压后单独打开 PowerShell，在应用目录执行，完成后关闭该窗口。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($step in &#39;part_ui_e07_hybrid&#39;,&#39;native_hybrid_revolution_contract&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = $step\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $p = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($p.ExitCode -ne 0) { throw &quot;$step failed&quot; }\n  Get-ChildItem $env:GMP_SCREENSHOT_DIR\n}<\/code><\/pre>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm\">旋转加料<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutrevolvebtn.htm\">旋转切削<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm\">截面法向<\/a>，按 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 168 项<\/a> 记录实机差异。<\/p>\n<p>本例限单个实体和具名壳面。加工需保留面组的一一对应关系和已有共享边。壳面删除或分裂、加料覆盖壳、多体内部边界及混合部件切分尚未支持或验证。macOS 回归不代替 Windows 和 Abaqus 实机验收。<\/p>\n", "hybrid": "<h1 id=\"e07aw--在带壳面的实体上旋转加料切削和修剪\">E07AW · 在带壳面的实体上旋转加料、切削和修剪<\/h1>\n<p><a href=\"index.html\">分章演示<\/a> · <a href=\"hybrid.json\">MCP 参数<\/a> · <a href=\"checks.txt\">测试记录<\/a> · <a href=\"../MCP跨AI会话使用手册.md\">跨 AI 使用手册<\/a><\/p>\n<p>桌面和 MCP 分别从新工程开始。长度单位为毫米。以顶面中心为原点，右侧直边定向，局部正 Y 轴为构造线，螺距为 12。两组都先转出半径 18、长 6、转角 −90° 的壳，保留内部边界。随后在不同位置提交路径法向加料和切削。<\/p>\n<h2 id=\"逐项复验\">逐项复验<\/h2>\n<table>\n<thead>\n<tr>\n<th>视频<\/th>\n<th>操作<\/th>\n<th>判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E07AW-01\">01～04<\/a><\/td>\n<td>画 100 × 60 矩形并拉伸 60。选形状 → 壳 → 旋转，指定顶面、原点和右边，沿构造线旋转 (18,−3) 到 (18,3) 的开放线段。<\/td>\n<td>实体体积 360000 mm³，壳面积 54π mm²。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-05\">05～08<\/a><\/td>\n<td>选实体旋转，绘制 (8,−14) 至 (12,−10) 的矩形。启用路径法向，向外旋转 90°。换切削旋转，改为 (8,10) 至 (12,14)，反向平移，向内转 45°。<\/td>\n<td>壳面组和体域名称保持原值。体积约 360127.935 mm³。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-09\">09～12<\/a><\/td>\n<td>用拉伸切削朝板外修剪壳，矩形下边 Y=2。撤销，保存重开，运行 MCP 只读自测。<\/td>\n<td>壳面积先变为 31.5π，再恢复到 54π。两次实体体积都不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-13\">13～15<\/a><\/td>\n<td>由 MCP 绘制 80 × 50 × 10 安装板，检验编辑权限、顶面与定向边。用 shell 追加壳，核对面归属。<\/td>\n<td>面组由 shell_group 标识，壳自身不属于实体的 cell_groups。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-16\">16～17<\/a><\/td>\n<td>每次重新查面，依次预演、提交 add 和 cut。<\/td>\n<td>预演不改工程。体积约 40254.342、40127.935 mm³。两个操作后壳面积都为 54π。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-18\">18～19<\/a><\/td>\n<td>用 split 的点替换 trim 矩形坐标，试切壳中部，再按 trim 从 Y=1.5 开始向板外切。<\/td>\n<td>第一次拒绝，模型和文件不变。第二次只修剪壳，壳面积为 27π，体积不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E07AW-20\">20～21<\/a><\/td>\n<td>用 cae_sketch_edit 把源线段下端改到 Y=−4，先预演再重建。保存重开。<\/td>\n<td>重建 5 个特征，壳面积 36π，原面组和体域可查，壳与实体在 BREP 中共用长 5.5 的边。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>矩形面积 16 mm²，中心半径 10。沿路径法向旋转时，每弧度中心线长 v = √(10² + (12/2π)²)。加料和切削各有约 1.52825 mm³ 因起点倾转与板面相交而需扣除，净增量为 4πv。核对体积允许差 0.01 mm³，面积允许差 0.005 mm²。<\/p>\n<h2 id=\"windows-复测和双端差异\">Windows 复测和双端差异<\/h2>\n<p>解压后单独打开 PowerShell，在应用目录执行，完成后关闭该窗口。<\/p>\n<pre class=\"powershell\"><code>$env:GMP_TOUR_REAL_CLICKS = &#39;1&#39;\nforeach ($step in &#39;part_ui_e07_hybrid&#39;,&#39;native_hybrid_revolution_contract&#39;) {\n  $env:GMP_TOUR_STEP_FILTER = $step\n  $env:GMP_SCREENSHOT_DIR = Join-Path $env:TEMP ([guid]::NewGuid().ToString())\n  New-Item -ItemType Directory -Path $env:GMP_SCREENSHOT_DIR\n  $p = Start-Process .\\gmp_ise.exe -Wait -PassThru\n  if ($p.ExitCode -ne 0) { throw &quot;$step failed&quot; }\n  Get-ChildItem $env:GMP_SCREENSHOT_DIR\n}<\/code><\/pre>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm\">旋转加料<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtcutrevolvebtn.htm\">旋转切削<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm\">截面法向<\/a>，按 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 168 项<\/a> 记录实机差异。<\/p>\n<p>本例限单个实体和具名壳面。加工需保留面组的一一对应关系和已有共享边。壳面删除或分裂、加料覆盖壳、多体内部边界及混合部件切分尚未支持或验证。macOS 回归不代替 Windows 和 Abaqus 实机验收。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

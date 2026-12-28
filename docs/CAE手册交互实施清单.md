@@ -96,6 +96,7 @@
 | A90 | P1 [带螺距旋转的截面控制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 在路径法向和平行于轴之间切换，带孔截面的形状和孔归属保持。 | [E07AT](p0-e07at/verification.md) 四层嵌套与三个中间位置通过。密集样条、跨圈干涉及着色对照待核 |
 | A91 | P1 [创建旋转壳](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtshellrevolvebtn.htm) | 草图不得跨轴。输入转角和螺距，独立反向，平移开启时可按路径法向扫掠。 | [E07AU](p0-e07au/verification.md) 基本旋转壳通过。选已有面、定向边和保留内部边界待办 |
 | A92 | P1 [面上旋转加料](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) | 选面、定位原点、选定向边。草图完成后可选构造线、反向、设螺距并保留内部边界。 | [E07AV](p0-e07av/verification.md) 加料、切削与壳面共享交线通过。多体内部边界待核 |
+| A93 | P1 [路径法向旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcrevolvenormal.htm) | 设定螺距，启用截面法向，核对倾转后与原板相交的体积。 | [E07AW](p0-e07aw/verification.md) 单体混合加工和修剪通过。壳面分割待做 |
 
 ## 后续核验范围
 

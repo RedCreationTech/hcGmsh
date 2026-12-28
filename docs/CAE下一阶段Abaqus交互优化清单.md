@@ -324,6 +324,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [E07AT](p0-e07at/verification.md) 已验四层嵌套截面、法向旋转、孔道回读和近壁小孔。双端对照见 E01 第 165 项。密集样条、多圈自交及预览颜色待核。
 - [E07AU](p0-e07au/verification.md) 已验带螺距的基本旋转壳、修改方向、预演与延长翼缘。双端对照见 E01 第 166 项。已有部件上附加旋转壳和保留内部边界待办。
 - [E07AV](p0-e07av/verification.md) 已验顶面旋转加料、切削、追加壳、特征改角和共享边。双端对照见 E01 第 167 项。混合壳体继续加工、多体保留内部边界待办。
+- [E07AW](p0-e07aw/verification.md) 已验带壳面的单实体连续加工、法向旋转、壳面修剪与草图重建。双端对照见 E01 第 168 项。壳面分割和多体内部边界待办。
 - 待验客户多实例装配、非毫米源文件、INP 重复指派的双端差异、复合截面与完整分析定义、混合宏撤销和更多交互命令、独立多服务和云端实投、Windows 与同版 Abaqus 的菜单、焦点、提示及错误恢复对照。
 
 ## 三、对标判据与验收边界
@@ -443,6 +444,11 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E07AV / TASK-025 | 附加壳和内部边界 | 待录 | [00:41.50～01:02.00](p0-e07av/index.html#E07AV-11) | [复测](p0-e07av/verification.md) | 通过 | 待核 | 待签 |
 | E07AV / TASK-025 | MCP 查面与独立预演 | 待录 | [01:02.00～01:13.60](p0-e07av/index.html#E07AV-14) | [复测](p0-e07av/verification.md) | 通过 | 待核 | 待签 |
 | E07AV / TASK-025 | MCP 加料、切削与共享交线 | 待录 | [01:13.60～01:33.65](p0-e07av/index.html#E07AV-17) | [复测](p0-e07av/verification.md) | 通过 | 待核 | 待签 |
+| E07AW / TASK-025 | 基体与旋转壳 | 待录 | [00:00.00～00:21.60](p0-e07aw/index.html#E07AW-01) | [复测](p0-e07aw/verification.md) | 通过 | 待核 | 待签 |
+| E07AW / TASK-025 | 法向加料与切削 | 待录 | [00:21.60～00:55.85](p0-e07aw/index.html#E07AW-05) | [复测](p0-e07aw/verification.md) | 通过 | 待核 | 待签 |
+| E07AW / TASK-025 | 修剪、撤销与重开 | 待录 | [00:55.85～01:21.20](p0-e07aw/index.html#E07AW-09) | [复测](p0-e07aw/verification.md) | 通过 | 待核 | 待签 |
+| E07AW / TASK-025 | MCP 验权、附加壳与法向旋转 | 待录 | [01:21.20～01:44.45](p0-e07aw/index.html#E07AW-13) | [复测](p0-e07aw/verification.md) | 通过 | 待核 | 待签 |
+| E07AW / TASK-025 | MCP 分割保护、修剪与重建 | 待录 | [01:44.45～02:07.65](p0-e07aw/index.html#E07AW-18) | [复测](p0-e07aw/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 三向扰动百万六面体，选部件并确认 | 待录 | [00:00.00～00:28.15](p0-e04ae/index.html#E04AE-01) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 核对长宽比及最短边超限编号 | 待录 | [00:28.15～00:38.20](p0-e04ae/index.html#E04AE-04) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 复核内部变形单元及雅可比行列式 | 待录 | [00:38.20～00:46.10](p0-e04ae/index.html#E04AE-07) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |

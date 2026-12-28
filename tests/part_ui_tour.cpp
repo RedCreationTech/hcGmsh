@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33) {
+    if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
         features = find_root_item("Features");
@@ -8301,7 +8301,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("confirmOrigin");
       };
       auto baseId = key(feature(0));
-      if (batchB == 16 || batchB == 33) {
+      if (batchB == 16 || batchB == 33 || batchB == 34) {
         auto shapeAction = [&](QString name, double z) {
           auto action = findChild<QAction *>(name);
           auto menu =
@@ -8313,7 +8313,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(900);
           click(menu, menu->actionGeometry(action).center());
           wait(560);
-          if (batchB == 33) {
+          if (batchB == 33 || batchB == 34) {
             choice("sketchOrigin", 1);
             pick(0,0,z);
             location("0, 0, 60");
@@ -8346,6 +8346,104 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 "original part undo");
           wait(580);
         };
+        if (batchB == 34) {
+          auto drawAxis = [&] {
+            tool("axis");
+            coord(0,-20);
+            coord(0,20);
+          };
+          auto turn = [&](bool cut) {
+            button("sketchDone");
+            button("includeTranslation");
+            number("revolvePitch",12);
+            if (cut) {
+              number("profileValue",45);
+              button("flipPitch");
+            }
+          };
+          mark("在顶面选择旋转壳，设定原点和右侧直边");
+          shapeAction("shellRevolve",60);
+          mark("画开放线段，沿轴前进三毫米并保留内部边界");
+          drawAxis();
+          tool("line");
+          coord(18,-3);
+          coord(18,3);
+          doneTool();
+          doneTool();
+          turn(false);
+          button("keepInternal");
+          button("cutOk");
+          verify(1,360000.);
+          const auto group = prop()["shell_groups"].toString();
+          const auto cell = groups();
+          auto retained = [&](double area) {
+            check(!group.isEmpty() && prop()["shell_groups"]==group && groups()==cell &&
+                  std::abs(prop()["shell_area"].toDouble()-area)<.005,
+                  "lost mixed areas or groups " + hint());
+          };
+          retained(54*M_PI);
+          mark("保留已有壳面，在顶面另一侧创建旋转加料");
+          view();
+          shapeAction("solidRevolve",60);
+          drawAxis();
+          tool("rect");
+          coord(8,-14);
+          coord(12,-10);
+          turn(false);
+          mark("启用路径法向并正式提交九十度旋转");
+          button("normalToPath");
+          wait(2300);
+          button("cutOk");
+          check(features->childCount()==3 && attrs(2)["normal_to_path"].toBool() &&
+                    volume()>360250. && volume()<360260., "tilted add " + hint());
+          retained(54*M_PI);
+          wait(1700);
+          mark("从同一支承面反向平移，创建四十五度旋转切削");
+          view();
+          shapeAction("cutRevolve",60);
+          drawAxis();
+          tool("rect");
+          coord(8,10);
+          coord(12,14);
+          turn(true);
+          mark("启用法向切削，核对净体积和原壳面积");
+          button("normalToPath");
+          wait(2400);
+          button("cutOk");
+          const double expected = 360000.+4.*M_PI*std::hypot(10.,6./M_PI);
+          verify(3,expected);
+          retained(54*M_PI);
+          mark("选择拉伸切削，在顶面画矩形，仅向外修剪壳面");
+          view();
+          shapeAction("cutExtrude",60);
+          tool("rect");
+          coord(-2,2);
+          coord(20,7);
+          button("sketchDone");
+          number("cutDepth",24);
+          button("cutFlip");
+          wait(1300);
+          mark("确认修剪，原体域体积不变，壳面积缩小");
+          button("cutOk");
+          verify(4,expected);
+          retained(31.5*M_PI);
+          viewer_->orbit_camera(23,21,1.14);
+          wait(2300);
+          mark("撤销壳面修剪，恢复完整面组后保存重开");
+          check(action_undo_->isEnabled(),"missing mixed undo");
+          action_undo_->trigger();
+          refresh();
+          verify(3,expected);
+          retained(54*M_PI);
+          reload("mixed");
+          retained(54*M_PI);
+          view();
+          wait(1800);
+          mcpCheck();
+          qInfo("E07AW PASS desktop hybrid, normal add and cut, surface-only trim, groups, undo, reopen and MCP");
+          qInfo("part_ui_e07_hybrid PASS");
+          return;
+        }
         if (batchB == 33) {
           mark("形状 → 实体 → 旋转，选顶面、原点和右侧直边");
           shapeAction("solidRevolve",60);

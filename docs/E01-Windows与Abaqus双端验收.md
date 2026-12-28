@@ -203,6 +203,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 165 | 按 [E07AT 嵌套截面](p0-e07at/verification.md) 用同向梯形与矩形孔、岛和偏心圆孔生成法向螺旋。参见 [00:00.00～01:33.35](p0-e07at/index.html#E07AT-01)。 | Windows 核对两个孔、预览、回滚和重开。Abaqus 对照截面倾转、箭头和孔道，记录相切判据、着色及质心路径的差异。 |
 | 166 | 按 [E07AU 旋转壳](p0-e07au/verification.md) 用开放槽形截面生成 450° 旋转壳。参见 [00:00.00～00:51.45](p0-e07au/index.html#E07AU-01)。 | Windows 核对三个面组、预演、回退及重开。Abaqus 对照转向、轴向箭头、法向倾角和螺距上限，记录端点差异。 |
 | 167 | 按 [E07AV 面上旋转](p0-e07av/verification.md) 在板面完成加料、旋转切削和附加壳。参见 [00:00.00～01:33.65](p0-e07av/index.html#E07AV-01)。 | Windows 核对定向边、MCP 预演、增减体积和共享边。Abaqus 对照选面、构造线选择、箭头、内部边界和改角重建。 |
+| 168 | 按 [E07AW 混合部件](p0-e07aw/verification.md) 先追加壳，再法向旋转加料和切削，修剪壳面。参见 [00:00.00～02:07.65](p0-e07aw/index.html#E07AW-01)。 | Windows 核对实体体积、壳面积、MCP 重建与回退。Abaqus 对照法向开关、截面倾转、修剪、撤销和共享边。 |
 
 ## 3　交付记录
 
@@ -210,4 +211,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～167 逐行复制 | | | | 待验 |
+| 01～168 逐行复制 | | | | 待验 |

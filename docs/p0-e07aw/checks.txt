@@ -1,0 +1,38 @@
+part_ui_e07_hybrid
+MCP 只读自测通过 · 握手、工具清单、会话和 14 个对象一致 · 版本 6
+E07AW PASS desktop hybrid, normal add and cut, surface-only trim, groups, undo, reopen and MCP
+part_ui_e07_hybrid PASS
+native_hybrid_revolution_contract
+E07AH PASS BREP volume 40000.000000000 mm3
+E07AW PASS MCP retained faces, tilted boss and cut, shell trim, split rollback and replay
+native_hybrid_revolution_contract PASS
+E07AW PASS stdio 2025-03-26 54 tools
+E07AW PASS axis on draw, edit and revolve
+E07AW PASS construction_line on draw and axis_entity_id on revolve
+E07AW PASS keep_changes_for advertises failure details and exact IDs
+E07AW PASS machining parent IDs advertised
+E07AW PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AW PASS pitch, flip_pitch, normal_to_path optional
+E07AW PASS optional shape Solid/Shell
+E07AW PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07AW PASS mixed face groups and shell area advertised
+R05 volume 1 360000.000000 expected 360000.000000 Shell revolve-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 169.65 mm²
+R05 volume 3 360127.936007 expected 360127.935011 Cut revolve-1 · 1 个体 · 体积 360127.94 mm³ · 壳面积 169.65 mm²
+R05 volume 4 360127.936007 expected 360127.935011 Cut extrude-1 · 1 个体 · 体积 360127.94 mm³ · 壳面积 98.96 mm²
+R05 volume 3 360127.936007 expected 360127.935011 已撤销特征并恢复之前的体域和网格
+E07AW preview shell volume 40000.0000000000 vs 40000.0000000000 shell 169.6460136969 vs 169.6460032938
+E07AW preview add volume 40254.3421934468 vs 40254.3417736398 shell 169.6460136969 vs 169.6460032938
+E07AW preview cut volume 40127.9360171716 vs 40127.9350110085 shell 169.6460136969 vs 169.6460032938
+E07AW split 加工会移除或分割壳面，请先复核面组
+E07AW preview cut volume 40127.9360171856 vs 40127.9350110085 shell 84.8230068484 vs 84.8230016469
+E07AW shared edge 5.5000000000, wedge 1.5282483772
+E07AW mesh triangles 146 tets 804 shared nodes 5 length 6.0
+E07AW mesh triangles 146 tets 2592 shared nodes 5 length 6.0
+E07AW mesh triangles 146 tets 4026 shared nodes 5 length 6.0
+E07AW mesh triangles 84 tets 4236 shared nodes 4 length 4.5
+E07AW mesh triangles 172 tets 735 shared nodes 5 length 7.0
+E07AW mesh triangles 172 tets 2546 shared nodes 5 length 7.0
+E07AW mesh triangles 172 tets 4177 shared nodes 5 length 7.0
+E07AW mesh triangles 103 tets 4505 shared nodes 5 length 5.5

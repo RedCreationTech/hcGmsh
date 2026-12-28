@@ -62,7 +62,8 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
-  const bool faceTurn = mode == NativeTour::FaceRevolution;
+  const bool hybrid = mode == NativeTour::HybridRevolution;
+  const bool faceTurn = hybrid || mode == NativeTour::FaceRevolution;
   const bool shell = mode == NativeTour::ShellRevolution;
   const bool nested = mode == NativeTour::NestedRevolution;
   const bool linkedViews = mode == NativeTour::LinkedViews;
@@ -129,7 +130,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (faceTurn ? "/face" : shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (hybrid ? "/hybrid" : faceTurn ? "/face" : shell ? "/shell" : nested ? "/nested" : linkedViews ? "/linked" : oblique ? "/oblique" : directions ? "/directions" : mode == NativeTour::Pitch ? "/pitch" : mode == NativeTour::Construction ? "/guides" : mode == NativeTour::SketchAxis ? "/axis" : lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -2815,7 +2816,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       const QString faces = "cae_part_faces", machine = "cae_part_machine";
       for (const auto &name : {faces, machine})
         check(state["capabilities"].toArray().contains(name), "missing " + name);
-      QFile sample(faceTurn ? ":/examples/mcp/turn.json" : ":/examples/mcp/machine.json");
+      QFile sample(hybrid ? ":/examples/mcp/hybrid.json" : faceTurn ? ":/examples/mcp/turn.json" : ":/examples/mcp/machine.json");
       check(sample.open(QIODevice::ReadOnly), "missing machining fixture");
       const auto data = QJsonDocument::fromJson(sample.readAll()).object();
       auto base = write(draw, data["base"].toObject());
@@ -2955,6 +2956,137 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                 !receipt["sketch_id"].toString().isEmpty(),"published different result");
           return receipt;
         };
+        if (hybrid) {
+          mark("先在顶面旋转开放线段，保留六毫米共享边");
+          auto run = [&](QJsonObject op, double volume, double area) {
+            auto prior = snapshot();
+            op["dry_run"] = true;
+            auto test = write(machine,op);
+            qInfo("E07AW preview %s volume %.10f vs %.10f shell %.10f vs %.10f",
+                  qPrintable(op["operation"].toString()),test["volume"].toDouble(),volume,
+                  test["shell_area"].toDouble(),area);
+            check(snapshot()==prior && std::abs(test["volume"].toDouble()-volume)<.01 &&
+                  std::abs(test["shell_area"].toDouble()-area)<.005,"hybrid preview mismatch");
+            op.remove("dry_run");
+            auto result = write(machine,op);
+            check(result["shell_area"]==test["shell_area"] && result["volume"]==test["volume"] &&
+                  result["cells"]==1 && result["shell_groups"].toArray().size()==1, "preview differs");
+            return result;
+          };
+          const auto sheet = run(operation("shell",top),40000.,54*pi);
+          const auto group = sheet["shell_groups"].toArray().first().toString();
+          auto checkGroups = [&](const QJsonObject &result) {
+            check(result["shell_groups"]==sheet["shell_groups"] && result["cell_groups"]==sheet["cell_groups"],
+                  "physical group lost");
+            int matches=0;
+            for (const auto &item : listFaces(5)) {
+              auto obj = item.toObject();
+              if (obj["shell_group"]!=group) continue;
+              check(obj["cell_groups"].toArray().empty() &&
+                    std::abs(obj["area"].toDouble()-result["shell_area"].toDouble())<.01,
+                    "wrong shell owner or area");
+              ++matches;
+            }
+            check(matches==1, "missing named shell");
+          };
+          checkGroups(sheet);
+          viewer_->orbit_camera(35,24,1.);
+          hold(3500);
+          mark("重新查面与定向边，沿路径法向旋转加料九十度");
+          top=plane(listFaces(),2,1,10);
+          auto tilted=operation("add",top);
+          for (auto e : top["straight_edges"].toArray()) {
+            auto edge=e.toObject();
+            if (near(edge["start"].toArray()[0].toDouble(),40) &&
+                near(edge["end"].toArray()[0].toDouble(),40))
+              tilted["edge_id"]=edge["edge_id"];
+          }
+          // Rectangular profile: the tilted starting plane clips a wedge
+          // inside the plate. Integrate the lost angle at each radius;
+          // the full helical volume would count that wedge twice.
+          const double rise=12./(2*pi), speed=std::hypot(10.,rise);
+          const double sn=rise/speed, cs=10./speed;
+          double wedge=0;
+          for (int i=0; i<1024; ++i) {
+            const double r=8.+4.*(i+.5)/1024., a=2.*sn/r;
+            wedge+=(r*cs+rise*sn)*(2.*std::atan(a)-std::log1p(a*a)*r/(2.*sn))*4./1024.;
+          }
+          const double bossVolume=40000.+16*speed*pi/2.-wedge;
+          const double finalVolume=40000.+16*speed*pi/4.;
+          const auto boss=run(tilted,bossVolume,54*pi);
+          checkGroups(boss);
+          check(params(boss["feature_id"].toString())["normal_to_path"].toBool(),"tilt lost");
+          viewer_->orbit_camera(-26,35,1.2);
+          hold(3400);
+          mark("向内旋转切削四十五度，核对倾斜起始截面扣量");
+          auto slot=run(operation("cut",plane(listFaces(),2,1,10)),finalVolume,54*pi);
+          checkGroups(slot);
+          viewer_->orbit_camera(22,28,1.2);
+          hold(3450);
+          mark("试切壳面中部，检查分成两片时整笔回退");
+          auto trim=operation("trim",plane(listFaces(),2,1,10));
+          auto split=trim;
+          split["entities"]=QJsonArray{QJsonObject{{"type","rectangle"},{"points",data["split"]}}};
+          auto previous=snapshot();
+          auto failure=write(machine,split,"MACHINING_FAILED");
+          qInfo().noquote()<<"E07AW split"<<failure["error"].toString();
+          check(previous==snapshot() && failure["error"].toString().contains("壳面"), "split not rejected");
+          hold(3400);
+          mark("只修剪壳面外缘，核对面积减半、实体不变");
+          auto cropped=run(trim,finalVolume,27*pi);
+          checkGroups(cropped);
+          viewer_->orbit_camera(-35,18,1.3);
+          hold(3400);
+          mark("修改源线段，预演并重建五个关联特征");
+          QJsonObject replacement{{"op","replace"},{"entity_id",2},{"geometry",data["resize"]}};
+          QJsonObject edit{{"sketch_id",sheet["sketch_id"]},{"regenerate",true},
+                           {"operations",QJsonArray{replacement}},{"dry_run",true}};
+          previous=snapshot();
+          auto rebuild=write("cae_sketch_edit",edit)["regeneration"].toArray().first().toObject();
+          check(snapshot()==previous && rebuild["feature_ids"].toArray().size()==5 &&
+                std::abs(rebuild["shell_area"].toDouble()-36*pi)<.005,"hybrid replay preview");
+          edit.remove("dry_run");
+          const auto done=write("cae_sketch_edit",edit)["regeneration"].toArray().first().toObject();
+          checkGroups(done);
+          check(std::abs(done["volume"].toDouble()-finalVolume)<.01 &&
+                std::abs(done["shell_area"].toDouble()-36*pi)<.005,"wrong rebuilt shape");
+          hold(3500);
+          mark("保存重开，复核面组、体域和五点五毫米共享边");
+          check(save_project(project_path_) && load_project(project_path_),"reopen hybrid");
+          auto current=call("cae_session_get",{});
+          scope["session_id"]=current["session_id"];
+          scope["project_uuid"]=current["project_uuid"];
+          checkGroups(done);
+          check(params(partId)["shell_groups"]==group,"shell name lost");
+#ifdef GMP_ENABLE_GMSH_GUI
+          BRep_Builder builder;
+          TopoDS_Shape body;
+          check(BRepTools::Read(body,params(partId)["brep"].toString().toUtf8().constData(),builder),
+                "missing hybrid BREP");
+          double length=0.;
+          for (TopExp_Explorer f(body,TopAbs_FACE,TopAbs_SOLID);f.More();f.Next())
+            for (TopExp_Explorer e(f.Current(),TopAbs_EDGE);e.More();e.Next()) {
+              bool common=false;
+              for (TopExp_Explorer v(body,TopAbs_SOLID);v.More();v.Next())
+                for (TopExp_Explorer it(v.Current(),TopAbs_EDGE);it.More();it.Next())
+                  common |= it.Current().IsSame(e.Current());
+              if (common) {
+                GProp_GProps props;
+                BRepGProp::LinearProperties(e.Current(),props);
+                length+=props.Mass();
+              }
+            }
+          qInfo("E07AW shared edge %.10f, wedge %.10f",length,wedge);
+          check(near(length,5.5),"hybrid edge lost");
+#endif
+          viewer_->orbit_camera(34,26,1.2);
+          hold(3500);
+          server.closeWriteChannel();
+          check(server.waitForFinished(),"stdio shutdown");
+          qInfo("E07AW PASS MCP retained faces, tilted boss and cut, shell trim, split rollback and replay");
+          qInfo("native_hybrid_revolution_contract PASS");
+          return;
+        }
         mark("预演反向螺距切削，核对去料量并保留原板");
         execute(operation("cut",top),40000.-40*pi,-1.5,false);
         auto retained = add;
