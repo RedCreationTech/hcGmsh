@@ -1,0 +1,53 @@
+part_ui_e07_beam_query
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+E07BL PASS beam query two edges, missing, unset, single, both and truss, MCP unchanged
+MCP 只读自测通过 · 握手、工具清单、会话和 11 个对象一致 · 版本 11
+part_ui_e07_beam_query PASS
+part_ui_e07_axis_labels
+E07AY PASS source 3 aliases, 4 assignments, suppress, resume, thickness 1/1/3, reopen, MCP
+E07BK PASS Generator 4 faces, 4 contacts, INP and MCP after reload
+E07BF PASS read-only material query, four pieces, top
+E07BL PASS four camera positions, four regions, independent read
+MCP 只读自测通过 · 握手、工具清单、会话和 22 个对象一致 · 版本 21
+part_ui_e07_axis_labels PASS
+E07BL PASS stdio 2025-03-26 54 tools
+E07BL PASS axis on draw, edit and revolve
+E07BL PASS construction_line on draw and axis_entity_id on revolve
+E07BL PASS keep_changes_for advertises failure details and exact IDs
+E07BL PASS machining parent IDs advertised
+E07BL PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BL PASS pitch, flip_pitch, normal_to_path optional
+E07BL PASS optional shape Solid/Shell
+E07BL PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BL PASS mixed face groups and shell area advertised
+E07BL PASS optional allow_shell_split and shell_face_count
+E07BL PASS stdio face identity, effective section and change map advertised
+E07BL PASS stdio regeneration shell region list and migration map advertised
+E07BL PASS shell conflict rule advertised
+E07BL PASS reference axis, additional rotation and linked feature advertised
+E07BL PASS pure shell query, normal and projected directions advertised
+E07BL PASS curved shell reference samples, local axes and material_error advertised
+E07BL PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BL PASS three datum system types and defining axes advertised
+E07BL PASS optional material_probe accepts 1 to 32 triples on read only
+E07BL PASS shell datum link, system and varying reference axes advertised
+E07BL PASS face-level polar contacts and segment endpoints advertised
+empty 1806 778 visible labels {}
+unset 1806 778 visible labels {}
+both 1806 778 visible labels {'2': 6, '1': 6}
+one 1806 778 visible labels {'1': 5, '2': 5}
+truss 1806 778 visible labels {'2': 5, '1': 5, 't': 1}
+E07BL PASS straight and curved beam projections, partial selection, truss and MCP
+near 1806 768 visible labels {'pole': 4, '3': 4, '1': 4, '2': 4}
+far 1806 768 visible labels {'pole': 4, '3': 4, '1': 4, '2': 4}
+tilted 1806 768 visible labels {'3': 4, '1': 4, 'pole': 4, '2': 4}
+zoomed 1806 768 visible labels {'pole': 4, '1': 5, '3': 5, '2': 5}
+E07BL PASS four views, separate pole labels and axis triplets, 20 samples unchanged
+E07BL PASS rejected corrupted both.txt
+E07BL PASS rejected corrupted one.txt
+E07BL PASS rejected corrupted truss.txt
+E07BL PASS rejected corrupted after.json
+E07BL PASS rejected corrupted near.ppm
+E07BL PASS rejected corrupted both.ppm

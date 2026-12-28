@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -273,6 +273,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 核对会话和版本，分页调用 `cae_part_faces`。按 `shell_region` 分片。面级 `material_error` 表示该片有异常，请先排查引用和几何。有柱面或球面基准时读取 `material_pole_contacts`，缺字段表示没有这项检测结果，空数组表示当前片未检出极轴相交或重合。
 2. `type=point` 读取 `point`，`type=segment` 读取 `point` 和 `end`。每项有自己的 `material_error`。在这些位置周向不唯一，不要补零或插值。另查 `material_samples` 的有效三轴。采样点正好落在极轴上时，该点从样本中省略，交点单列。
 3. [锥壳的球心](p0-e07bk/index.html#E07BK-11)有 1 处交点、4 组有效方向。[切槽对照](p0-e07bk/index.html#E07BK-16)将极轴沿负 Y 移动 0.5 mm 后，仅一片出现交点。[母线重合](p0-e07bk/index.html#E07BK-24)四片各有 1 段和 5 组有效方向。参见[几何复算](p0-e07bk/verification.md)。
+
+**核对梁方向、桁架覆盖和窄壳片（E07BL）**
+
+> 请对当前部件做只读检查，按边列出实际生效的梁或桁架截面。只为梁列出近似 n₁。注明无截面、无方向、失效引用以及被后续指派覆盖的旧方向。不修改指派，不用截图猜测局部坐标。
+
+- 用 `cae_session_get` 和 `cae_model_read` 读取同版本的 Parts 与 Sections。对 `section_assignments` 按区域取最后一条未抑制记录，用 `section_id` 确认截面存在。仅对梁按边从 `beam_axes` 读取近似 n₁。后续指派桁架时，原梁方向记录可能仍在，不能当成当前梁方向。
+- [示例](p0-e07bl/index.html#E07BL-06)中，两条边的参考向量均为 (0,0.7071,0.7071)，截面附加角为零。沿 +Y 的直边中点 n₁ 为 (0,0,1)，半圆弧中点 n₁ 为 (0,0.7071,0.7071)。已知单位切向时可投影并归一化，再绕切向施加截面转角。没有有向几何时，请对照桌面“工具 → 查询 → 梁方向”。`beam_axes` 不提供逐点求解结果。
+- [窄壳片查询](p0-e07bl/index.html#E07BL-17)使用 `cae_part_faces`。缩放与旋转会改变屏幕上能放下的轴号数。按 `shell_region` 对照 `material_samples` 与 `material_pole_contacts`，避免由可见标签数推断实际采样数。参见[复测方法](p0-e07bl/verification.md)。
+
 
 
 

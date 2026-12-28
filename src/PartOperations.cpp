@@ -314,7 +314,7 @@ class PartOperations final : public QWidget {
   ShellRegions pieces;
   int regionDim = 3, replaceIndex = -1;
   bool orienting = false;
-  enum class PropertyQuery { Inactive, Sections, Materials };
+  enum class PropertyQuery { Inactive, Sections, Materials, Beams };
   PropertyQuery propertyQuery = PropertyQuery::Inactive;
   QVariantList editingRecords;
   TopTools_IndexedMapOfShape regions;
@@ -860,12 +860,27 @@ class PartOperations final : public QWidget {
     }
     p.restore();
   }
-  struct ShellOverlay {
+  struct AxisLabel {
+    QLineF shaft;
+    QString text;
+    QColor color;
+  };
+  struct AxisSite {
+    bool primary;
+    QList<AxisLabel> labels;
+  };
+  struct OrientationOverlay {
+    QList<AxisSite> sites;
+    QRegion samples;
     QRegion used;
     QList<QLineF> marks;
     QList<CsysLabel> labels;
   };
-  void drawPoleMarks(QPainter &p, ShellOverlay &overlay) const {
+  // Place numeric labels only after all regions are painted. A later
+  // shell face must not obscure the text of an earlier neighbour.
+  void drawOrientationLabels(QPainter &p, OrientationOverlay &overlay) const {
+    if (overlay.marks.isEmpty() && overlay.sites.isEmpty())
+      return;
     p.save();
     for (const auto &line : overlay.marks) {
       const auto at = line.center();
@@ -877,7 +892,71 @@ class PartOperations final : public QWidget {
       }
     }
     p.restore();
+    const auto shafts = overlay.used;
     drawCsysLabels(p, overlay.used, overlay.labels);
+    QRegion textBounds = overlay.used - shafts;
+    p.save();
+    const QRect viewport = rect().adjusted(2, 2, -2, -2);
+    const auto metrics = p.fontMetrics();
+    QList<QPair<QRect, AxisLabel>> placedLabels;
+    // Reserve a complete set of axis numbers for a site or none of them.
+    // The first site of each region gets priority over extra samples.
+    auto position = [&](const AxisLabel &axis, bool primary) {
+      const auto tip = axis.shaft.p2();
+      if (!viewport.contains(tip.toPoint()))
+        return QRect();
+      const int w = metrics.horizontalAdvance(axis.text) + 8;
+      const int h = metrics.height() + 4;
+      QRect box(0, 0, w, h);
+      const double angle = axis.shaft.angle();
+      for (int radius = 5; radius <= (primary ? 100 : 42); radius += 8) {
+        for (double offset : {0., 30., -30., 60., -60., 90., -90., 120., -120., 150., -150., 180.}) {
+          const auto unit = QLineF::fromPolar(1, angle + offset).p2();
+          box.moveCenter((tip + unit * (radius + .5 *
+              (std::abs(unit.x()) * w + std::abs(unit.y()) * h))).toPoint());
+          if (viewport.contains(box) && !overlay.used.intersects(box))
+            return box;
+        }
+      }
+      return QRect();
+    };
+    for (bool primary : {true, false}) {
+      for (const auto &site : std::as_const(overlay.sites)) {
+        if (site.primary != primary)
+          continue;
+        const auto begin = placedLabels.size();
+        const auto saved = overlay.used;
+        for (const auto &axis : site.labels) {
+          auto box = position(axis, primary);
+          if (box.isEmpty()) {
+            placedLabels.resize(begin);
+            overlay.used = saved;
+            break;
+          }
+          overlay.used += box.adjusted(-2, -2, 2, 2);
+          placedLabels.append({box, axis});
+        }
+      }
+    }
+    for (const auto &entry : std::as_const(placedLabels))
+      textBounds += entry.first;
+    // Clip leaders out of other labels and draw text last.
+    p.setClipRegion(QRegion(viewport) - textBounds, Qt::IntersectClip);
+    for (const auto &[box, axis] : std::as_const(placedLabels)) {
+      const QLineF leader(axis.shaft.p2(), box.center());
+      if (leader.length() > std::max(box.width(), box.height())) {
+        p.setPen(QPen(axis.color, 1));
+        p.drawLine(leader);
+      }
+    }
+    p.restore();
+    p.save();
+    for (const auto &[box, axis] : std::as_const(placedLabels)) {
+      p.fillRect(box, QColor("#112236"));
+      p.setPen(axis.color);
+      p.drawText(box, Qt::AlignCenter, axis.text);
+    }
+    p.restore();
   }
   void paintEvent(QPaintEvent *) override {
     const bool markFailure =
@@ -1178,7 +1257,7 @@ class PartOperations final : public QWidget {
         TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID,
                                       parents);
         auto cam = v->renderer_->GetActiveCamera()->GetPosition();
-        ShellOverlay overlay;
+        OrientationOverlay overlay;
         for (int i = 1; i <= regionCount(); ++i) {
           auto names = assignments(groups.value(i - 1));
           QColor color = names.isEmpty()    ? QColor(118, 185, 233, 85)
@@ -1201,7 +1280,7 @@ class PartOperations final : public QWidget {
           if (regionDim == 1) {
             p.setPen(QPen(color, located ? 10 : 6));
             p.drawPolyline(projectedEdge(TopoDS::Edge(regions(i))));
-            drawAxes(p, i);
+            drawAxes(p, i, &overlay);
             continue;
           }
           if (regionDim == 2) {
@@ -1220,8 +1299,7 @@ class PartOperations final : public QWidget {
               p.drawPath(outline(f));
           }
         }
-        if (!overlay.marks.isEmpty())
-          drawPoleMarks(p, overlay);
+        drawOrientationLabels(p, overlay);
         // Paint after all visible faces so a later cell cannot cover a triad.
         if (regionDim == 3 &&
             (!previewAxes.empty() || dataOf(part()).contains("solid_orientations")))
@@ -7516,7 +7594,7 @@ class PartOperations final : public QWidget {
     auto layout = form("查询");
     auto list = new QListWidget;
     list->setObjectName("propertyQueries");
-    list->addItems({"截面指派", "材料方向"});
+    list->addItems({"截面指派", "材料方向", "梁方向"});
     list->setMaximumHeight(82);
     layout->addRow("属性模块查询", list);
     auto close = new QPushButton("关闭");
@@ -7526,8 +7604,8 @@ class PartOperations final : public QWidget {
     auto run = [this, list](QListWidgetItem *item) {
       if (!list->isVisible())
         return;
-      const auto command =
-          list->row(item) == 0 ? "querySections" : "queryMaterials";
+      const auto command = QStringList{"querySections", "queryMaterials", "queryBeams"}
+                               .at(list->row(item));
       safe([&] { start(command); });
     };
     connect(list, &QListWidget::itemClicked, this, run);
@@ -7535,16 +7613,47 @@ class PartOperations final : public QWidget {
     showForm();
   }
 
+  QString beamReport(int i, Row *section, const QString &group) const {
+    if (!section)
+      return "截面引用已失效";
+    if (category(section) == 3)
+      return section->text(0) + " · 桁架，仅有杆轴";
+    if (category(section) != 2)
+      return "未指派梁截面";
+    const auto axis = orientationValue("beam_axes", group);
+    if (axis.toList().size() != 3)
+      return section->text(0) + " · 未指派梁方向";
+    auto label = [](const gp_Vec &v) {
+      return QString("(%1, %2, %3)").arg(v.X(), 0, 'f', 4)
+          .arg(v.Y(), 0, 'f', 4).arg(v.Z(), 0, 'f', 4);
+    };
+    try {
+      gp_Pnt point;
+      const auto t = tangent(i, point);
+      const auto n1 = localAxis(t, dataOf(section), axis);
+      return section->text(0) + " · 近似 n₁ " + label(gp_Vec(coords(axis))) +
+             " · 参数中点 n₁ " + label(n1) + " · n₂ " + label(t.Crossed(n1));
+    } catch (const Standard_Failure &) {
+      return section->text(0) + " · 无法计算切向，请检查边";
+    } catch (const std::exception &e) {
+      return section->text(0) + " · " + QString::fromUtf8(e.what());
+    }
+  }
   void queryReport() {
     const bool directions = propertyQuery == PropertyQuery::Materials;
-    const QString title = directions ? "材料方向" : "截面指派";
+    const bool beams = propertyQuery == PropertyQuery::Beams;
+    const QString title = beams ? "梁方向" : directions ? "材料方向" : "截面指派";
+    const auto list = records();
     QStringList lines;
     for (int i = 1; i <= groups.size(); ++i) {
       const auto &group = groups[i - 1];
       const auto sections = assignments(group);
       QString value =
           sections.empty() ? QString("未指派截面") : sections.join(" → ");
-      if (directions && !sections.empty() && regionDim == 3) {
+      if (beams && !sections.empty()) {
+        const auto ids = active(list, group);
+        value = beamReport(i, resolve(list.at(ids.last()).toMap()), group);
+      } else if (directions && !sections.empty() && regionDim == 3) {
         const auto saved = dataOf(part())["solid_orientations"].toMap();
         try {
           if (saved.contains(group)) {
@@ -7967,9 +8076,9 @@ class PartOperations final : public QWidget {
     return axis.Normalized().Rotated(gp_Ax1(gp_Pnt(), gp_Dir(t)),
                                      angle * std::acos(-1.) / 180.);
   }
-  void drawAxes(QPainter &p, int i, ShellOverlay *overlay = nullptr) {
+  void drawAxes(QPainter &p, int i, OrientationOverlay *overlay = nullptr) {
     if (propertyQuery != PropertyQuery::Inactive &&
-        (propertyQuery != PropertyQuery::Materials || !selected.contains(i)))
+        (propertyQuery == PropertyQuery::Sections || !selected.contains(i)))
       return;
     auto g = groups.value(i - 1);
     auto list = records();
@@ -8029,10 +8138,11 @@ class PartOperations final : public QWidget {
                                   QColor("#ffdb9e")});
         }
       }
-      QRegion drawn;
+      bool primary = true;
       for (const auto &location : locations) {
         const auto &pt = location.point;
         const auto &t = location.normal;
+        bool firstArrow = true;
         auto draw = [&](gp_Vec dir, QString text, QColor color) {
           auto a = project(pt),
                b = project(pt.Translated(dir * (span * (curved ? .09 : .15))));
@@ -8049,7 +8159,16 @@ class PartOperations final : public QWidget {
               p.drawLine(tip);
             }
           }
-          p.drawText(b + QPointF(4, -2), text);
+          if (overlay) {
+            if (firstArrow) {
+              overlay->sites.append(AxisSite{primary, {}});
+              firstArrow = false;
+            }
+            overlay->sites.last().labels.append({shaft, text, color});
+            overlay->used += QRect(a.toPoint(), b.toPoint()).normalized().adjusted(-3, -3, 3, 3);
+          } else {
+            p.drawText(b + QPointF(4, -2), text);
+          }
         };
         if (regionDim == 3) {
           auto local = solid->at(pt);
@@ -8068,6 +8187,7 @@ class PartOperations final : public QWidget {
         }
         if (k == 3) {
           draw(t, "t", QColor("#ffc357"));
+          primary = false;
           continue;
         }
         if (regionDim == 2) {
@@ -8076,23 +8196,24 @@ class PartOperations final : public QWidget {
             continue;
           auto first = local ? local->projected(t, shell->angle)
                              : vectorFrame(t, gp_Vec(coords(value)), false).first;
-          if (overlay && shell && shell->varying()) {
-            // Keep at least one triad per face. Zooming exposes more sites
-            // without changing the samples returned by the Query tool.
+          if (overlay) {
+            // Keep the first sample on every face. Avoid adding extra
+            // samples on top of another face in a dense projection.
             const auto at = project(pt).toPoint();
-            if (drawn.contains(at))
+            if (!primary && overlay->samples.contains(at))
               continue;
-            drawn += QRect(at - QPoint(26, 26), QSize(53, 53));
-            overlay->used += QRect(at - QPoint(44, 44), QSize(89, 89));
+            overlay->samples += QRect(at - QPoint(44, 44), QSize(89, 89));
           }
           draw(first, "1", QColor("#ff6347"));
           draw(t.Crossed(first), "2", QColor("#7cfc64"));
           draw(t, "3", QColor("#46c6ff"));
+          primary = false;
           continue;
         }
         auto axis = localAxis(t, dataOf(r), value);
         draw(axis, "n1", QColor("#ff6347"));
         draw(t.Crossed(axis), "n2", QColor("#7cfc64"));
+        primary = false;
       }
     } catch (const Standard_Failure &) {
       // Degenerate edges cannot supply a tangent for the preview.
@@ -8948,8 +9069,10 @@ class PartOperations final : public QWidget {
       beginAssign();
       return;
     }
-    if (id == "beamOrientation") {
+    if (id == "beamOrientation" || id == "queryBeams") {
       require(regionDim == 1, "请选择线部件");
+      if (id == "queryBeams")
+        propertyQuery = PropertyQuery::Beams;
       orienting = true;
       beginAssign();
       return;
@@ -9023,6 +9146,7 @@ public:
   PartOperations(MainWindow *main, QVBoxLayout *centerLayout,
                  QVBoxLayout *tools)
       : QWidget(main->viewer_->vtk_widget_), w(main), v(main->viewer_) {
+    setObjectName("partOperationOverlay");
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setAttribute(Qt::WA_NoSystemBackground);
     setGeometry(parentWidget()->rect());

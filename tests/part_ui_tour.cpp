@@ -96,9 +96,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
   const bool shellNormal = batchB == 44;
-  const bool properties = batchB == 13 || shellNormal;
+  const bool beamQuery = batchB == 54;
+  const bool axisLabels = batchB == 55;
+  const bool properties = batchB == 13 || shellNormal || beamQuery;
   const bool conePoles = batchB == 52;
-  const bool trimPoles = batchB == 53;
+  const bool trimPoles = batchB == 53 || axisLabels;
   const bool shellDatum = batchB == 50;
   const bool pieceDatum = batchB == 51;
   const bool polarAxes = batchB == 49;
@@ -110,8 +112,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool shellSupport = batchB == 42 || shellFrame;
   const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
-  bool record = !shellNormal && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
+  QString clip = dir + (beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -297,7 +299,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (beamQuery || axisLabels ? "E07BL" : conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -324,6 +326,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     QFile file(clip + "/steps.txt");
     check(file.open(QIODevice::Append), "cannot save recording markers");
     QTextStream(&file) << clock.elapsed() << " " << label << "\n";
+  };
+  auto captureAxes = [&](const QString &name) {
+    auto overlay = findChild<QWidget *>("partOperationOverlay");
+    check(overlay && overlay->isVisible(), "missing axes layer");
+    auto image = overlay->grab().toImage();
+    check(!image.isNull() && image.save(dir + "/" + name + ".ppm", "PPM"),
+          "cannot capture orientation labels");
   };
   auto mcpCheck = [&] {
     mark("从独立 MCP 进程核对当前会话、读回对象和只读权限");
@@ -2824,6 +2833,132 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         wait(1400);
         button("previewClose");
       };
+      if (beamQuery) {
+        record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+        if (record) {
+          vertical_split_->setSizes({height() - 205, 170});
+          main_split_->setSizes({246, width() - 246, 0});
+          recordTourWindow(this, recorder, clock, pointer, clip);
+        }
+        mark("创建线部件，画一段直线和相邻的半圆弧");
+        module_tabs_->setCurrentIndex(1);
+        partDialog(false, "Wire");
+        tool("line");
+        coord(-40, -32);
+        coord(-40, 0);
+        doneTool();
+        doneTool();
+        tool("arc");
+        coord(0, 0);
+        coord(40, 0);
+        coord(-40, 0);
+        button("sketchDone");
+        wait(800);
+        auto wire = [&] { return find_root_item("Parts")->child(1); };
+        check(wire(), "missing wire");
+        const auto wireId = key(wire());
+        model_tree_->setCurrentItem(wire());
+        module_tabs_->setCurrentIndex(2);
+        wait(800);
+        auto edges = [&](int index) {
+          button("chooseSets");
+          auto list = qobject_cast<QListWidget *>(widget("regionSets"));
+          check(list->count() == 2, "need two beam regions");
+          if (index < 0)
+            list->selectAll();
+          else
+            click(list->viewport(), list->visualItemRect(list->item(index)).center());
+          wait(800);
+          button("chooseSetOk");
+        };
+        auto queryBeam = [&](QString stage, int index) {
+          const auto rev = model_session_.revision();
+          const auto saved = rpcFields("Parts", wireId);
+          const auto priorSize = console_->toPlainText().size();
+          auto menu = findChild<QMenu *>("toolsMenu");
+          auto action = findChild<QAction *>("propertyQueryAction");
+          check(action && action->isVisible() && action->isEnabled(), "query unavailable");
+          menu->popup(mapToGlobal(QPoint(185, 42)));
+          menu->setActiveAction(action);
+          wait(800);
+          click(menu, menu->actionGeometry(action).center());
+          wait(900);
+          auto list = qobject_cast<QListWidget *>(widget("propertyQueries"));
+          auto matches = list->findItems("梁方向", Qt::MatchExactly);
+          check(matches.size() == 1, "missing beam query");
+          click(list->viewport(), list->visualItemRect(matches.first()).center());
+          wait(700);
+          edges(index);
+          wait(1400);
+          auto report = console_->toPlainText().mid(priorSize);
+          check(report.contains("梁方向") && report.count("▶ ") == (index < 0 ? 2 : 1),
+                "selection " + report);
+          QFile log(dir + "/" + stage + ".txt");
+          check(log.open(QIODevice::WriteOnly), "write query");
+          log.write(report.toUtf8());
+          captureAxes(stage);
+          button("opCancel");
+          check(rev == model_session_.revision() && saved == rpcFields("Parts", wireId),
+                "beam query changed model");
+          return report;
+        };
+        mark("工具 → 查询 → 梁方向，先检查未指派的两条边");
+        check(queryBeam("empty", -1).count("未指派截面") == 2, "empty beam");
+        mark("创建弹性材料和工字形轮廓");
+        button("newMaterial");
+        field("materialName", "Aluminium");
+        field("elasticE", "70000000000");
+        field("elasticNu", "0.3");
+        button("materialOk");
+        button("caeProfiles");
+        select("profileShape", 4);
+        field("profileName", "I20");
+        button("profileSave");
+        button("caeClose");
+        mark("创建梁截面 Girder，指派给两条边");
+        section("Girder", 2, 0, {});
+        button("assignSection");
+        edges(-1);
+        combo("assignChoice")->setCurrentText("Girder");
+        button("assignOk");
+        mark("查询单边，消息区列出两处未指派的梁方向");
+        check(queryBeam("unset", 0).count("未指派梁方向") == 2, "missing orientation");
+        mark("输入斜向参考轴，预览直梁与曲梁的方向");
+        button("beamOrientation");
+        edges(-1);
+        field("beamDirection", "0,1,1");
+        wait(750);
+        button("directionOk");
+        wait(1600);
+        button("directionConfirm");
+        mark("保存重开，查询全部梁方向及沿程局部轴");
+        const auto path = dir + "/beams.gmp.yaml";
+        check(save_project(path) && load_project(path), "beam reopen");
+        model_tree_->setCurrentItem(wire());
+        module_tabs_->setCurrentIndex(2);
+        wait(850);
+        const auto report = queryBeam("both", -1);
+        check(report.count("参数中点 n₁") == 2 && report.count("Girder") == 2, report);
+        auto axes = rpcFields("Parts", wireId)["beam_axes"].toObject();
+        QFile json(dir + "/axes.json");
+        check(axes.size() == 2 && json.open(QIODevice::WriteOnly), "MCP axes");
+        json.write(QJsonDocument(axes).toJson());
+        mark("只选一条边，对照高亮与消息区选中标记");
+        check(queryBeam("one", 1).count("参数中点 n₁") == 2, "partial report");
+        mark("一条边改用桁架截面，保留另一条梁");
+        section("Rod", 3, 1, "12.5");
+        button("assignSection");
+        edges(0);
+        combo("assignChoice")->setCurrentText("Rod");
+        button("assignOk");
+        mark("重查两条边，桁架仅显示杆轴");
+        const auto final = queryBeam("truss", -1);
+        check(final.count("参数中点 n₁") == 1 && final.count("桁架，仅有杆轴") == 1, final);
+        qInfo("E07BL PASS beam query two edges, missing, unset, single, both and truss, MCP unchanged");
+        mcpCheck();
+        qInfo("part_ui_e07_beam_query PASS");
+        return;
+      }
       mark("创建均质壳并从集选择面，核对厚度、塑性和热参数关键字");
       section("Skin", 1, 0, "2.5");
       assign("Skin");
@@ -10055,6 +10190,26 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                               "query capture");
                         report.write(text.toUtf8());
                         wait(2600);
+                        if (axisLabels) {
+                          auto camera = viewer_->renderer_->GetActiveCamera();
+                          captureAxes("near");
+                          mark("缩小四片壳，核对密集轴号和极轴标记");
+                          camera->Zoom(.72);
+                          viewer_->render_window_->Render();
+                          wait(2000);
+                          captureAxes("far");
+                          mark("旋转视角，核对引线与数字避让");
+                          camera->Azimuth(26);
+                          camera->Elevation(12);
+                          viewer_->render_window_->Render();
+                          wait(2100);
+                          captureAxes("tilted");
+                          mark("放大检查局部三轴，查询数据保持不变");
+                          camera->Zoom(1.5);
+                          viewer_->render_window_->Render();
+                          wait(2100);
+                          captureAxes("zoomed");
+                        }
                         button("opCancel");
                         check(version == model_session_.revision() &&
                                   rpcFields("Parts", key(part())) == saved,
@@ -10071,20 +10226,33 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           check(hint().contains("已选 4"), "trimmed shell " + hint());
                           doneTool();
                         };
-                        mark("极轴通过第二条槽，交点已被切除");
-                        testPole("Slot", {"11.7,1.737,60", "12.7,1.737,60",
-                                          "11.7,2.737,60"}, 0, selectPieces);
-                        mark("沿负 Y 移动半毫米，极轴落在保留的薄壳上");
-                        testPole("Web", {"11.7,1.237,60", "12.7,1.237,60",
-                                         "11.7,2.237,60"}, 1, selectPieces);
+                        if (!axisLabels) {
+                          mark("极轴通过第二条槽，交点已被切除");
+                          testPole("Slot", {"11.7,1.737,60", "12.7,1.737,60",
+                                            "11.7,2.737,60"}, 0, selectPieces);
+                          mark("沿负 Y 移动半毫米，极轴落在保留的薄壳上");
+                          testPole("Web", {"11.7,1.237,60", "12.7,1.237,60",
+                                           "11.7,2.237,60"}, 1, selectPieces);
+                        }
                         mark("改用沿柱壳母线的坐标系");
                         testPole("Generator", {"10.8,0,74.4", "11.8,0,74.4",
                                                "10.8,0,73.4"}, 4, selectPieces);
                         vertical_split_->setSizes({height() - 210, 176});
                         queryCurved(false, true);
                         check(console_->toPlainText().count("重合 1 段") >= 4, "query pole summary");
+                        if (axisLabels) {
+                          QJsonArray output;
+                          for (auto item : faces())
+                            if (item.toObject().contains("shell_group"))
+                              output.append(item);
+                          QFile json(dir + "/after.json");
+                          check(json.open(QIODevice::WriteOnly), "after zoom");
+                          json.write(QJsonDocument(output).toJson());
+                          qInfo("E07BL PASS four camera positions, four regions, independent read");
+                        }
                         mcpCheck();
-                        qInfo("part_ui_e07_trim_poles PASS");
+                        qInfo("%s", axisLabels ? "part_ui_e07_axis_labels PASS"
+                                               : "part_ui_e07_trim_poles PASS");
                         return;
                       }
                       if (pieceDatum) {
