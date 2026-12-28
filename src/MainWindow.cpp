@@ -22367,6 +22367,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"part_ui_e07_revolve", [this, dir] { run_part_ui_contract(false, dir, 33); }, this});
   steps.append({"native_hybrid_revolution_contract", [this]() { run_native_prism_contract(NativeTour::HybridRevolution); }, this});
   steps.append({"native_shell_split_contract", [this]() { run_native_prism_contract(NativeTour::ShellSplit); }, this});
+  steps.append({"part_ui_e07_shell_recut", [this, dir] { run_part_ui_contract(false, dir, 39); }, this});
   steps.append({"part_ui_e07_shell_sections", [this, dir] { run_part_ui_contract(false, dir, 38); }, this});
   steps.append({"part_ui_e03_shell_fragments", [this, dir] { run_part_ui_contract(false, dir, 37); }, this});
   steps.append({"part_ui_e03_shell_groups", [this, dir] { run_part_ui_contract(false, dir, 36); }, this});

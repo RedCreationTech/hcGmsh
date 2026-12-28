@@ -1358,6 +1358,7 @@ class PartOperations final : public QWidget {
   struct Creation {
     QString partId, featureId, sketchId;
     QVariantMap prior;
+    QList<ModelEdit> restoreSections;
     PhysicalGroupManifest manifest;
   };
   QList<Creation> creations;
@@ -1393,6 +1394,7 @@ class PartOperations final : public QWidget {
     auto restore = patch(target, entry.prior);
     restore.action = ModelEdit::Replace;
     QList<ModelEdit> edits{restore};
+    edits.append(entry.restoreSections);
     for (auto id : {entry.featureId, entry.sketchId}) {
       if (id.isEmpty())
         continue;
@@ -1500,10 +1502,97 @@ class PartOperations final : public QWidget {
     return result;
   }
 
+  // OCCT's Modified history, carried through both trim and reattachment,
+  // is the only evidence of parentage. Neither face order nor closest
+  // centroid identifies the correct sibling in a split shell.
+  QJsonObject transferShellProperties(const ShellRegions &target,
+                                      const QList<int> &sources,
+                                      QVariantMap &geo, QList<ModelEdit> &edits,
+                                      QList<ModelEdit> &undo) {
+    require(sources.size() == target.names.size(), "加工后的壳片来源不完整");
+    QMap<QString, QStringList> children;
+    for (int i = 0; i < sources.size(); ++i) {
+      const auto source = pieces.names.value(sources[i]);
+      require(!source.isEmpty(), "找不到壳片的源面");
+      const auto &child = target.names[i];
+      require(pieces.parent.value(source, source) ==
+                  target.parent.value(child, child),
+              "壳片跨组，无法继承截面");
+      children[source] << child;
+    }
+    require(children.size() == pieces.names.size(), "加工移除了原有壳片");
+    QJsonObject mapping;
+    for (auto it = children.cbegin(); it != children.cend(); ++it) {
+      if (it.value() != QStringList{it.key()})
+        mapping[it.key()] = QJsonArray::fromStringList(it.value());
+    }
+    if (mapping.isEmpty())
+      return mapping;
+
+    const auto data = dataOf(part());
+    const auto old = records();
+    QVariantList next;
+    for (const auto &v : old) {
+      const auto original = v.toMap();
+      const auto key = original.value("region").toString();
+      if (!children.contains(key)) {
+        next << v;
+        continue;
+      }
+      require(!original.contains("shell_ref") ||
+                  original.value("shell_ref") == pieces.reference.value(key),
+              "原壳片指派与当前几何不符，请先复核截面");
+      for (const auto &child : children.value(key)) {
+        auto row = original;
+        row["region"] = child;
+        target.bind(row, child);
+        next << row;
+      }
+    }
+    if (next != old ||
+        (!old.empty() && data.value("section_assignments").toList() != old))
+      geo["section_assignments"] = next;
+
+    // Each section's block list must follow its own original order, even
+    // when a later assignment overrides it. Leave unrelated parts intact.
+    for (auto section : rows(root("Sections"))) {
+      const auto before = dataOf(section).value("block");
+      const auto names = tokens(before.toString());
+      QStringList updated;
+      for (const auto &key : names) {
+        for (const auto &source : pieces.byGroup.value(key, QStringList{key}))
+          updated << children.value(source, QStringList{source});
+      }
+      if (names == updated)
+        continue;
+      updated.removeDuplicates();
+      if (names != updated) {
+        edits << patch(section, {{"block", updated.join(" ")}});
+        undo << patch(section, {{"block", before}});
+      }
+    }
+    for (const auto &field : {"material_axes", "material_angles"}) {
+      const auto prior = data.value(field).toMap();
+      if (prior.isEmpty())
+        continue;
+      auto updated = prior;
+      for (const auto &key : mapping.keys())
+        updated.remove(key);
+      for (const auto &key : mapping.keys())
+        if (prior.contains(key))
+          for (const auto &child : children.value(key))
+            updated[child] = prior.value(key);
+      if (updated != prior)
+        geo[field] = updated;
+    }
+    return mapping;
+  }
+
   void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
               const QStringList &shellTargets = {},
               const QStringList &baseGroups = {}, bool hollowHelix = false,
-              const QStringList &retainedSheets = {}) {
+              const QStringList &retainedSheets = {},
+              const QList<int> &sheetSources = {}) {
     const bool hybrid = !retainedSheets.isEmpty();
     const bool converting = !shellTargets.isEmpty();
     auto r = part();
@@ -1731,6 +1820,8 @@ class PartOperations final : public QWidget {
             skinTags[piece].push_back(skin.at(i));
           }
         }
+      } else {
+        split.names = faceOwners;
       }
       for (const auto &owner : physical) {
         const auto &members = skinTags[owner];
@@ -1933,6 +2024,11 @@ class PartOperations final : public QWidget {
     }
     geo["feature"] = name;
     geo.remove("distance");
+    QJsonObject regionMap;
+    QList<ModelEdit> undoSections;
+    if (hybrid && !replay)
+      regionMap = transferShellProperties(split, sheetSources, geo, edits,
+                                          undoSections);
     edits << patch(r, geo);
     if (replay && replay->linkedSketch) {
       if (!replay->stageOnly && replay->required != replay->allowed) {
@@ -1975,6 +2071,7 @@ class PartOperations final : public QWidget {
         creations.clear();
       entry.partId = owner;
       entry.prior = dataOf(r);
+      entry.restoreSections = undoSections;
       entry.manifest = w->mesh_snapshot_;
       for (auto &edit : edits)
         if (edit.action == ModelEdit::Create)
@@ -2005,6 +2102,8 @@ class PartOperations final : public QWidget {
         receipt["shell_area"] = shellArea;
         receipt["shell_groups"] = QJsonArray::fromStringList(shellGroups);
         receipt["shell_face_count"] = int(faceOwners.size());
+        receipt["shell_region_map"] = regionMap;
+        receipt["shell_regions"] = QJsonArray::fromStringList(split.names);
       }
       if (!preview) {
         receipt["feature_id"] = change.aliases["Features"].toString();
@@ -2140,11 +2239,11 @@ class PartOperations final : public QWidget {
   // each image, even when the Boolean builder reorders the result.
   template <class Algorithm>
   static void mapShellFaces(Algorithm &op, QList<TopoDS_Shape> &faces,
-                            QStringList &owners, QList<bool> &attached, bool allowSplit) {
+                            QStringList &owners, QList<int> &sources, bool allowSplit) {
     const auto output = freeFaces(op.Shape());
     QList<TopoDS_Shape> mapped;
     QStringList names;
-    QList<bool> contacts;
+    QList<int> ancestors;
     TopTools_IndexedMapOfShape indices, used;
     for (const auto &face : output)
       indices.Add(face);
@@ -2159,7 +2258,7 @@ class PartOperations final : public QWidget {
         used.Add(image);
         mapped << indices(index);
         names << owners[i];
-        contacts << attached[i];
+        ancestors << sources[i];
       };
       if (images.IsEmpty())
         append(faces[i]);
@@ -2170,18 +2269,21 @@ class PartOperations final : public QWidget {
     require(mapped.size() == output.size(), "加工后存在未映射的壳面");
     faces.swap(mapped);
     owners.swap(names);
-    attached.swap(contacts);
+    sources.swap(ancestors);
   }
-  TopoDS_Shape retainShells(const TopoDS_Shape &result, const TopoDS_Shape &tool,
-                           QList<TopoDS_Shape> faces, QStringList &owners) {
+  TopoDS_Shape retainShells(const TopoDS_Shape &result,
+                            const TopoDS_Shape &tool, QList<TopoDS_Shape> faces,
+                            QStringList &owners, QList<int> &sources) {
     const auto &stock = solids(1);
     QList<bool> attached;
-    for (const auto &face : faces)
+    for (const auto &face : faces) {
+      sources << int(attached.size());
       attached << sharesEdge(face, stock);
+    }
     if (operation == "CutExtrude") {
       BRepAlgoAPI_Cut trim(compound(faces), tool);
       require(trim.IsDone(), "无法修剪独立壳面");
-      mapShellFaces(trim, faces, owners, attached,
+      mapShellFaces(trim, faces, owners, sources,
                     !machiningRequest || machiningRequest->allowShellSplit);
     } else {
       BRepAlgoAPI_Common overlap(compound(faces), tool);
@@ -2199,10 +2301,10 @@ class PartOperations final : public QWidget {
       join.Build();
       require(join.IsDone() && countShapes(join.Shape(), TopAbs_SOLID) == 1,
               "无法恢复壳与实体间的内部边界");
-      mapShellFaces(join, faces, owners, attached, false);
+      mapShellFaces(join, faces, owners, sources, false);
       volume = TopExp_Explorer(join.Shape(), TopAbs_SOLID).Current();
       for (int i = 0; i < faces.size(); ++i)
-        require(!attached[i] || sharesEdge(faces[i], volume), "加工会断开壳与实体的共享边");
+        require(!attached[sources[i]] || sharesEdge(faces[i], volume), "加工会断开壳与实体的共享边");
     }
     shellArea = 0.;
     for (const auto &face : faces) {
@@ -2621,8 +2723,9 @@ class PartOperations final : public QWidget {
       cut.SimplifyResult();
       result = cut.Shape();
     }
+    QList<int> sheetSources;
     if (!sheets.empty())
-      result = retainShells(result, prism, sheets, sheetNames);
+      result = retainShells(result, prism, sheets, sheetNames, sheetSources);
     if (!editingId.isEmpty() && !replay) {
       auto feature =
           w->model_tree_adapter_->item_for_id(core::ObjectId(editingId));
@@ -2632,7 +2735,7 @@ class PartOperations final : public QWidget {
       rebuild(feature, "edit", changes, &editedProfile);
       return;
     }
-    commit(result, true, false, {}, {}, false, sheetNames);
+    commit(result, true, false, {}, {}, false, sheetNames, sheetSources);
   }
   static gp_Pnt curvePoint(const TopoDS_Edge &edge, double fraction) {
     BRepAdaptor_Curve c(edge);
@@ -2986,6 +3089,18 @@ class PartOperations final : public QWidget {
     const auto names = tokens(data["cell_groups"].toString());
     const auto sheets = freeFaces(body);
     const auto sheetNames = shellOwners(data);
+    ShellRegions shellIndex;
+    shellIndex.index(body, sheetNames);
+    QMap<QString, QString> effective;
+    for (const auto &entry : data.value("section_assignments").toList()) {
+      const auto a = entry.toMap();
+      if (a.value("suppressed").toBool())
+        continue;
+      const auto name = a.value("region").toString();
+      for (const auto &region :
+           shellIndex.byGroup.value(name, QStringList{name}))
+        effective[region] = a.value("section_id").toString();
+    }
     const int last = offset + std::min(page, faces.Extent() - offset);
     QMap<int, QJsonArray> owners;
     for (int i = 1; i <= bodies.Extent() && i <= names.size(); ++i) {
@@ -3003,7 +3118,14 @@ class PartOperations final : public QWidget {
       item["cell_groups"] = owners.value(i);
       if (owners.value(i).isEmpty() && sheetNames.size() == sheets.size())
         for (int j = 0; j < sheets.size(); ++j)
-          if (faces(i).IsSame(sheets[j])) item["shell_group"] = sheetNames[j];
+          if (faces(i).IsSame(sheets[j])) {
+            const auto &region = shellIndex.names[j];
+            item["shell_group"] = sheetNames[j];
+            item["shell_region"] = region;
+            if (effective.contains(region))
+              item["effective_section_id"] = effective[region];
+            break;
+          }
       entries.append(item);
     }
     QJsonObject result{{"ok", true}, {"part_id", keyOf(r)}, {"name", r->text(0)},

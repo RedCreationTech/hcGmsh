@@ -1,0 +1,59 @@
+part_ui_e07_shell_recut
+E07AY PASS source 3 aliases, 4 assignments, suppress, resume, thickness 1/1/3, reopen, MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 21 个对象一致 · 版本 19
+E07AZ PASS section migration, suppression, undo, MCP recut, reload and assembly
+part_ui_e07_shell_recut PASS
+E07AZ PASS stdio 2025-03-26 54 tools
+E07AZ PASS axis on draw, edit and revolve
+E07AZ PASS construction_line on draw and axis_entity_id on revolve
+E07AZ PASS keep_changes_for advertises failure details and exact IDs
+E07AZ PASS machining parent IDs advertised
+E07AZ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AZ PASS pitch, flip_pitch, normal_to_path optional
+E07AZ PASS optional shape Solid/Shell
+E07AZ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07AZ PASS mixed face groups and shell area advertised
+E07AZ PASS optional allow_shell_split and shell_face_count
+E07AZ PASS stdio face identity, effective section and change map advertised
+R05 volume 1 360000.000000 expected 360000.000000 Shell revolve-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 169.65 mm²
+R05 volume 2 360000.000000 expected 360000.000000 Cut extrude-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 155.51 mm²
+E07AX desktop faces 2 area 155.50884589
+R05 volume 3 360000.000000 expected 360000.000000 Cut extrude-1_2 · 1 个体 · 体积 360000.00 mm³ · 壳面积 141.37 mm²
+E07AX desktop faces 3 area 141.37167808
+E03N assembly groups 1 area 141.371675784
+E07AZ material Y, axis 3 rotation 15, regions 1
+R05 volume 4 360000.000000 expected 360000.000000 Cut extrude-1_3 · 1 个体 · 体积 360000.00 mm³ · 壳面积 127.23 mm²
+E07AX desktop faces 4 area 127.23451027
+E07AZ material Y, axis 3 rotation 15, regions 2
+E07AZ assignments 6, four regions, two siblings unchanged, two child records suppressed 1
+R05 volume 3 360000.000000 expected 360000.000000 已撤销特征并恢复之前的体域和网格
+E07AX desktop faces 3 area 141.37167808
+E07AZ material Y, axis 3 rotation 15, regions 1
+E07AZ undo restored 4 records and both section blocks
+R05 volume 4 360000.000000 expected 360000.000000 Cut extrude-1_3 · 1 个体 · 体积 360000.00 mm³ · 壳面积 127.23 mm²
+E07AZ material Y, axis 3 rotation 15, regions 2
+E07AZ assignments 6, four regions, two siblings unchanged, two child records suppressed 0
+E07AZ MCP refusal, dry run, commit, request replay, GUI mapping equal
+E07AZ material Y, axis 3 rotation 15, regions 2
+E07AZ assignments 6, four regions, two siblings unchanged, two child records suppressed 0
+E07AZ child areas 7.068583761 and 49.480087656
+E07AZ PASS section migration, suppression, undo, MCP recut, reload and assembly
+E07AX faces 1 summed area 169.646013697
+E07AX faces 1 summed area 169.646013697
+E07AX faces 1 summed area 169.646013697
+E07AX faces 2 summed area 155.508843821
+E07AX faces 3 summed area 141.371675727
+E07AZ PASS stdio machine one parent to two children, three unique face regions
+E07AX faces 3 summed area 169.646012628
+E07AX faces 3 summed area 169.646012628
+E07AX shared edge 6.0000000000, wedge 1.5282483772
+E07AX PASS two split cuts, rollback, linked sketch regeneration, group recovery
+native_shell_split_contract PASS
+E07AY source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 6.0, 3.0, 70)]
+E07AY PASS source MSH4 parent + 3 subsets, YAML assignments and triangle nodes
+E07AZ PASS material axes (0,1,0) and 15 degrees only on two descendants
+E07AZ source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 2.25, 3.0, 34), (2.75, 6.0, 3.0, 49)]
+E07AZ PASS source MSH4 parent + 4 subsets, YAML assignments and triangle nodes
+E07AZ PASS preserved source group, section IDs and two thin siblings

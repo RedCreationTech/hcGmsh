@@ -91,8 +91,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto parts = find_root_item("Parts");
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
-  const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  const bool recut = batchB == 39;
+  // E07AY already covers preparation. Record E07AZ from its reopened project.
+  bool record = !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
+  QString clip = dir + (recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +280,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8161,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    const bool shellSets = batchB == 36 || batchB == 37 || batchB == 38;
+    const bool shellSets = batchB == 36 || batchB == 37 || batchB == 38 || recut;
     if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
@@ -8491,8 +8493,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               };
               mark("生成装配，验证集合只含三片独立壳面");
               verifySet();
-              if (batchB == 37 || batchB == 38) {
-                const bool sections = batchB == 38;
+              if (batchB == 37 || batchB == 38 || recut) {
+                const bool sections = batchB == 38 || recut;
                 QString thick, thin, upperRegion;
                 QSet<QString> pieceNames;
                 if (sections) {
@@ -8657,6 +8659,332 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           "missing source mesh group " + piece);
                   qInfo("E07AY PASS source 3 aliases, 4 assignments, suppress, "
                         "resume, thickness 1/1/3, reopen, MCP");
+                  if (recut) {
+                    record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                    if (record) {
+                      vertical_split_->setSizes({height() - 110, 80});
+                      main_split_->setSizes({246, width() - 246, 0});
+                      recordTourWindow(this, recorder, clock, pointer, clip);
+                    }
+                    mark("重开双槽部件，确认上片的厚截面覆盖薄截面");
+                    module_tabs_->setCurrentIndex(2);
+                    wait(500);
+                    button("sectionManager");
+                    check(table()->item(3, 3)->text() == "重叠 · 生效",
+                          "initial section winner");
+                    wait(1700);
+                    button("managerClose");
+                    mark("仅选上片，把材料方向设为正 Y，附加旋转十五度");
+                    button("materialOrientation");
+                    view();
+                    viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                    viewer_->render_window_->Render();
+                    wait(500);
+                    pick(r, 3.2, 60. + r);
+                    doneTool();
+                    field("beamDirection", "0,1,0");
+                    number("materialAngle", 15);
+                    button("directionOk");
+                    wait(1400);
+                    button("directionConfirm");
+                    auto axes = [&](const QSet<QString> &regions) {
+                      auto source = rpcFields("Parts", key(part()));
+                      auto vectors = source["material_axes"].toObject();
+                      auto angles = source["material_angles"].toObject();
+                      check(vectors.size() == regions.size() &&
+                                angles.size() == regions.size(),
+                            "material orientation count");
+                      for (const auto &name : regions)
+                        check(vectors[name].toArray() == QJsonArray{0, 1, 0} &&
+                                  angles[name].toVariant().toDouble() == 15.,
+                              "wrong material direction on " + name);
+                      qInfo("E07AZ material Y, axis 3 rotation 15, regions %d",
+                            int(regions.size()));
+                    };
+                    axes({upperRegion});
+                    mark("暂时抑制厚截面，再切分时保留抑制状态");
+                    button("sectionManager");
+                    wait(700);
+                    toggle();
+                    button("managerClose");
+                    auto beforeCut = read();
+                    auto block = [&](QString section) {
+                      return rpcFields("Sections", section)["block"]
+                          .toString()
+                          .split(' ', Qt::SkipEmptyParts);
+                    };
+                    const auto priorThin = block(thin),
+                               priorThick = block(thick);
+                    check(beforeCut.last().toObject()["suppressed"].toBool() &&
+                              priorThick.empty(),
+                          "suppression did not remove section block");
+                    auto migrated = [&](bool off) {
+                      auto entries = read();
+                      check(entries.size() == 6,
+                            "expected six records, received " +
+                                QString::number(entries.size()));
+                      QSet<QString> current, children;
+                      for (int i = 0; i < entries.size(); ++i) {
+                        auto a = entries[i].toObject();
+                        auto name = a["region"].toString();
+                        check(name != upperRegion &&
+                                  a["shell_group"] == group &&
+                                  a["section_id"] == (i < 4 ? thin : thick) &&
+                                  a["suppressed"].toBool() == (i >= 4 && off) &&
+                                  a["shell_ref"].toString().contains("@shell:"),
+                              "recut assignment order");
+                        if (i < 4)
+                          current.insert(name);
+                        else
+                          children.insert(name);
+                      }
+                      auto unchanged = pieceNames - QSet<QString>{upperRegion};
+                      check(current.size() == 4 && children.size() == 2 &&
+                                current - children == unchanged &&
+                                !unchanged.intersects(children),
+                            "unrelated sibling changed");
+                      auto thinBlocks = block(thin), thickBlocks = block(thick);
+                      check(QSet<QString>(thinBlocks.begin(),
+                                          thinBlocks.end()) == current &&
+                                QSet<QString>(thickBlocks.begin(),
+                                              thickBlocks.end()) ==
+                                    (off ? QSet<QString>{} : children),
+                            "section block migration");
+                      for (const auto &id : current)
+                        check(mesh_snapshot_.has_group(id, 2),
+                              "missing child mesh");
+                      check(!mesh_snapshot_.has_group(upperRegion, 2),
+                            "old region still in mesh");
+                      axes(children);
+                      qInfo("E07AZ assignments 6, four regions, two siblings "
+                            "unchanged, two child records suppressed %d",
+                            int(off));
+                      return children;
+                    };
+                    mark("切回部件，选顶面与右侧定向边，绘制第三条槽");
+                    module_tabs_->setCurrentIndex(1);
+                    wait(600);
+                    slot(2.25, 2.75);
+                    mark("切削后检查四片壳面，原面组和实体体积不变");
+                    button("cutOk");
+                    verify(4, 360000.);
+                    verifyMembers(4, 40.5 * M_PI);
+                    auto fromGUI = migrated(true);
+                    viewer_->orbit_camera(26, 26, 1.5);
+                    wait(2500);
+                    mark("撤销第三条槽，核对原网格、四条指派和两条截面清单");
+                    check(action_undo_->isEnabled(), "recut undo unavailable");
+                    action_undo_->trigger();
+                    refresh();
+                    verify(3, 360000.);
+                    verifyMembers(3, 45 * M_PI);
+                    check(read() == beforeCut && block(thin) == priorThin &&
+                              block(thick) == priorThick &&
+                              mesh_snapshot_.has_group(upperRegion, 2),
+                          "recut undo lost sections");
+                    axes({upperRegion});
+                    qInfo("E07AZ undo restored 4 records and both section "
+                          "blocks");
+                    mark("回到指派管理器恢复厚截面，准备由 MCP 重做切削");
+                    module_tabs_->setCurrentIndex(2);
+                    wait(700);
+                    button("sectionManager");
+                    toggle();
+                    check(read() == all &&
+                              block(thick) == QStringList{upperRegion},
+                          "source resume");
+                    button("managerClose");
+                    module_tabs_->setCurrentIndex(1);
+                    wait(900);
+                    auto scope = [&] {
+                      auto get = native_model_rpc("cae_session_get", {});
+                      return QJsonObject{{"session_id", get["session_id"]},
+                                         {"project_uuid", get["project_uuid"]},
+                                         {"part_id", key(part())}};
+                    };
+                    auto faces = [&] {
+                      return native_model_rpc("cae_part_faces",
+                                              scope())["faces"]
+                          .toArray();
+                    };
+                    mark("查询顶面和上片编号，先验证未允许拆分时整笔拒绝");
+                    int topFace = 0;
+                    for (auto it : faces()) {
+                      auto p = it.toObject();
+                      if (p["normal"].toArray() == QJsonArray{0, 0, 1} &&
+                          !p["cell_groups"].toArray().empty())
+                        topFace = p["face_id"].toInt();
+                    }
+                    check(topFace > 0 && !allow_model_writes_->isChecked() &&
+                              !action_mcp_bridge_->isChecked(),
+                          "isolated recut");
+                    allow_model_writes_->trigger();
+                    auto revoke = qScopeGuard(
+                        [&] { allow_model_writes_->setChecked(false); });
+                    auto revision = model_session_.revision();
+                    auto cut = scope();
+                    cut["expected_revision"] = revision;
+                    cut["face_id"] = topFace;
+                    cut["operation"] = "cut";
+                    cut["end_condition"] = "blind";
+                    cut["flip"] = true;
+                    cut["origin"] = QJsonArray{0, 0, 60};
+                    cut["depth"] = 24;
+                    cut["entities"] = QJsonArray{QJsonObject{
+                        {"type", "rectangle"},
+                        {"points", QJsonArray{QJsonArray{-2, 2.25},
+                                              QJsonArray{20, 2.75}}}}};
+                    auto run = [&](QString request) {
+                      cut["request_id"] = request;
+                      auto out = native_model_rpc("cae_part_machine", cut);
+                      refresh();
+                      return out;
+                    };
+                    auto fail = run("recut-no");
+                    check(fail["code"] == "MACHINING_FAILED" &&
+                              fail["error"].toString().contains("壳面") &&
+                              read() == all &&
+                              revision == model_session_.revision(),
+                          "recut refusal " + fail["error"].toString());
+                    wait(1500);
+                    mark("允许拆分并预演，一片对应两片，工程版本保持不变");
+                    cut["allow_shell_split"] = true;
+                    cut["dry_run"] = true;
+                    auto preview = run("recut-preview");
+                    auto delta = preview["shell_region_map"].toObject();
+                    auto mapped = delta[upperRegion].toArray().toVariantList();
+                    QSet<QString> targets;
+                    for (auto target : mapped)
+                      targets.insert(target.toString());
+                    check(preview["ok"].toBool() && delta.size() == 1 &&
+                              targets == fromGUI &&
+                              preview["shell_regions"].toArray().size() == 4 &&
+                              read() == all &&
+                              model_session_.revision() == revision &&
+                              block(thick) == QStringList{upperRegion},
+                          "recut preflight mismatch " +
+                              preview["error"].toString());
+                    wait(1800);
+                    mark(
+                        "提交同一条槽，检查两片继承厚截面，另外两片仍为薄截面");
+                    cut.remove("dry_run");
+                    auto applied = run("recut-ok");
+                    check(applied["ok"].toBool() &&
+                              applied["shell_region_map"] == delta &&
+                              applied["shell_regions"] ==
+                                  preview["shell_regions"] &&
+                              model_session_.revision() == revision + 1,
+                          "commit mismatch " + applied["error"].toString());
+                    check(run("recut-ok")["replayed"].toBool() &&
+                              model_session_.revision() == revision + 1,
+                          "MCP recut retried");
+                    allow_model_writes_->setChecked(false);
+                    verify(4, 360000.);
+                    check(migrated(false) == fromGUI,
+                          "MCP lost region identity");
+                    qInfo("E07AZ MCP refusal, dry run, commit, request replay, "
+                          "GUI mapping equal");
+                    mark("查看六条指派，核对两对重叠记录各自的生效项");
+                    module_tabs_->setCurrentIndex(2);
+                    wait(740);
+                    button("sectionManager");
+                    check(table()->rowCount() == 7 &&
+                              table()->item(4, 3)->text() == "重叠 · 生效" &&
+                              table()->item(5, 3)->text() == "重叠 · 生效",
+                          "recut manager state");
+                    wait(1000);
+                    auto t = table();
+                    t->scrollToItem(t->item(5, 3),
+                                    QAbstractItemView::PositionAtBottom);
+                    wait(650);
+                    for (int i : {4, 5})
+                      check(t->viewport()->rect().contains(
+                                t->visualItemRect(t->item(i, 3)).center()),
+                            "effective row outside viewport");
+                    wait(2200);
+                    button("managerClose");
+                    mark("预览四个面域的关键字，检查两处一毫米和两处三毫米");
+                    button("previewInput");
+                    auto input = qobject_cast<QPlainTextEdit *>(
+                                     formChild("propertyInput"))
+                                     ->toPlainText();
+                    check(input.count("*SHELL SECTION") == 4 &&
+                              !input.contains(upperRegion) &&
+                              input.count("*ORIENTATION, NAME=Ori_") == 2 &&
+                              input.count("3, 15\n") == 2 &&
+                              input.count("MATERIAL=Steel, ORIENTATION=Ori_") ==
+                                  2 &&
+                              input.count("\n3\n") == 2 &&
+                              input.count("MATERIAL=Steel\n1") == 2,
+                          "recut keywords " + input);
+                    wait(2400);
+                    button("previewClose");
+                    mark("保存重开，逐面回读区域、面积和生效截面编号");
+                    reload("recut");
+                    check(migrated(false) == fromGUI,
+                          "reopen changed children");
+                    QList<double> areas;
+                    for (auto it : faces()) {
+                      auto a = it.toObject();
+                      if (a["shell_group"] != group)
+                        continue;
+                      auto name = a["shell_region"].toString();
+                      check(!name.isEmpty() &&
+                                a["effective_section_id"] ==
+                                    (fromGUI.contains(name) ? thick : thin),
+                            "wrong effective MCP section");
+                      if (fromGUI.contains(name))
+                        areas << a["area"].toDouble();
+                    }
+                    std::sort(areas.begin(), areas.end());
+                    check(areas.size() == 2 &&
+                              std::abs(areas.first() - 2.25 * M_PI) < .005 &&
+                              std::abs(areas.last() - 15.75 * M_PI) < .005,
+                          "child area mismatch");
+                    qInfo("E07AZ child areas %.9f and %.9f", areas.first(),
+                          areas.last());
+                    mark("重建装配，确认四个分片物理组和原面组对应同一批面");
+                    module_tabs_->setCurrentIndex(5);
+                    wait(750);
+                    button("instanceBuild");
+                    check(findChild<QLabel *>("assemblyHint")
+                              ->text()
+                              .contains("构建完成"),
+                          "recut assembly");
+                    gmsh::model::mesh::generate(3);
+                    gmsh::vectorpair physicalGroups;
+                    gmsh::model::getPhysicalGroups(physicalGroups, 2);
+                    QSet<int> parentFaces, parts;
+                    for (auto [dim, tag] : physicalGroups) {
+                      std::string label;
+                      gmsh::model::getPhysicalName(dim, tag, label);
+                      const auto name = QString::fromStdString(label);
+                      bool whole = name == "ShellSlots";
+                      if (!whole && !block(thin).contains(name))
+                        continue;
+                      std::vector<int> ids;
+                      gmsh::model::getEntitiesForPhysicalGroup(dim, tag, ids);
+                      check(ids.size() == (whole ? 4u : 1u),
+                            "assembly subset count");
+                      for (auto face : ids) {
+                        (whole ? parentFaces : parts).insert(face);
+                        std::vector<std::size_t> elements, nodes;
+                        gmsh::model::mesh::getElementsByType(2, elements, nodes,
+                                                             face);
+                        check(!elements.empty() &&
+                                  nodes.size() == elements.size() * 3,
+                              "no assembly triangles");
+                      }
+                    }
+                    check(parentFaces == parts && parts.size() == 4,
+                          "incomplete assembly fragments");
+                    wait(2000);
+                    mcpCheck();
+                    qInfo("E07AZ PASS section migration, suppression, undo, "
+                          "MCP recut, reload and assembly");
+                    qInfo("part_ui_e07_shell_recut PASS");
+                    return;
+                  }
                 }
                 const auto base = active_model_name_;
                 const auto partId = key(part());

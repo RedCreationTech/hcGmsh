@@ -208,6 +208,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 170 | 按 [E03N 分片壳面集](p0-e03n/verification.md) 创建独立实例，在局部区域筛选面并点选壳。参见 [00:00.00～01:18.95](p0-e03n/index.html#E03N-01)。 | Windows 核对三个独立面、总面积及 MCP 区域名。Abaqus 对照集合创建、选面反馈、中键完成和重开。 |
 | 171 | 按 [E03O 嵌套壳面集](p0-e03o/verification.md) 将相同实例分开放置，逐片选择并重开。参见 [00:00.00～02:04.50](p0-e03o/index.html#E03O-01)。 | Windows 核对三组成员 3、2、1 片和 MCP 路径。Abaqus 对照几何选择、实例筛选及集合继承。 |
 | 172 | 按 [E07AY 分片指派](p0-e07ay/verification.md) 先选整组，再覆盖上片。参见 [00:00.00～02:38.05](p0-e07ay/index.html#E07AY-01)。 | Windows 查截面关键字、抑制恢复、MCP 和两层装配的六片网格。Abaqus 对照面筛选、整组选取、重叠颜色与管理器。 |
+| 173 | 按 [E07AZ 壳片再切分](p0-e07az/verification.md) 抑制厚截面，切槽后撤销，恢复并重切。参见 [00:00.00～01:01.90](p0-e07az/index.html#E07AZ-01)。 | Windows 核对四面六条记录、两次切削和 MCP 回执。Abaqus 比较再切削后的指派组织、覆盖和抑制状态。 |
 
 ## 3　交付记录
 
@@ -215,4 +216,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～172 逐行复制 | | | | 待验 |
+| 01～173 逐行复制 | | | | 待验 |

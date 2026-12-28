@@ -923,7 +923,7 @@ QJsonObject McpServer::handle_tools_list() {
   faces.insert("limit", prop_int("每页 1 至 100 个面，默认 50"));
   tools.append(make_tool_def("cae_part_faces",
       "只读列出实体部件的面，返回面编号、类型、面积、平面外法向、草图原点和局部坐标轴、直边及体域名。cell_volumes 按体域名给出体积（立方毫米）。"
-      "混合部件还返回 shell_area、shell_groups，独立壳面带有 shell_group，切分后的多片可共用同一组，shell_face_count 是独立面数。所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
+      "混合部件还返回 shell_area、shell_groups，独立壳面带有 shell_group 和独立的 shell_region，有未抑制指派时返回最后一条的 effective_section_id，需复核截面对象仍存在。切分后的多片可共用同一组，shell_face_count 是独立面数。所有编号仅适用于此部件当前版本。使用 next_offset 翻页，完整读取后选择草图面。",
       faces, faceKeys));
 
   QJsonObject machine;
@@ -955,7 +955,7 @@ QJsonObject McpServer::handle_tools_list() {
   machine.insert("allow_shell_split", prop_bool("切削时允许一个壳面分为多片，沿用同一物理组。默认拒绝分割。"));
   machine.insert("keep_internal", prop_bool("旋转加料或旋转壳保留内部边界"));
   tools.append(make_tool_def("cae_part_machine",
-      "在部件平面上使用局部 XY 轮廓创建原生切削、加料、求交或旋转壳及可编辑草图。revolve 需要构造线，shell 仅用于 revolve，可用开放截面。混合单体可切削或合并加料，核对 shell_area 与 shell_groups。"
+      "在部件平面上使用局部 XY 轮廓创建原生切削、加料、求交或旋转壳及可编辑草图。revolve 需要构造线，shell 仅用于 revolve，可用开放截面。混合单体可切削或合并加料，核对 shell_area 与 shell_groups。独立壳面返回 shell_regions，shell_region_map 仅列出本次变动的原区域及其后继区域列表。"
       "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
       "返回坐标系、直接父特征编号 parent_feature_ids、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
       machine, machineKeys));

@@ -2982,11 +2982,17 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                   "physical group lost");
             int matches=0;
             double totalArea=0.;
+            QSet<QString> regions;
             for (const auto &item : listFaces(5)) {
               auto obj = item.toObject();
               if (obj["shell_group"]!=group) continue;
               check(obj["cell_groups"].toArray().empty() && obj["area"].toDouble()>0,
                     "wrong shell owner or area");
+              auto region = obj["shell_region"].toString();
+              check(!region.isEmpty() && !regions.contains(region) &&
+                        !obj.contains("effective_section_id"),
+                    "duplicate or assigned shell region");
+              regions.insert(region);
               totalArea+=obj["area"].toDouble();
               ++matches;
             }
@@ -3059,7 +3065,15 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
             viewer_->orbit_camera(-35,18,1.3);
             hold(3300);
             mark("第二次切削，分页核对三片壳面和原体域");
-            checkGroups(run(request("second"),finalVolume,45*pi),3);
+            const auto second = run(request("second"), finalVolume, 45 * pi);
+            const auto mapped = second["shell_region_map"].toObject();
+            check(mapped.size() == 1 &&
+                      mapped.begin().value().toArray().size() == 2 &&
+                      second["shell_regions"].toArray().size() == 3,
+                  "missing split mapping");
+            checkGroups(second, 3);
+            qInfo("E07AZ PASS stdio machine one parent to two children, three "
+                  "unique face regions");
             hold(3400);
             mark("尝试移除全部壳面，核对拒绝后文件和版本不变");
             auto beforeErase=snapshot();

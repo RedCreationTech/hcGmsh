@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AY · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AZ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -192,6 +192,23 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 用 `cae_session_get` 确认模型。用 `cae_model_read` 分别查 Parts 和 Sections。检查读取前后版本相同。按部件的 `section_assignments` 原顺序，排除 `suppressed=true`，按 `region` 保留最后一条并记录覆盖关系。用 `section_id` 关联截面对象的 `object_id`，再取 `thickness` 和 `material`。引用缺失要报告，不能沿用已被覆盖的截面。
 2. 同一 `shell_group` 内各片分别有独立的 `region` 和带 `@shell:` 的 `shell_ref`。示例中三片共四条记录，最终 Thin 两片、Thick 一片。不要根据名称后缀猜测几何次序。旧工程可能只有整组记录。界面重选前不能从缺少的字段推断单片 ID。
 3. 单片指派在桌面属性模块完成。只读回执无法证明实际三角形、壳单元求解或继承后的受力结果。[第 14 步起查看指派](p0-e07ay/index.html#E07AY-14)，[第 31 步起查看装配](p0-e07ay/index.html#E07AY-31)。[复验说明](p0-e07ay/verification.md)列出节点判据。
+
+**切削已有截面的壳片（E07AZ）**
+
+> 请先只读核对双槽部件。逐页查面，以单片区域和有效截面 ID 为依据，报告上片的截面及关联。取得我对切削的授权后，按第三槽样例先预演。只有原厚壳片一分为二、另两片保持不变时才正式提交。不要提交求解作业。
+
+1. 调用 `cae_part_faces`，按 `next_offset` 读完。独立面有 `shell_group` 和 `shell_region`。前者可以相同，后者用于关联指派。若有 `effective_section_id`，它是最后一条未抑制指派指向的截面编号。用 `cae_model_read` 确认对应 Sections 对象和材料存在，不能仅凭返回编号判断可求解。
+2. 仅用于 [E07AY](p0-e07ay/verification.md) 的 100 × 60 × 60 演示部件。查找位于 Z=60 且法向 +Z、局部轴 +X 和 +Y 的顶面，显式指定原点 (0,0,60)。用同版 `face_id` 和 `part_id` 调 `cae_part_machine`，按前文补全会话、工程、版本、唯一请求号和下列参数。
+
+```json
+{"operation":"cut","end_condition":"blind","depth":24,"flip":true,
+ "origin":[0,0,60],"allow_shell_split":true,"dry_run":true,
+ "entities":[{"type":"rectangle","points":[[-2,2.25],[20,2.75]]}]}
+```
+
+3. `shell_region_map` 只列发生变化的原区域和对应的新区域列表。`shell_regions` 列出加工后的独立区域。本例应只有一项映射，含两个子区域，合计四片。默认不允许拆分。预演后再次核对版本和原指派，正式提交换新请求号并移除 `dry_run`。仅在同一请求的重试中复用请求号。
+4. 重新查面及读取指派。两个子区域应保留同一 Thick 截面 ID，另外两片的区域及 Thin 截面 ID 不变。预演、正式回执和回读必须一致。切勿用旧面编号继续操作。参见[第 8 步](p0-e07az/index.html#E07AZ-08)及[文件核对说明](p0-e07az/verification.md)。
+
 
 
 
