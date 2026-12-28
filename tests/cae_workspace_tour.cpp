@@ -194,7 +194,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "folded_tie",
                               "saddle_tie",
                               "trimmed_tie",
-                              "bevel_tie"}[scenario],
+                              "bevel_tie",
+                              "ridge_gap_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -226,7 +227,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 125   ? "E05AH"
+      qInfo().noquote() << (scenario == 126   ? "E05AI"
+                            : scenario == 125 ? "E05AH"
                             : scenario == 124 ? "E05AG"
                             : scenario == 123 ? "E05AF"
                             : scenario == 122 ? "E05AE"
@@ -407,6 +409,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool midsideTie = scenario == 119;
   const bool fullTie = scenario == 120;
   const bool trimmedTie = scenario == 124;
+  const bool ridgeGap = scenario == 126;
   const bool bevelTie = scenario == 125;
   const bool notchedTie = scenario == 121 || trimmedTie || bevelTie;
   const bool saddleTie = scenario == 123;
@@ -420,11 +423,73 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                                        : 4;
   const int freeCount = bevelTie ? 3 : notchedTie ? 2 : 0;
   const int projectionCount = 13 - sharedCount - freeCount;
-  const bool nodeTie = scenario == 116 || edgeTie || sharedTie;
-  const bool partialTie = scenario == 113 || tieSets || (nodeTie && !sharedTie);
-  const bool tied = scenario == 111 || gapped || partialTie || sharedTie;
+  const bool nodeTie = scenario == 116 || edgeTie || sharedTie || ridgeGap;
+  const bool partialTie =
+      scenario == 113 || tieSets || (nodeTie && !sharedTie && !ridgeGap);
+  const bool tied =
+      scenario == 111 || gapped || partialTie || sharedTie || ridgeGap;
   const bool mixed = scenario == 110 || tied;
-  if (sharedTie) {
+  if (ridgeGap) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "ridge-gap-pressure.msh", mesh),
+          "ridge gap fixture");
+    auto examine = [&](QString path, double limit, bool adjust) {
+      PhysicalGroupManifest probe;
+      check(SpecimenMeshBuilder::parse_msh2_manifest(path, &probe),
+            "ridge gap manifest");
+      probe.mesh_path = path;
+      return mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                            {{"tolerance", limit}, {"adjust", adjust}});
+    };
+    const double gap = .015625;
+    auto all = examine(mesh, gap, false);
+    check(all.error.isEmpty() && all.tie_fold_gap && all.tie_folds == 2 &&
+              all.tie_fold_offsets == 13 && all.tie_free.isEmpty() &&
+              all.tie_seams == QSet<quint64>{2, 3, 12} &&
+              all.tie_fold_max_distance == gap && all.tie_transform.isEmpty() &&
+              std::abs(all.tie_weights.value(12).value(43) - .8) < 1.e-12 &&
+              std::abs(all.tie_weights.value(12).value(49) - .2) < 1.e-12,
+          "ridge threshold " + all.error);
+    auto partial = examine(mesh, std::nextafter(gap, 0.), true);
+    check(partial.error.isEmpty() && partial.tie_adjust_error.isEmpty() &&
+              partial.tie_bound ==
+                  QSet<quint64>{1, 4, 9, 10, 14, 21, 22, 25, 26, 28} &&
+              partial.tie_free == QSet<quint64>{2, 3, 12} &&
+              partial.tie_fold_offsets == 10 &&
+              partial.tie_nearest_free == gap &&
+              std::abs(partial.tie_fold_max_distance - gap / std::sqrt(1.16)) <
+                  1.e-12 &&
+              partial.tie_transform.size() == 2 && partial.tie_seams.isEmpty(),
+          "ridge partial " + partial.error + partial.tie_adjust_error);
+    auto low = examine(mesh, .014, true);
+    check(low.error.contains("超出位置容差"), "low limit " + low.error);
+    QFile srcMesh(mesh);
+    check(srcMesh.open(QIODevice::ReadOnly), "ridge source");
+    auto bytes = srcMesh.readAll();
+    auto variant = [&](QString name, QByteArray data) {
+      QFile file(dir + "/" + name + ".msh");
+      check(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
+            "ridge variant");
+      file.close();
+      return examine(file.fileName(), gap, false);
+    };
+    auto reversed = bytes;
+    reversed.replace("8 3 2 6 6 45 46 43 42", "8 3 2 6 6 49 50 44 43");
+    reversed.replace("17 3 2 6 6 43 44 50 49", "17 3 2 6 6 42 43 46 45");
+    auto stable = variant("reversed", reversed);
+    check(stable.error.isEmpty() && stable.tie_weights == all.tie_weights,
+          "reversed gap " + stable.error);
+    auto invaded = bytes;
+    invaded.replace("-0.015625", "0.015625").replace("0.184375", "0.215625");
+    auto wrong = variant("penetration", invaded);
+    check(wrong.error.contains("穿透"), "penetration " + wrong.error);
+    bytes.replace("0.375 -0.015625", "0.375 0.015625")
+        .replace("0.375 0.184375", "0.375 0.215625");
+    auto crossing = variant("crossing", bytes);
+    check(crossing.error.contains("交叉"), "crossing " + crossing.error);
+    qInfo("E05AI PASS reversed panels, exact ridge threshold, slope offsets, "
+          "low limit, crossing and penetration");
+  } else if (sharedTie) {
     mesh = dir + "/bar.msh";
     check(QFile::copy(src + (bevelTie     ? "bevel-pressure.msh"
                              : trimmedTie ? "trimmed-pressure.msh"
@@ -20583,7 +20648,8 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark(bevelTie     ? "交换主从面，选择斜边截短的下部折面"
+          mark(ridgeGap     ? "交换主从面，选择下部带间隙折面"
+               : bevelTie   ? "交换主从面，选择斜边截短的下部折面"
                : trimmedTie ? "交换主从面，选择带缺口的马鞍面作主面"
                : saddleTie  ? "交换主从面，选四片马鞍面作主面"
                : foldedTie  ? "交换主从面，选下部四片折面作主面"
@@ -20591,7 +20657,8 @@ $EndElements
                : fullTie    ? "交换主从面，让下部四面体表面作主面"
                             : "交换主从面，让较粗的一阶面作主面");
           button("caeSwap");
-          check(sharedTie    ? message().contains("共享节点")
+          check(ridgeGap     ? message().contains("节点到面")
+                : sharedTie  ? message().contains("共享节点")
                 : nodeTie    ? message().contains("轮廓")
                 : partialTie ? message().contains("绑定 8，未绑定 5")
                 : gapped     ? message().contains("0.141421") &&
@@ -20600,7 +20667,8 @@ $EndElements
                              : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
-          mark(saddleTie    ? "选择节点到面，检查曲面是否吻合"
+          mark(ridgeGap     ? "选择节点到面，逐点计算三维距离"
+               : saddleTie  ? "选择节点到面，检查曲面是否吻合"
                : foldedTie  ? "选择节点到面，检查两侧折线是否吻合"
                : notchedTie ? "选择节点到面，按默认位置容差检查"
                : fullTie    ? "选择节点到面，检查全共享界面"
@@ -20614,7 +20682,56 @@ $EndElements
                                                : "投影节点"),
                 "node mapping " + message());
           wait(1300);
-          if (notchedTie) {
+          if (ridgeGap) {
+            mark("默认容差内，十三个节点需要调整");
+            check(message().contains("折边 2 段") &&
+                      message().contains("调整 13 个") &&
+                      message().contains("共边投影 3"),
+                  message());
+            wait(1650);
+            mark("指定零点零一四，全部超差");
+            select("caeToleranceMode", 1);
+            input("caeTolerance", "0.014");
+            check(message().contains("超出位置容差"), message());
+            wait(1900);
+            mark("容差等于折线间隙，十三点均绑定");
+            input("caeTolerance", "0.015625");
+            check(message().contains("最大绑定距离 0.015625") &&
+                      message().contains("调整 13 个"),
+                  message());
+            wait(1950);
+            mark("关闭初始调整，保留间隙");
+            auto adjust = get("caeAdjust");
+            click(adjust, {9, adjust->height() / 2});
+            check(message().contains("保留间隙"), message());
+            wait(1700);
+            mark("容差改为零点零一五，折线上三点超差");
+            input("caeTolerance", "0.015");
+            check(message().contains("绑定 10，未绑定 3") &&
+                      message().contains("最近未绑定距离 0.015625"),
+                  message());
+            wait(1900);
+            mark("重新开启调整，仅移动十个坡面节点");
+            click(adjust, {9, adjust->height() / 2});
+            check(message().contains("调整 10 个"), message());
+            wait(1800);
+            auto tab =
+                qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
+            click(tab, tab->tabRect(1).center());
+            auto report = qobject_cast<QLabel *>(get("caeGap"));
+            mark("绿色查看坡面绑定组");
+            button("caeTiedNodes");
+            check(
+                report->text().contains("1、4、9、10、14、21、22、25、26、28"),
+                report->text());
+            wait(1700);
+            mark("黄色查看折线上二号、三号和十二号");
+            button("caeUntiedNodes");
+            check(report->text().contains("3 个 · 2、3、12"), report->text());
+            wait(1900);
+            click(tab, tab->tabRect(0).center());
+            check(report->text().isEmpty(), "clear ridge preview");
+          } else if (notchedTie) {
             if (trimmedTie || bevelTie) {
               mark(bevelTie ? "两段折边，检查最近未绑定距离"
                             : "三片曲面，检查最近未绑定距离");
@@ -20983,7 +21100,7 @@ $EndElements
             viewer_->apply_stage_view(4);
           }
         }
-        if (trimmedTie || bevelTie) {
+        if (trimmedTie || bevelTie || ridgeGap) {
           // Generate the retained-offset alternative without changing the
           // saved project or the default job submitted below.
           auto other = generator_input();
@@ -20991,7 +21108,7 @@ $EndElements
           for (auto &e : other.entries) {
             if (e.kind != "Constraints" || e.params.value("type") != "Tie")
               continue;
-            e.params["tolerance"] = .13;
+            e.params["tolerance"] = ridgeGap ? .015625 : .13;
             e.params["adjust"] = false;
             other.mixed_order = mixedOrderMesh(
                 mesh_snapshot_, {"Lower", "Upper"}, true, e.params);
@@ -21001,13 +21118,17 @@ $EndElements
           QFile output(dir + "/offset.i");
           check(kept.errors.isEmpty() && !payload.contains("gmp_adjust") &&
                     payload.count("[Constraints/gmp_tie_") ==
-                        3 * (projectionCount + 1) &&
-                    payload.count("[Constraints/gmp_continuity_") == 15 &&
+                        (ridgeGap ? 39 : 3 * (projectionCount + 1)) &&
+                    payload.count("[Constraints/gmp_continuity_") ==
+                        (ridgeGap ? 0 : 15) &&
                     output.open(QIODevice::WriteOnly) &&
                     output.write(payload) == payload.size(),
                 "trimmed offset deck " + kept.errors.join(","));
-          qInfo("%s PASS full node buttons and separate 0.13 offset input",
-                bevelTie ? "E05AH" : "E05AG");
+          if (ridgeGap)
+            qInfo("E05AI PASS retained-gap input, 39 equations");
+          else
+            qInfo("%s PASS full node buttons and separate 0.13 offset input",
+                  bevelTie ? "E05AH" : "E05AG");
         }
         auto deck = preview_input();
         if (sharedTie) {
@@ -21036,6 +21157,15 @@ $EndElements
                                                   : "gmp_id_62!=62"))) &&
                     !deck.text.contains("gmp_adjust"),
                 "shared deck " + deck.errors.join(","));
+        } else if (ridgeGap) {
+          check(deck.errors.isEmpty() &&
+                    deck.text.count("type = LinearNodalConstraint") == 30 &&
+                    deck.text.count("type = NearestNodeNumberUO") == 19 &&
+                    deck.text.count("type = Terminator") == 19 &&
+                    deck.text.contains("input = gmp_adjust") &&
+                    deck.text.contains("excluded_nodesets = gmp_tied") &&
+                    !deck.text.contains("gmp_shared"),
+                "ridge deck " + deck.errors.join(","));
         } else if (nodeTie)
           check(deck.text.count("type = LinearNodalConstraint") ==
                         (edgeTie ? 30 : 24) &&
@@ -21182,6 +21312,11 @@ $EndElements
                     ->text()
                     .contains("节点到面"),
                 "job method");
+        if (ridgeGap)
+          check(qobject_cast<QLabel *>(get("caeMixedOrder"))
+                    ->text()
+                    .contains("调整 10 个"),
+                "job gap summary");
         if (sharedTie)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
@@ -21260,7 +21395,8 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = bevelTie     ? 6.62547044265e-9
+            const double qRef = ridgeGap     ? 4.05885179056e-9
+                                : bevelTie   ? 6.62547044265e-9
                                 : trimmedTie ? 4.87610946080e-9
                                 : saddleTie  ? 3.06533142241e-9
                                 : foldedTie  ? 3.07108503156e-9
@@ -21272,7 +21408,8 @@ $EndElements
                                 : nodeTie    ? 9.64530468782e-9
                                 : partialTie ? 1.48289341523e-8
                                              : 3.059263e-9;
-            const double fRef = bevelTie     ? 2.75506440775e-9
+            const double fRef = ridgeGap     ? 1.81541564615e-9
+                                : bevelTie   ? 2.75506440775e-9
                                 : trimmedTie ? 2.81157650290e-9
                                 : saddleTie  ? 1.43590256899e-9
                                 : foldedTie  ? 1.53445942204e-9
@@ -21293,7 +21430,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                bevelTie     ? "E05AH"
+                ridgeGap     ? "E05AI"
+                : bevelTie   ? "E05AH"
                 : trimmedTie ? "E05AG"
                 : saddleTie  ? "E05AF"
                 : foldedTie  ? "E05AE"
@@ -21324,7 +21462,7 @@ $EndElements
           plot("一阶平面竖向反力也约四十四牛", "support_z_f");
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
         }
-        if (saddleTie || foldedTie || trimmedTie || bevelTie) {
+        if (saddleTie || foldedTie || trimmedTie || bevelTie || ridgeGap) {
           mark((saddleTie || trimmedTie) ? "主变量选择上部马鞍面的竖向位移"
                                          : "主变量选择上部折面的竖向位移");
           auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
@@ -21336,7 +21474,7 @@ $EndElements
           check(primary->currentData() == "P:disp_z",
                 "vertical displacement selected");
         }
-        if (tieSets || sharedTie) {
+        if (tieSets || sharedTie || ridgeGap) {
           auto chooseList = [&](QString id, QString name) {
             auto list = qobject_cast<QListWidget *>(get(id));
             auto values = list->findItems(name, Qt::MatchExactly);
@@ -21380,6 +21518,12 @@ $EndElements
                 check(std::abs(x[2] - height) < 1.e-10 &&
                           (expected == 13 || corner == (expected == 4)),
                       name + " saddle coordinates");
+              } else if (ridgeGap) {
+                bool ridge = x[0] == .5;
+                double h = ridge ? .2 : .4 * std::min(x[0], 1 - x[0]) - .015625;
+                check(std::abs(x[2] - h) < 1.e-7 &&
+                          (expected == 13 || (expected == 3) == ridge),
+                      name + " ridge points");
               } else if (bevelTie) {
                 const bool free = x[0] > 1 - .375 * x[1];
                 const bool common = !free &&
@@ -21500,19 +21644,21 @@ $EndElements
             button("resultGroupOp0");
             sample("shared", sharedCount);
           } else {
-            highlight(8);
-            mark("替换为八个绑定节点");
+            highlight(ridgeGap ? 10 : 8);
+            mark(ridgeGap ? "替换为十个已调整的坡面节点"
+                          : "替换为八个绑定节点");
             button("resultGroupOp0");
-            sample("bound", 8);
-            mark("高亮外伸端，替换为五个未绑定节点");
+            sample("bound", ridgeGap ? 10 : 8);
+            mark(ridgeGap ? "只看三个未绑定的折线节点"
+                          : "高亮外伸端，替换为五个未绑定节点");
             pick("gmp_untied");
             wait(1000);
-            highlight(5);
+            highlight(ridgeGap ? 3 : 5);
             click(high, {9, high->height() / 2});
             wait(450);
             highlight(0);
             button("resultGroupOp0");
-            sample("free", 5);
+            sample("free", ridgeGap ? 3 : 5);
           }
           const QString savedName = sharedTie ? "Common" : "FreeEnd";
           mark(sharedTie ? "另存为显示组 Common" : "另存为显示组 FreeEnd");
@@ -21551,7 +21697,7 @@ $EndElements
           kind("显示组");
           pick(savedName);
           button("resultGroupOp0");
-          sample("saved", sharedTie ? sharedCount : 5);
+          sample("saved", sharedTie ? sharedCount : ridgeGap ? 3 : 5);
           mark("恢复全部，核对完整结果");
           kind("全部");
           button("resultGroupOp0");
@@ -21559,7 +21705,10 @@ $EndElements
           check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
                 "restore all");
           button("resultGroupDismiss");
-          if (saddleTie)
+          if (ridgeGap)
+            qInfo("E05AI PASS disp_z, 10 adjusted, 3 free, union and half load "
+                  "recall");
+          else if (saddleTie)
             qInfo("E05AF PASS disp_z, saddle sets 9+4, union and half load");
           else if (foldedTie)
             qInfo("E05AE PASS disp_z, folded sets 7+6, union, half load and "
@@ -21610,6 +21759,14 @@ $EndElements
                     bond["tie_method"] == (nodeTie ? "node" : "surface") &&
                     bond["adjust"].toBool(),
                 "MCP tie data");
+          if (ridgeGap) {
+            check(bond["tolerance"].toVariant().toDouble() == .015,
+                  "MCP folded tolerance");
+            qInfo("E05AI PASS 30 equations, 19 guards, adjustment, reload and "
+                  "MCP");
+            qInfo("cae_ui_e05_ridge_gap_tie PASS");
+            return;
+          }
           if (sharedTie) {
             check(!bond.contains("tolerance"), "shared MCP default");
             if (saddleTie) {

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ah/E05AH.mp4">E05AH　折面部分覆盖与斜边投影传力</a><small><a href="p0-e05ah/index.html" aria-label="E05AH 分章播放">分章播放</a></small></span><span><a href="p0-e05ag/E05AG.mp4">E05AG　曲面缺口与三维位置容差</a><small><a href="p0-e05ag/index.html" aria-label="E05AG 分章播放">分章播放</a></small></span><span><a href="p0-e05af/E05AF.mp4">E05AF　双线性曲面绑定与中心传力</a><small><a href="p0-e05af/index.html" aria-label="E05AF 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ai/E05AI.mp4">E05AI　带间隙折面绑定与初始调整</a><small><a href="p0-e05ai/index.html" aria-label="E05AI 分章播放">分章播放</a></small></span><span><a href="p0-e05ah/E05AH.mp4">E05AH　折面部分覆盖与斜边投影传力</a><small><a href="p0-e05ah/index.html" aria-label="E05AH 分章播放">分章播放</a></small></span><span><a href="p0-e05ag/E05AG.mp4">E05AG　曲面缺口与三维位置容差</a><small><a href="p0-e05ag/index.html" aria-label="E05AG 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1171,6 +1171,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ah/verification.md">E05AH 复测</a> · <a href="p0-e05ah/bar.msh">网格</a> · <a href="p0-e05ah/index.html#E05AH-01">00:00.00～01:58.05</a></td>
 <td>Standard 节点到面，Lower 为主面。关闭初始调整。指定 0.12 时 22、26、28 号未绑定，0.13 时只剩 22、26 号。恢复默认，检查 5 个投影点、5 个共享点、3 个未绑定点。对照三帧反力、内部集与半载复用。保留偏移输入另作复算。</td>
 </tr>
+<tr>
+<td>225</td>
+<td><a href="p0-e05ai/verification.md">E05AI 复测</a> · <a href="p0-e05ai/bar.msh">网格</a> · <a href="p0-e05ai/index.html#E05AI-01">00:00.00～01:47.15</a></td>
+<td>Standard 节点到面，Lower 为主面。容差 0.014 全部超差，0.015625 全部绑定。关闭调整，再改为 0.015 并启用调整，核对 10 个坡面点移动，2、3、12 号保持自由。比较三帧反力、内部集与半载复用。保留间隙的副本单独复算。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1187,7 +1192,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～224 逐行复制</td>
+<td>01～225 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1896,7 +1901,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05ag/E05AG.mp4">整片播放</a>　<a href="p0-e05ag/timeline.json">时间索引</a></small></article><article><span>E05AH</span><h2>折面部分覆盖与斜边投影传力</h2>
         <small>1 章　·　38 段　·　约 01:58</small>
         <p>核对斜边投影距离、容差切换、共享与未绑定节点、三帧传力和显示组。</p><a href="p0-e05ah/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05ah/E05AH.mp4">整片播放</a>　<a href="p0-e05ah/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05ah/E05AH.mp4">整片播放</a>　<a href="p0-e05ah/timeline.json">时间索引</a></small></article><article><span>E05AI</span><h2>带间隙折面绑定与初始调整</h2>
+        <small>1 章　·　35 段　·　约 01:47</small>
+        <p>核对坡面与折线的最近距离、初始调整、保留间隙、三帧传力和显示组。</p><a href="p0-e05ai/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05ai/E05AI.mp4">整片播放</a>　<a href="p0-e05ai/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3169,6 +3177,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ah/index.html">E05AH 实录</a> · <a href="p0-e05ah/verification.md">复测</a> · <a href="p0-e05ah/field.e">默认场</a> · <a href="p0-e05ah/offset/field.e">保留偏移场</a></td>
 <td>斜边截短折面。核对共边和三维斜边投影、容差切换、断边和错位阻断。138 实算两种工况并复核传力、界面功与偏移力矩。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05ai/index.html">E05AI 实录</a> · <a href="p0-e05ai/verification.md">复测</a> · <a href="p0-e05ai/field.e">调整场</a> · <a href="p0-e05ai/offset/field.e">保留间隙场</a></td>
+<td>带间隙折面按三维最近点和位置容差逐点筛选。验证坡面和折线阈值、交叉及穿透阻断。138 两组实算对照 50 个源节点、界面功与力矩。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3232,7 +3245,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、带间隙折面、多分支共边、带间隙及非母线裁剪的曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、带间隙及非母线裁剪的曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4152,6 +4165,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">折面部分覆盖与斜边投影</a></td>
 <td>复测折面上三维最近点、共边、容差筛选和未绑定节点。</td>
 <td><a href="p0-e05ah/verification.md">E05AH</a> 斜边两组实算通过。带间隙折面及双端待验</td>
+</tr>
+<tr>
+<td>A150</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">带间隙折面绑定与初始调整</a></td>
+<td>复测折线和坡面最近点、距离阈值、初始调整和保留间隙。</td>
+<td><a href="p0-e05ai/verification.md">E05AI</a> 两组实算通过。折回面及双端待验</td>
 </tr>
 </tbody>
 </table>

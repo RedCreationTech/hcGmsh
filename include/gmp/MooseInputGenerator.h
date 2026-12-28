@@ -53,6 +53,11 @@ class MooseInputGenerator {
       QSet<quint64> tie_seams;
       // Main edges joining non-coplanar facets of a matched folded interface.
       int tie_folds = 0;
+      // A folded interface has no single normal or uniform gap. Count only
+      // accepted projections with a nonzero initial displacement.
+      bool tie_fold_gap = false;
+      int tie_fold_offsets = 0;
+      double tie_fold_max_distance = 0;
       // Number of main facets on a verified common bilinear surface.
       int tie_bilinear = 0;
       QString tie_shared_selector;

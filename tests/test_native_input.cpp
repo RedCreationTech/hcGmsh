@@ -1169,6 +1169,23 @@ int main(int argc, char** argv) {
           auto held = InputWorkflow::preview(edge, {}, {});
           CHECK(held.errors.empty() && !held.text.contains("gmp_adjust") &&
                 held.text.count("type = LinearNodalConstraint") == 3);
+          auto ridge = edge;
+          auto &r = ridge.mixed_order;
+          r.tie_folds = 2;
+          r.tie_edge_nodes = 0;
+          r.tie_fold_gap = true;
+          r.tie_fold_offsets = 1;
+          r.tie_fold_max_distance = .03;
+          auto separated = InputWorkflow::preview(ridge, {}, {});
+          CHECK(separated.errors.empty() &&
+                separated.generated.generation_report.contains(
+                    "最大绑定距离 0.03") &&
+                separated.generated.generation_report.contains("保留间隙") &&
+                !separated.text.contains("gmp_adjust"));
+          r.tie_fold_max_distance = .031;
+          CHECK(InputWorkflow::preview(ridge, {}, {})
+                    .errors.join("")
+                    .contains("折面投影距离"));
           n.tie_indices[3] = 1;
           CHECK(!InputWorkflow::preview(nodal, {}, {}).errors.empty());
           n.tie_indices[3] = 0;

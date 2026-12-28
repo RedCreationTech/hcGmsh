@@ -1,0 +1,49 @@
+cae_ui_e05_ridge_gap_tie
+E05AI PASS reversed panels, exact ridge threshold, slope offsets, low limit, crossing and penetration
+E05AI PASS retained-gap input, 39 equations
+E05AI PASS displacement from both blocks at all three frames, multiplier excluded
+E05AI PASS disp_z, 10 adjusted, 3 free, union and half load recall
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AI PASS 30 equations, 19 guards, adjustment, reload and MCP
+cae_ui_e05_ridge_gap_tie PASS
+E05AI PASS stdio 2025-03-26 54 tools
+E05AI PASS axis on draw, edit and revolve
+E05AI PASS construction_line on draw and axis_entity_id on revolve
+E05AI PASS keep_changes_for advertises failure details and exact IDs
+E05AI PASS machining parent IDs advertised
+E05AI PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AI PASS pitch, flip_pitch, normal_to_path optional
+E05AI PASS optional shape Solid/Shell
+E05AI PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AI PASS mixed face groups and shell area advertised
+E05AI PASS optional allow_shell_split and shell_face_count
+E05AI PASS stdio face identity, effective section and change map advertised
+E05AI PASS stdio regeneration shell region list and migration map advertised
+E05AI PASS shell conflict rule advertised
+E05AI PASS reference axis, additional rotation and linked feature advertised
+E05AI PASS pure shell query, normal and projected directions advertised
+E05AI PASS curved shell reference samples, local axes and material_error advertised
+E05AI PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AI PASS three datum system types and defining axes advertised
+E05AI PASS optional material_probe accepts 1 to 32 triples on read only
+E05AI PASS shell datum link, system and varying reference axes advertised
+E05AI PASS face-level polar contacts and segment endpoints advertised
+E05AI PASS effective shell normal and original geometry advertised
+E05AI PASS orphan shell metadata advertised
+E05AI PASS M3D membrane metadata advertised
+E05AI PASS mixed surfaces and solids metadata advertised
+E05AI PASS section fields and source units advertised
+E05AI PASS composite shell metadata advertised
+E05AI PASS preintegration metadata advertised
+E05AI PASS nodal thickness metadata advertised
+E05AI PASS element thickness metadata advertised
+E05AI PASS ply-specific thickness metadata advertised
+E05AI PASS ply rotation metadata advertised
+E05AI PASS named orientation metadata advertised
+E05AI PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.61 sec
+E05AI adjusted PASS 10 tied, 3 free, all 50 source positions, 3 frames, weights, work and moments, Rz 78.94811514 N, node 12 Fz -3.230055112e-15 N, Uz -5.41220929e-09 m
+E05AI adjusted PASS 10/3/13 vertices, 3 at half load, XYZ coordinates and displacement
+E05AI retained PASS 13 tied, 0 free, all 50 source positions, 3 frames, weights, work and moments, Rz 78.94811514 N, node 12 Fz 27.50263921 N, Uz -3.033493648e-09 m

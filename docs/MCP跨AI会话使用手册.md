@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AH · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AI · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -537,6 +537,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请用 cae_session_get 核对工程与版本，再用 cae_model_read 只读检查 Constraints、Loads、Jobs。确认 Bond 的主面 Lower、从面 Upper、节点到面、默认容差及初始调整已恢复。核对 Roof 总力 100 N、幅值 Ramp 和作业终态。若可读取验收包，请比较两组结果，说明 28 号点是否传力。
 
 [实录](p0-e05ah/index.html#E05AH-06) · [复算](p0-e05ah/verification.md)。默认作业的 22、26、28 号未绑定。offset 目录为单独输入副本，28 号投影到 44、45 号之间。用 tests/verify_bevel_tie.py 比较两组传力和力矩。模型定义只能核对设置，核验实际受力需要场数据。沿用 54 项工具。
+
+**核对带间隙折面的调整范围（E05AI）**
+
+> 请先用 cae_session_get 核对版本，再用 cae_model_read 只读检查 Constraints、Loads、Jobs。确认 Bond 的主面为 Lower，从面为 Upper，采用节点到面，指定容差 0.015，开启初始调整。核对 Roof 总力 100 N、幅值 Ramp 和作业终态。若有验收包，核对 12 号节点的位移与界面力，说明两个工况各自修改了什么。
+
+[实录](p0-e05ai/index.html#E05AI-06) · [复算](p0-e05ai/verification.md)。实录只移动 10 个坡面节点，2、3、12 号未绑定。offset 目录为单独副本，容差 0.015625，关闭调整，13 个节点全部绑定。用 tests/verify_ridge_gap_tie.py 比较实际移动范围和传力。只读模型定义用于核对设置，受力需查场数据。沿用 54 项工具。
+
 
 
 

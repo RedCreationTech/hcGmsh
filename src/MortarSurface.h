@@ -149,8 +149,8 @@ inline Polygon polygon(const Facet &f, const std::map<size_t, Point> &xyz,
   return p;
 }
 
-inline double overlap(Polygon p, const Polygon &clip, const Point &normal,
-                      double eps) {
+inline Polygon intersection(Polygon p, const Polygon &clip, const Point &normal,
+                            double eps) {
   for (size_t i = 0; i < clip.size() && !p.empty(); ++i) {
     const auto &a = clip[i], &b = clip[(i + 1) % clip.size()];
     const Point inward = normal.cross(b - a).normalized();
@@ -172,7 +172,12 @@ inline double overlap(Polygon p, const Polygon &clip, const Point &normal,
     }
     p.swap(out);
   }
-  return polygonArea(p);
+  return p;
+}
+
+inline double overlap(Polygon p, const Polygon &clip, const Point &normal,
+                      double eps) {
+  return polygonArea(intersection(std::move(p), clip, normal, eps));
 }
 
 struct Sample {
@@ -527,7 +532,12 @@ inline bool projectNodes(const Patch &main, const Point &shift,
         return false;
       }
       p = target;
-      ++layout.tie_edge_nodes;
+      if (layout.tie_fold_gap) {
+        ++layout.tie_fold_offsets;
+        layout.tie_fold_max_distance =
+            std::max(layout.tie_fold_max_distance, distance);
+      } else
+        ++layout.tie_edge_nodes;
     }
     if (!layout.tie_projection_adjust)
       p = before;
@@ -550,7 +560,10 @@ inline bool projectNodes(const Patch &main, const Point &shift,
   }
   if (bound.empty() &&
       (layout.tie_shared.isEmpty() || !layout.tie_free.isEmpty())) {
-    layout.error = "主从面没有可绑定的投影节点";
+    layout.error = layout.tie_fold_gap && std::isfinite(nearest)
+                       ? QString("折面所有从面节点超出位置容差，最近距离 %1")
+                             .arg(nearest, 0, 'g', 9)
+                       : QString("主从面没有可绑定的投影节点");
     return false;
   }
   if (!layout.tie_free.isEmpty()) {
@@ -682,8 +695,8 @@ inline bool matchBilinear(Patch &main, const Patch &secondary,
   return true;
 }
 
-// Coincident piecewise-planar interfaces may use different subdivisions.
-// Require a single-valued footprint and coplanarity wherever panels overlap.
+// Piecewise-planar interfaces may use different subdivisions and gaps.
+// Require a single-valued footprint with no interpenetration.
 // Agreement at the secondary nodes alone would miss a ridge between nodes.
 inline bool matchFolded(const Patch &main, const Patch &secondary,
                         const Point &axis, const std::map<size_t, Point> &xyz,
@@ -744,44 +757,61 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
   };
   if (!collect(main, primary, "主面") || !collect(secondary, other, "从面"))
     return false;
+  // Over each clipped footprint the two plane heights are affine. Their
+  // difference reaches both extrema on vertices, including intersections
+  // of edges which need not be nodes of either mesh.
+  int gapSide = 0;
   bool intersects = false;
   for (const auto &a : primary)
     for (const auto &b : other) {
-      if (overlap(b.footprint, a.footprint, axis, eps) <=
-          std::min(a.area, b.area) * 1.e-9)
+      auto common = intersection(b.footprint, a.footprint, axis, eps);
+      if (polygonArea(common) <= std::min(a.area, b.area) * 1.e-9)
         continue;
-      const auto coplanar = [&](const Point &v) {
-        return std::abs(a.normal.dot(v - a.vertices.front())) <= eps;
-      };
-      if (!std::all_of(b.vertices.begin(), b.vertices.end(), coplanar)) {
-        layout.error =
-            QString("主面节点 %1 附近折面未完全重合，请核对折线与间隙")
-                .arg(a.tag);
-        return false;
-      }
       intersects = true;
+      for (const auto &v : common) {
+        auto height = [&](const Plane &p) {
+          return p.normal.dot(p.vertices.front() - v) / p.normal.dot(axis);
+        };
+        const double delta = height(b) - height(a);
+        if (std::abs(delta) <= eps)
+          continue;
+        const int direction = delta > 0 ? 1 : -1;
+        if (!std::isfinite(delta) || (gapSide && direction != gapSide)) {
+          layout.error = QString("主面节点 %1 附近折面未完全重合，两侧面片交叉")
+                             .arg(a.tag);
+          return false;
+        }
+        gapSide = direction;
+      }
     }
   if (!intersects) {
     layout.error = "折面没有共同覆盖区域";
     return false;
   }
-  // Report a mismatched interface before testing the extensions of its
-  // planes. Otherwise a displaced ridge could point to an unrelated volume
-  // node on the other side of the model.
+  // Infer the solid side from the main body first. A penetrating patch
+  // must be diagnosed before extrapolating a tilted plane all the way
+  // to unrelated nodes in the secondary volume.
   int side = 0;
-  for (const auto &p : primary)
-    for (auto [id, order] : owner) {
-      if (surface.count(id))
-        continue;
-      double d = p.normal.dot(xyz.at(id) - p.vertices.front());
-      int direction = (d > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
-      if (!std::isfinite(d) || std::abs(d) <= eps ||
-          (side && direction != side)) {
-        layout.error = QString("节点 %1 未通过折面两侧实体分离检查").arg(id);
-        return false;
+  for (int family : {1, 2}) {
+    for (const auto &p : primary)
+      for (auto [id, order] : owner) {
+        if (order != family || surface.count(id))
+          continue;
+        double d = p.normal.dot(xyz.at(id) - p.vertices.front());
+        int direction = (d > 0 ? 1 : -1) * (order == 1 ? 1 : -1);
+        if (!std::isfinite(d) || std::abs(d) <= eps ||
+            (side && direction != side)) {
+          layout.error = QString("节点 %1 未通过折面两侧实体分离检查").arg(id);
+          return false;
+        }
+        side = direction;
       }
-      side = direction;
+    if (gapSide && gapSide == side) {
+      layout.error = "折面未完全重合，主从面穿透，请检查间隙和折线位置";
+      return false;
     }
+  }
+  layout.tie_fold_gap = gapSide != 0;
   if (!side || !layout.tie_folds || !main.validPerimeter(xyz, eps) ||
       !secondary.validPerimeter(xyz, eps)) {
     layout.error = "折面边界不匹配，请检查断边或未连接的分区";
@@ -868,7 +898,7 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
       });
   if (folded) {
     if (!nodal) {
-      layout.error = "非平面绑定请选择节点到面，并确认共同区域完全重合";
+      layout.error = "非平面绑定请选择节点到面，并确认主从面没有穿透";
       return false;
     }
     // Fix both the local interpolation coordinates and the footprint axis
@@ -951,7 +981,7 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
   for (auto id : layout.tie_free)
     xyz.at(id) += shift;
   layout.tie_nodes = int(moved.size());
-  if (nodal && layout.tie_edge_nodes) {
+  if (nodal && (layout.tie_edge_nodes || layout.tie_fold_offsets)) {
     if (original.empty())
       return true;
     // ParsedNodeTransformGenerator evaluates all axes at the original
