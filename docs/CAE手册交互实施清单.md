@@ -58,6 +58,7 @@
 | A52 | P1 [分区形状](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributesshape.htm) · [扫掠](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcmeshingswept.htm) | 相邻区域分别指定六面体主导和纯楔形，混选统一二次，逐区核对网格与共享面。 | [E04L 复测](p0-e04l/verification.md) · 同向平移通过，其他组合及双端待核 |
 | A53 | P1 [指定扫掠路径](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributessweeppath.htm) | 按区域逐个接受、反向或另选边，点击边的终点一侧指定方向，确认并返回网格控制。 | [E04M 复测](p0-e04m/verification.md) · 独立体异向通过，共边同轴反向见 E04N，双端待核 |
 | A54 | P1 [扫掠方向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributessweeppath.htm) | 相邻区域接受和翻转路径，预览分层不匹配，检查生成后的方向与共面连接。 | [E04N 复测](p0-e04n/verification.md) · 同轴反向通过，非平行和双端待核 |
+| A55 | P1 [偏置播种](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnedgebiasedbtn.htm)和[种子约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 在拟加密端拾取，反向修正。对照反向扫掠的轮廓分段和共享层位。 | [E04O 复测](p0-e04o/verification.md) · 单向直边通过，双向及双端待核 |
 
 ## 后续核验范围
 

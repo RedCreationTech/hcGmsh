@@ -491,7 +491,8 @@ struct Geometry {
   }
   // A translated pair of planar profiles may include holes. Check every
   // side and rail before allowing the worker to reconstruct the extrusion.
-  Path extrusion(int r, int rail) const {
+  // The sign of each paired edge encodes the relative parametrization.
+  Path extrusion(int r, int rail, QMap<int, int> *pairs = nullptr) const {
     const auto line = edges.value(rail);
     if (dim != 3 || line.points.size() != 2 || !regionEdges(r).contains(rail))
       return {};
@@ -507,6 +508,7 @@ struct Geometry {
             std::abs(area[f] * shift.length() - volume[r]) > 1e-5 * volume[r])
           continue;
         bool valid = true;
+        QMap<int, int> matched;
         auto boundary = faces[h];
         QSet<int> remaining(boundary.begin(), boundary.end());
         for (int e : faces[f]) {
@@ -522,6 +524,10 @@ struct Geometry {
             }
             if (forward || backward) {
               match = b;
+              if (pairs) {
+                matched[e] = forward ? b : -b;
+                matched[b] = forward ? e : -e;
+              }
               break;
             }
           }
@@ -554,8 +560,11 @@ struct Geometry {
           if (!rails)
             valid = false;
         }
-        if (valid)
+        if (valid) {
+          if (pairs)
+            *pairs = matched;
           return {rail, f, h};
+        }
       }
     }
     return {};

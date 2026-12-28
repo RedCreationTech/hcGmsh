@@ -1,0 +1,18 @@
+mesh_ui_e04_bias_sweep
+E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared 256 344 81
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+mesh_ui_e04_bias_sweep PASS
+Left +Z 256 WEDGE18, volume 5999.999999999997
+Right -Z 344 WEDGE18, volume 6000.000000000001
+E04O PASS bias_sweep.msh 8 x 4 divisions, ratio 4, 16 matching faces, 81 shared nodes, area 200.00000000000003
+mesh_ui_e04_opposite_sweep
+E04N PASS order 1 left hex wedge 58 8 right hex wedge 56 12 shared 15
+E04N PASS order 2 left hex wedge 0 128 right hex wedge 56 12 shared 45
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 0
+mesh_ui_e04_opposite_sweep PASS
+"Left" +Z 58 hex 8 wedge, volume 6000.0
+"Right" -Z 56 hex 12 wedge, volume 6000.0
+E04N PASS opposite_linear.msh 8 matching faces, 15 shared nodes, area 200.0
+"Left" +Z 0 hex 128 wedge, volume 6000.0
+"Right" -Z 56 hex 12 wedge, volume 6000.0
+E04N PASS opposite_sweep.msh 8 matching faces, 45 shared nodes, area 200.0

@@ -301,53 +301,118 @@ class MeshControls final : public QObject {
     }
     return {};
   }
+  // Signed edge tags are oriented to a common physical direction. Resolve
+  // only the working copy: cancelling or changing paths retains the user's
+  // original per-edge picks, not their transient translated counterparts.
+  QString commonSeeds(const QList<int> &ids, const Settings &settings,
+                      const QMap<int, int> &counts, QMap<int, Seed> &resolved,
+                      QSet<int> &failures) const {
+    int fixed = 0, lower = 0, freeCount = 0, biased = 0;
+    Seed seed;
+    auto conflict = [&](int a, int b, QString reason) {
+      failures = {a, b};
+      return QString("扫掠种子冲突 · 边 %1 与 %2 "
+                     "的%3不一致。请调整或删除一侧种子。")
+          .arg(a)
+          .arg(b)
+          .arg(reason);
+    };
+    for (int tag : ids) {
+      int e = std::abs(tag);
+      if (!settings.seeds.contains(e) && !g.instanceSizes.contains(e))
+        continue;
+      auto current = settings.seeds.value(e);
+      if (current.anchor) {
+        failures = {e};
+        return QString("边 %1 有强制节点，请删除该节点或改用映射扫掠").arg(e);
+      }
+      const int n = counts.value(e);
+      if (current.constraint == 2) {
+        if (fixed && counts[fixed] != n)
+          return conflict(fixed, e, "固定段数");
+        fixed = e;
+      } else if (current.constraint == 1 && n > counts.value(lower))
+        lower = e;
+      freeCount = std::max(freeCount, n);
+      if (!current.bias || current.ratio <= 1.)
+        continue;
+      if (tag < 0 && current.bias == 1)
+        current.reverse = !current.reverse;
+      if (biased &&
+          (seed.bias != current.bias || seed.reverse != current.reverse ||
+           std::abs(seed.ratio - current.ratio) > 1.e-9))
+        return conflict(biased, e, "偏置方向或比例");
+      biased = e;
+      seed = current;
+    }
+    if (!freeCount)
+      return {};
+    if (fixed && lower && counts[fixed] < counts[lower])
+      return conflict(fixed, lower, "固定段数与部分约束下限");
+    seed.count = fixed ? counts[fixed] : freeCount;
+    seed.constraint = fixed ? 2 : lower ? 1 : 0;
+    if (seed.count <= seed.bias || seed.count > 100000)
+      return "扫掠分段数无效，请检查种子和偏置";
+    for (int tag : ids) {
+      auto value = seed;
+      if (tag < 0 && value.bias == 1)
+        value.reverse = !value.reverse;
+      resolved[std::abs(tag)] = value;
+    }
+    return {};
+  }
   // Group regions by actual CAD connectivity. Spatial proximity and the
   // order of the user's picks do not imply a common sweep direction.
   QString sweepPlan(const Settings &settings, const QMap<int, int> &counts,
-                    QMap<int, MeshJobSpec::Sweep> &plans,
-                    QSet<int> &failures) const {
-    QMap<int, QList<int>> owners;
+                    QMap<int, MeshJobSpec::Sweep> &plans, QSet<int> &failures,
+                    QMap<int, Seed> *effective = nullptr) const {
+    QMap<int, QList<int>> owners, rails;
+    QMap<int, Seed> resolved;
     for (int r : g.regions.keys()) {
       const int regionShape = shapeFor(r, settings);
       if (!layered(regionShape))
         continue;
       const auto path = settings.paths.value(r);
-      auto route = g.extrusion(r, path.edge);
+      QMap<int, int> pairs;
+      auto route = g.extrusion(r, path.edge, &pairs);
       if (route.from == path.to)
         route.flip();
       if (!route.edge || route.from != path.from || route.to != path.to)
         return "扫掠方向不匹配，请重新指定两平行面";
       auto delta = g.faceCenters[path.to] - g.faceCenters[path.from];
-      const bool manual = settings.methods[r] == 3;
-      int n = manual ? settings.layers.value(r) : counts[path.edge];
-      if (n < 1 || n > 100000)
-        return "扫掠层数无效";
-      QList<double> heights;
-      auto seed = manual ? Seed{} : settings.seeds.value(path.edge);
-      if (Point::dotProduct(delta, g.edges[path.edge].points.last() -
-                                       g.edges[path.edge].points.first()) < 0 &&
-          seed.bias == 1)
-        seed.reverse = !seed.reverse;
-      const auto coefficient = seed.coefficient(n);
-      for (int i = 1; i <= n; i++)
-        heights << seed.fraction(i, n, coefficient);
-
       plans[r] = {path.from, delta.x(), delta.y(),
-                  delta.z(), heights,   regionShape == 1};
-      for (int e : g.regionEdges(r))
+                  delta.z(), {},        regionShape == 1};
+      for (int edge : g.faces[path.from]) {
+        if (const auto issue = commonSeeds({edge, pairs[edge]}, settings,
+                                           counts, resolved, failures);
+            !issue.isEmpty())
+          return issue;
+      }
+      for (int e : g.regionEdges(r)) {
         owners[e] << r;
+        if (!pairs.contains(e))
+          rails[r] << e;
+      }
     }
     QSet<int> visited;
     for (int root : plans.keys()) {
       if (visited.contains(root))
         continue;
-      QList<int> pending{root};
+      QList<int> pending{root}, regions, signedRails;
+      const auto &base = plans[root];
+      const Point axis(base.dx, base.dy, base.dz);
       visited.insert(root);
       while (!pending.empty()) {
         const int r = pending.takeLast();
         plans[r].component = root;
-        const auto &base = plans[root];
-        const Point axis(base.dx, base.dy, base.dz);
+        regions.append(r);
+        for (int edge : rails[r]) {
+          const auto &points = g.edges[edge].points;
+          signedRails.append(
+              Point::dotProduct(axis, points.last() - points.first()) < 0
+                  ? -edge
+                  : edge);
+        }
         for (int e : g.regionEdges(r)) {
           for (int next : owners.take(e)) {
             if (visited.contains(next))
@@ -355,18 +420,8 @@ class MeshControls final : public QObject {
             auto &other = plans[next];
             const Point delta(other.dx, other.dy, other.dz);
             const bool opposed = Point::dotProduct(axis, delta) < 0;
-            const int n = base.heights.size();
-            // Compare the physical position of every internal layer. A
-            // reversed path starts at the other face, not at fraction zero.
-            bool matches = (opposed ? axis + delta : axis - delta).length() <=
-                               1.e-6 * axis.length() &&
-                           other.heights.size() == n;
-            for (int k = 0; matches && k + 1 < n; ++k) {
-              const double h =
-                  opposed ? 1. - other.heights[n - 2 - k] : other.heights[k];
-              matches = std::abs(h - base.heights[k]) < 1.e-10;
-            }
-            if (!matches) {
+            if ((opposed ? axis + delta : axis - delta).length() >
+                1.e-6 * axis.length()) {
               failures.insert(e);
               return QString("体 %1 和 %2 共用边 "
                              "%3。请使用平行路径，并使两侧层数和分层位置一致。")
@@ -378,16 +433,6 @@ class MeshControls final : public QObject {
               // Use the common geometric source for the conforming mesh.
               // The worker restores each cell's requested stacking direction.
               const auto path = settings.paths.value(next);
-              for (int edge : g.faces[path.from]) {
-                if (settings.seeds.contains(edge) ||
-                    g.instanceSizes.contains(edge)) {
-                  failures.insert(edge);
-                  return QString(
-                             "反向扫掠的源面边 %1 "
-                             "有局部种子，无法自动转移。请统一方向或修改种子。")
-                      .arg(edge);
-                }
-              }
               other.source = path.to;
               other.reverseStack = true;
             }
@@ -396,7 +441,40 @@ class MeshControls final : public QObject {
           }
         }
       }
+      const auto issue =
+          commonSeeds(signedRails, settings, counts, resolved, failures);
+      if (!issue.isEmpty())
+        return issue;
+      for (int r : regions) {
+        const int edge = settings.paths.value(r).edge;
+        const bool manual = settings.methods[r] == 3;
+        auto seed = resolved.value(edge);
+        const int n = manual       ? settings.layers.value(r)
+                      : seed.count ? seed.count
+                                   : counts[edge];
+        if (n < 1 || n > 100000)
+          return "扫掠层数无效";
+        if ((seed.count && seed.count != n) ||
+            (r != root && base.heights.size() != n)) {
+          failures = {edge, settings.paths.value(root).edge};
+          return QString(
+                     "共用边的分层数量不一致。请检查体 %1 的层数和路径种子。")
+              .arg(r);
+        }
+        const auto &pts = g.edges[edge].points;
+        if (seed.bias == 1 &&
+            Point::dotProduct(axis, pts.last() - pts.first()) < 0)
+          seed.reverse = !seed.reverse;
+        const double c = seed.coefficient(n);
+        auto &heights = plans[r].heights;
+        for (int k = 1; k <= n; ++k)
+          heights.append(seed.fraction(k, n, c));
+        if (r != root && heights != base.heights)
+          return "共用边的分层位置不一致，请检查扫掠偏置";
+      }
     }
+    if (effective)
+      *effective = resolved;
     return {};
   }
   void attributes(MeshJobSpec &spec) {
@@ -435,8 +513,11 @@ class MeshControls final : public QObject {
     spec.topology_mode = mapped ? 2 : 1;
     spec.configured_dim = g.dim;
     spec.mesh_size = saved.size;
+    QMap<int, Seed> effective;
+    QSet<int> profiles;
     if (sweep) {
-      const auto error = sweepPlan(saved, counts, spec.layers, conflicts);
+      const auto error =
+          sweepPlan(saved, counts, spec.layers, conflicts, &effective);
       if (!error.isEmpty())
         throw std::runtime_error(error.toStdString());
     }
@@ -448,6 +529,8 @@ class MeshControls final : public QObject {
                                  "面体主导和楔形平移扫掠。");
       if (sweep) {
         const auto &plan = spec.layers[r];
+        for (int e : g.faces[plan.source])
+          profiles.insert(e);
         estimate += g.area[plan.source] * plan.heights.size() * 2 /
                     (saved.size * saved.size);
       } else if (saved.methods[r] == 1) {
@@ -467,12 +550,17 @@ class MeshControls final : public QObject {
     }
     if (estimate > spec.max_estimated_elements)
       throw std::runtime_error("局部种子过密，超过生成上限");
-    for (int id : counts.keys())
-      if (mapped || saved.seeds.contains(id) || g.instanceSizes.contains(id)) {
+    for (int id : counts.keys()) {
+      if (sweep && !profiles.contains(id))
+        continue;
+      if (mapped || effective.contains(id) || saved.seeds.contains(id) ||
+          g.instanceSizes.contains(id)) {
+        const auto seed = effective.value(id, saved.seeds.value(id));
+        if (effective.contains(id))
+          counts[id] = seed.count;
         if (counts[id] > 100000)
           throw std::runtime_error("边分段数过大，请增大种子尺寸");
         spec.edge_divisions[id] = counts[id];
-        const auto seed = saved.seeds.value(id);
         if (seed.anchor) {
           if (sweep)
             throw std::runtime_error(
@@ -493,6 +581,7 @@ class MeshControls final : public QObject {
           spec.spacing[id] = {seed.bias == 2 ? "Bump" : "Progression",
                               seed.coefficient(counts[id])};
       }
+    }
     generatedFree = !mapped && !sweep;
     if (!mapped && saved.curvature) {
       spec.curvature_points =
@@ -572,6 +661,11 @@ class MeshControls final : public QObject {
     QMap<int, int> counts;
     QSet<int> failures;
     g.resolve(draft, counts, failures);
+    QMap<int, Seed> effective;
+    if (dots && (task == Local || task == Controls || task == Global)) {
+      QMap<int, MeshJobSpec::Sweep> plans;
+      sweepPlan(draft, counts, plans, failures, &effective);
+    }
     int budget = 25000;
     const auto camera = scene->GetActiveCamera();
     const auto normal = camera->GetDirectionOfProjection(),
@@ -593,7 +687,9 @@ class MeshControls final : public QObject {
         continue;
       int n = counts.value(id, g.divisions(id, draft));
       auto &l = draft.seeds.contains(id) ? local : global;
-      const auto edgeSeed = draft.seeds.value(id);
+      const auto edgeSeed = effective.value(id, draft.seeds.value(id));
+      if (effective.contains(id))
+        n = edgeSeed.count;
       if (edgeSeed.anchor) {
         handles.dot(e.at(edgeSeed.anchor));
         for (double t : edgeSeed.additional)
@@ -773,8 +869,12 @@ class MeshControls final : public QObject {
       int kind = task == Local ? filter->currentIndex() : 2;
       if (kind == 0) {
         int e = closestEdge(p);
-        if (e)
+        if (e) {
           ids << e;
+          const auto &pts = g.edges[e].points;
+          fromEnd[e] = QLineF(p, screen(pts.last())).length() <
+                       QLineF(p, screen(pts.first())).length();
+        }
       } else if (kind == 1) {
         int f = closest(p, true);
         for (int e : g.faces.value(f))
@@ -1120,7 +1220,9 @@ class MeshControls final : public QObject {
       grid->addRow("偏置比", ratio);
       reverse = new QCheckBox("反向");
       reverse->setObjectName("mcReverse");
-      reverse->setChecked(!vertex && first.reverse);
+      reverse->setChecked(
+          !vertex && (first.reverse ^
+                      (first.bias == 1 && fromEnd.value(*selected.begin()))));
       grid->addRow(reverse);
       pin = new QCheckBox("按边弧长指定节点");
       pin->setObjectName("mcPin");
@@ -1221,9 +1323,7 @@ class MeshControls final : public QObject {
           a.bias = bias->currentIndex();
           a.ratio = ratio->value();
           a.constraint = constraint->currentIndex();
-          a.reverse =
-              reverse->isChecked() ^
-              (a.bias == 1 && filter->currentIndex() == 3 && fromEnd.value(e));
+          a.reverse = reverse->isChecked() ^ (a.bias == 1 && fromEnd.value(e));
           if (method->currentIndex() == 1 && pin->isChecked()) {
             a.maxGrowth = growth->value();
             QList<double> more;
@@ -1255,6 +1355,10 @@ class MeshControls final : public QObject {
     QMap<int, int> counts;
     bad.clear();
     QString error = g.resolve(draft, counts, bad);
+    if (error.isEmpty()) {
+      QMap<int, MeshJobSpec::Sweep> plans;
+      error = sweepPlan(draft, counts, plans, bad);
+    }
     if (error.isEmpty())
       for (int n : counts)
         if (n > 100000)

@@ -21,6 +21,7 @@
 namespace gmp {
 void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   const bool reopen = tour == MeshTour::Reopen;
+  const bool biasSweep = tour == MeshTour::BiasSweep;
   const bool oppositeSweep = tour == MeshTour::OppositeSweep;
   const bool pathSweep = tour == MeshTour::PathSweep;
   const bool shapeSweep = tour == MeshTour::ShapeSweep;
@@ -35,15 +36,16 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
                     tour == MeshTour::Quality || deviation;
   const bool extended = tour != MeshTour::Sweep && tour != MeshTour::Free;
   action_new_->trigger();
-  QString stage = oppositeSweep ? "opposite_sweep"
-                  : pathSweep   ? "path_sweep"
-                  : shapeSweep  ? "shape_sweep"
-                  : mixedOrder  ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
-                  : reopen      ? "reopen"
-                  : swept       ? family.toLower()
-                  : deviation   ? "deviation"
-                  : extended    ? (hole ? "quality" : "seeds")
-                                : (hole ? "free" : "sweep"),
+  QString stage = biasSweep       ? "bias_sweep"
+                  : oppositeSweep ? "opposite_sweep"
+                  : pathSweep     ? "path_sweep"
+                  : shapeSweep    ? "shape_sweep"
+                  : mixedOrder    ? (mixedSweep ? "mixed_sweep" : "mixed_tet")
+                  : reopen        ? "reopen"
+                  : swept         ? family.toLower()
+                  : deviation     ? "deviation"
+                  : extended      ? (hole ? "quality" : "seeds")
+                                  : (hole ? "free" : "sweep"),
           clip = dir + "/" + stage, path = clip + ".msh";
   auto check = [&](bool ok, QString message) {
     if (ok)
@@ -63,15 +65,16 @@ void MainWindow::run_mesh_controls_contract(const QString &dir, MeshTour tour) {
   };
   auto mark = [&](QString title) {
     if (extended)
-      qInfo().noquote() << (oppositeSweep ? "E04N"
-                            : pathSweep   ? "E04M"
-                            : shapeSweep  ? "E04L"
-                            : mixedOrder  ? "E04J"
-                            : reopen      ? "E04G"
-                            : swept       ? "E04I"
-                            : quadratic   ? "E04H"
-                            : deviation   ? "E04F"
-                                          : "R21")
+      qInfo().noquote() << (biasSweep       ? "E04O"
+                            : oppositeSweep ? "E04N"
+                            : pathSweep     ? "E04M"
+                            : shapeSweep    ? "E04L"
+                            : mixedOrder    ? "E04J"
+                            : reopen        ? "E04G"
+                            : swept         ? "E04I"
+                            : quadratic     ? "E04H"
+                            : deviation     ? "E04F"
+                                            : "R21")
                         << title;
     if (!recording)
       return;
@@ -553,6 +556,136 @@ Physical Volume("Left")={v()}; Physical Volume("Right")={w()};
     button("verifyDismiss");
     mcp();
     qInfo("mesh_ui_e04_path_sweep PASS");
+    return;
+  }
+  if (biasSweep) {
+    mark("两区选择楔形扫掠，左区向上，右区反向");
+    button("mcControls");
+    button("mcAll");
+    done();
+    combo("mcShape", 3);
+    button("mcRedefine");
+    button("mcAccept");
+    button("mcFlip");
+    button("mcAccept");
+    check(get("mcOK")->isEnabled() && message().contains("反向路径"),
+          "opposed controls");
+    button("mcOK");
+    auto fixSeed = [&](int x, int z, int number, bool biased) {
+      button("mcEdgeSeed");
+      pick(x, 0, z);
+      done();
+      combo("mcMethod", 1);
+      qobject_cast<QSpinBox *>(get("mcCount"))->setValue(number);
+      if (biased) {
+        combo("mcBias", 1);
+        qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->setValue(4);
+      }
+      auto tabs = qobject_cast<QTabWidget *>(get("mcSeedTabs"));
+      auto bar = tabs->tabBar();
+      click(bar, bar->tabRect(1).center());
+      combo("mcConstraint", 2);
+      click(bar, bar->tabRect(0).center());
+      button("mcApply");
+    };
+    mark("点击右区上边靠右处，固定八段，单向偏置四比一");
+    fixSeed(54, 10, 8, true);
+    check(get("mcOK")->isEnabled(),
+          "reverse source seed rejected " + message());
+    button("mcOK");
+    mark("对应下边试设六段，检查冲突并取消");
+    fixSeed(54, 0, 6, false);
+    check(message().contains("固定段数") && !get("mcOK")->isEnabled(),
+          "profile conflict " + message());
+    wait(960);
+    button("mcCancel");
+    mark("右侧厚度边靠近顶端点击，固定四层并向上加密");
+    fixSeed(60, 8, 4, true);
+    check(get("mcOK")->isEnabled(), "non-path rail rejected " + message());
+    button("mcOK");
+    mark("左侧厚度边靠近底端点击，检查偏置方向冲突");
+    fixSeed(0, 2, 4, true);
+    check(message().contains("偏置方向") && !get("mcOK")->isEnabled(),
+          "bias conflict " + message());
+    wait(850);
+    mark("反向偏置，确认两侧层位对齐");
+    auto reverse = get("mcReverse");
+    click(reverse, {9, reverse->height() / 2});
+    check(get("mcOK")->isEnabled(), "bias repair " + message());
+    button("mcOK");
+    mark("从另一端重新打开上边，确认数量和加密方向未变");
+    button("mcEdgeSeed");
+    pick(36, 0, 10);
+    done();
+    check(qobject_cast<QSpinBox *>(get("mcCount"))->value() == 8 &&
+              qobject_cast<QCheckBox *>(get("mcReverse"))->isChecked() &&
+              qobject_cast<QDoubleSpinBox *>(get("mcRatio"))->value() == 4,
+          "lost seed on reselect");
+    button("mcOK");
+    mark("单元类型中全选两区，统一改为二次");
+    button("mcType");
+    button("mcAll");
+    done();
+    combo("mcOrder", 1);
+    button("mcOK");
+    mark("生成网格，检查反向扫掠的轮廓偏置与层高");
+    button("mcGenerate");
+    button("mcYes");
+    check(viewer_->current_file() == path && viewer_->mesh_grid_ &&
+              !viewer_->mapper_->GetScalarVisibility(),
+          "bias generation");
+    auto grid = viewer_->mesh_grid_;
+    auto groups = grid->GetCellData()->GetArray("phys_id");
+    check(groups, "physical ids");
+    int totals[2] = {};
+    QSet<int> layers[2], profile[2];
+    QSet<vtkIdType> shared[2];
+    for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
+      auto cell = grid->GetCell(i);
+      if (cell->GetCellDimension() != 3)
+        continue;
+      int side = int(groups->GetTuple1(i)) - 1;
+      check((side == 0 || side == 1) &&
+                cell->GetCellType() == VTK_BIQUADRATIC_QUADRATIC_WEDGE,
+            "wedge order");
+      ++totals[side];
+      for (int j = 0; j < 18; ++j) {
+        double p[3];
+        cell->GetPoints()->GetPoint(j, p);
+        if (std::abs(p[0] - 30) < 1.e-6)
+          shared[side].insert(cell->GetPointId(j));
+        if (j >= 6)
+          continue;
+        layers[side].insert(qRound(p[2] * 10000));
+        if (side && std::abs(p[1]) < 1.e-6 && (p[2] < 1.e-6 || p[2] > 9.999999))
+          profile[p[2] > 5].insert(qRound(p[0] * 10000));
+      }
+    }
+    qInfo() << "E04O positions" << profile[0] << profile[1] << layers[0]
+            << layers[1];
+    check(shared[0] == shared[1] && !shared[0].empty(),
+          "interface disconnected");
+    check(profile[0] == profile[1] && layers[0] == layers[1],
+          "profiles or layers disagree");
+    auto biasCheck = [&](QSet<int> set, int segments) {
+      auto v = set.values();
+      std::sort(v.begin(), v.end());
+      check(v.size() == segments + 1 &&
+                std::abs(double(v[1] - v[0]) / (v.last() - v[v.size() - 2]) -
+                         4) < .002,
+            "bias ratio or direction");
+    };
+    biasCheck(profile[0], 8);
+    biasCheck(layers[0], 4);
+    qInfo() << "E04O PASS 8+4 divisions, ratio 4, WEDGE18 left right shared"
+            << totals[0] << totals[1] << shared[0].size();
+    mark("网格验证，核对整件及左侧单区的单元数量");
+    check(verify(0) == totals[0] + totals[1], "whole verification");
+    button("verifyDismiss");
+    check(verify(1) == totals[0], "regional verification");
+    button("verifyDismiss");
+    mcp();
+    qInfo("mesh_ui_e04_bias_sweep PASS");
     return;
   }
   if (oppositeSweep) {
