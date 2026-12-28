@@ -1,0 +1,8 @@
+cae_ui_e06_recovery
+E06BA PASS full analysis, empty checkpoint, cancel, input drift, confirmation, recovery, identical CSV
+MCP 只读自测通过 · 握手、工具清单、会话和 29 个对象一致 · 版本 1
+cae_ui_e06_recovery PASS
+PASS 9 frames, 12 variables including metadata
+353 nodes, 813 TET4, ux_right = 0.0002 m
+Recovered displacement from model_out_cp/0001.rd
+353 nodes, 813 TET4, ux_right = 0.0002 m

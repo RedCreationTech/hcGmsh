@@ -143,6 +143,7 @@ VOLUMES = [
     ("p0-e06ax", "E06AX", "壳单元探查与报告", "悬停预览、按实例键入或从显示组探查。核对底部和顶部、三种取值位置、直接分量与主值，标注并输出报告。"),
     ("p0-e06ay", "E06AY", "节点探查与结果平均", "按实例探查同号节点，核对原始与变形后坐标、共享单元、截面边界、平均顺序和主值，追加节点报告。"),
     ("p0-e06az", "E06AZ", "壳节点探查与特征角", "比较折角与共面壳的节点外推值，核对上下表面、材料轴、直接分量、主值及缺帧恢复。"),
+    ("p0-e06ba", "E06BA", "作业类型与恢复分析", "在作业编辑器选择恢复，验证取消、检查点为空和输入变动，比较参考算例正常与续算的九帧结果。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -223,6 +224,7 @@ def build():
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
                   ROOT / "tools/e01_package_check.py", ROOT / "tools/e01_verify_runs.py", ROOT / "tools/verify_cae_results.py",
                   ROOT / "tests/fixtures/cae/e04-kink.brep", ROOT / "tests/fixtures/cae/e04-ellipse.geo", ROOT / "tests/e04_million.py", ROOT / "tests/e06_results.py",
+                  ROOT / "tests/r11_prism_solver.py",
                   ROOT / "tests/fixtures/cae/e04-short-span.brep",
                   ROOT / "tests/fixtures/cae/e04-fold.brep", ROOT / "tools/verify_e04_fold.py",
                   ROOT / "tests/e05_point_balance.py", ROOT / "tests/e05_step_response.py", ROOT / "tests/fixtures/cae/bar.msh",

@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后打开本页。按操作编号定位视频，勾选已核项目，导出各卷的复核记录。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06az/E06AZ.mp4">E06AZ　壳节点探查与特征角</a><small><a href="p0-e06az/index.html" aria-label="E06AZ 分章播放">分章播放</a></small></span><span><a href="p0-e06ay/E06AY.mp4">E06AY　节点探查与结果平均</a><small><a href="p0-e06ay/index.html" aria-label="E06AY 分章播放">分章播放</a></small></span><span><a href="p0-e06ax/E06AX.mp4">E06AX　壳单元探查与报告</a><small><a href="p0-e06ax/index.html" aria-label="E06AX 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06ba/E06BA.mp4">E06BA　作业类型与恢复分析</a><small><a href="p0-e06ba/index.html" aria-label="E06BA 分章播放">分章播放</a></small></span><span><a href="p0-e06az/E06AZ.mp4">E06AZ　壳节点探查与特征角</a><small><a href="p0-e06az/index.html" aria-label="E06AZ 分章播放">分章播放</a></small></span><span><a href="p0-e06ay/E06AY.mp4">E06AY　节点探查与结果平均</a><small><a href="p0-e06ay/index.html" aria-label="E06AY 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -646,6 +646,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e06az/index.html#E06AZ-01">E06AZ 00:00.00～01:44.25</a> 准备相邻折角与共面 S4、不同材料方向、多截面点及节点外推输出</td>
 <td>按<a href="p0-e06az/verification.md">复测说明</a>核对 20° 与临界夹角、取消、双面取底部、顶部和铺层、主值及缺值。保存两端报告、截面与计算选项截图</td>
 </tr>
+<tr>
+<td>120</td>
+<td>按 <a href="p0-e06ba/index.html#E06BA-01">E06BA 00:00.00～00:34.20</a> 准备提前中断的本地作业与可恢复的 Explicit 作业</td>
+<td>按<a href="p0-e06ba/verification.md">复测说明</a>核对提交页作业类型、取消、再次提交、原目录与恢复时间点。对照 Standard 限制，附正常和恢复两组日志与结果</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -662,7 +667,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～119 逐行复制</td>
+<td>01～120 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1056,7 +1061,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06ay/E06AY.mp4">整片播放</a>　<a href="p0-e06ay/timeline.json">时间索引</a></small></article><article><span>E06AZ</span><h2>壳节点探查与特征角</h2>
         <small>1 章　·　17 段　·　约 01:44</small>
         <p>比较折角与共面壳的节点外推值，核对上下表面、材料轴、直接分量、主值及缺帧恢复。</p><a href="p0-e06az/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06az/E06AZ.mp4">整片播放</a>　<a href="p0-e06az/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06az/E06AZ.mp4">整片播放</a>　<a href="p0-e06az/timeline.json">时间索引</a></small></article><article><span>E06BA</span><h2>作业类型与恢复分析</h2>
+        <small>1 章　·　10 段　·　约 00:34</small>
+        <p>在作业编辑器选择恢复，验证取消、检查点为空和输入变动，比较参考算例正常与续算的九帧结果。</p><a href="p0-e06ba/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06ba/E06BA.mp4">整片播放</a>　<a href="p0-e06ba/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -1665,6 +1673,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>常规壳节点探查。以未变形壳法向夹角切分平均区域，按双面取底部、顶部和指定铺层追溯截面点、贡献单元及材料方向。模拟双实例 S4 复算 10 段报告共 23 行、28 个数值和 3 行缺值。实体节点回归与 MCP 通过。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06ba/index.html">E06BA 实录</a> · <a href="p0-e06ba/verification.md">复测</a></td>
+<td>编辑作业 → 提交 → 作业类型 → 恢复分析。检查点为空、输入变动、取消后再次提交均已定向验证。参考热膨胀算例续算与完整分析九帧一致，MCP 只读自测通过。</td>
+</tr>
+<tr>
 <td>E07</td>
 <td><a href="p0-e07/index.html">E07 实录</a> · <a href="p0-e07/verification.md">复测</a></td>
 <td>双实例变换、七个集合、原件逐字节回写、独立探测与本机参考计算通过。通用分析树、客户文件与授权云端待验。</td>
@@ -1872,7 +1885,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、生产断点续算、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、生产 MOOSE 断点续算及完整性检查、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -2157,6 +2170,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-genfeatureframe.htm">特征角</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm">探查取值</a></td>
 <td>视图 → ODB 显示选项 → 常规。改变特征角，在结果选项中切换特征边界，核对壳节点贡献和截面点。</td>
 <td><a href="p0-e06az/verification.md">E06AZ 复测</a> · 模拟 S4 实数场通过，膜、绘图状态、包络及真实库双端待核</td>
+</tr>
+<tr>
+<td>A45</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm">作业类型</a></td>
+<td>作业 → 编辑 → 提交 → 作业类型 → 恢复分析。确认后从管理器提交，复核原目录、日志和结果。</td>
+<td><a href="p0-e06ba/verification.md">E06BA 复测</a> · 本地参考程序通过，生产 MOOSE、Explicit、Restart 与 Windows 待核</td>
 </tr>
 </tbody>
 </table>

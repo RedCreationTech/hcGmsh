@@ -1,0 +1,83 @@
+{
+  "movie": "E06BA.mp4",
+  "sha256": "f950ecca992ec0c3c9665bdcfd9bdaa3978328daf87144330fc7d1140a68acc0",
+  "groups": [
+    {
+      "id": "recovery",
+      "title": "作业类型与恢复分析",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06BA-01",
+      "group": "recovery",
+      "title": "创建热膨胀作业，在提交页检查默认作业类型",
+      "start": 0.0,
+      "end": 3.05
+    },
+    {
+      "id": "E06BA-02",
+      "group": "recovery",
+      "title": "完整分析 · 参考求解器计算温升 20 K 的端部位移",
+      "start": 3.05,
+      "end": 7.45
+    },
+    {
+      "id": "E06BA-03",
+      "group": "recovery",
+      "title": "编辑原作业，让参考程序写出检查点后中断",
+      "start": 7.45,
+      "end": 10.7
+    },
+    {
+      "id": "E06BA-04",
+      "group": "recovery",
+      "title": "移走检查点并放入空文件，检查恢复选项禁用",
+      "start": 10.7,
+      "end": 13.1
+    },
+    {
+      "id": "E06BA-05",
+      "group": "recovery",
+      "title": "选恢复分析，核对原程序与检查点，取消后保持完整分析",
+      "start": 13.1,
+      "end": 15.65
+    },
+    {
+      "id": "E06BA-06",
+      "group": "recovery",
+      "title": "再次选恢复并确定，管理器禁止覆盖原输入",
+      "start": 15.65,
+      "end": 18.85
+    },
+    {
+      "id": "E06BA-07",
+      "group": "recovery",
+      "title": "更改快照输入，提交应拒绝续算且保留原作业",
+      "start": 18.85,
+      "end": 21.25
+    },
+    {
+      "id": "E06BA-08",
+      "group": "recovery",
+      "title": "还原输入，取消确认，检查仍可再次提交",
+      "start": 21.25,
+      "end": 23.65
+    },
+    {
+      "id": "E06BA-09",
+      "group": "recovery",
+      "title": "确认从原目录续算，核对独立日志与位移",
+      "start": 23.65,
+      "end": 29.75
+    },
+    {
+      "id": "E06BA-10",
+      "group": "recovery",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 29.75,
+      "end": 34.2
+    }
+  ]
+}

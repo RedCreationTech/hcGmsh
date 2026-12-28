@@ -48,6 +48,7 @@
 | A42 | P1 [单元探查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-probeelements.htm) · [取值规则](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm) · [输出](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-reportfileframe.htm) | 工具 → 查询 → 探查值。悬停、点选、键入、选择显示组。切换分量与位置，隐藏列、标注、追加报告和退出。 | [E06AX 复测](p0-e06ax/verification.md) · 模拟常规壳 S4 实数应力通过，单元面、复数、坐标变换、真实库与双端待核 |
 | A43 | P1 [节点探查](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-probenodes.htm) · [结果平均](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resaverage.htm) | 工具 → 查询 → 探查值 → 节点。悬停与保留，按实例键入，核对坐标、共享单元和场值。调整计算顺序与显示范围并写入报告。 | [E06AY 复测](p0-e06ay/verification.md) · 模拟实体实数场通过，壳截面点、特征边界、真实库及双端待核 |
 | A44 | P1 [特征角](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-genfeatureframe.htm) · [探查取值](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm) | 视图 → ODB 显示选项 → 常规。改变特征角，在结果选项中切换特征边界，核对壳节点贡献和截面点。 | [E06AZ 复测](p0-e06az/verification.md) · 模拟 S4 实数场通过，膜、绘图状态、包络及真实库双端待核 |
+| A45 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) | 作业 → 编辑 → 提交 → 作业类型 → 恢复分析。确认后从管理器提交，复核原目录、日志和结果。 | [E06BA 复测](p0-e06ba/verification.md) · 本地参考程序通过，生产 MOOSE、Explicit、Restart 与 Windows 待核 |
 
 ## 后续核验范围
 

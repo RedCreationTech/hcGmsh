@@ -890,10 +890,12 @@ class CaeWorkspace : public QObject {
       else if (k == "Steps")
         values << p.value("end_time").toString()
                << (p.value("_cae_disabled").toBool() ? "已抑制" : "活动");
-      else if (k == "Jobs")
+      else if (k == "Jobs") {
+        if (p.value("recover_pending").toBool())
+          values[1] = "恢复分析";
         values << p.value("status").toString()
                << QFileInfo(p["exodus"].toString()).fileName();
-      else if (k == "Constraints")
+      } else if (k == "Constraints")
         values << p["primary"].toString() << p["secondary"].toString();
       if (k == "field")
         values[1] = "场输出";
@@ -1064,7 +1066,7 @@ class CaeWorkspace : public QObject {
         auto d = data(row("Jobs", n));
         bool ready = !d.empty() && running.isEmpty() &&
                      !d["archived"].toBool() && !pendingRemote(d);
-        write->setEnabled(ready);
+        write->setEnabled(ready && !d["recover_pending"].toBool());
         submitBtn->setEnabled(ready);
         kill->setEnabled(!running.isEmpty() && running == n &&
                          (!remote || remote->canCancel()));
@@ -3372,6 +3374,35 @@ class CaeWorkspace : public QObject {
       return new QFormLayout(tab);
     };
     auto f = page("提交");
+    auto types = new QHBoxLayout;
+    auto full = new QRadioButton("完整分析");
+    auto recovery = new QRadioButton("恢复分析");
+    full->setObjectName("caeFullAnalysis");
+    recovery->setObjectName("caeRecoverAnalysis");
+    types->addWidget(full);
+    types->addWidget(recovery);
+    types->addStretch();
+    f->addRow("作业类型", types);
+    const auto original = submittedSettings(p);
+    const auto cp = checkpoint(p);
+    const bool pending = p.value("recover_pending").toBool();
+    recovery->setEnabled(canRecover(p, original, cp));
+    recovery->setToolTip(recovery->isEnabled()
+                             ? cp
+                             : "需要已中断的本地作业、原提交设置与检查点");
+    (pending ? recovery : full)->setChecked(true);
+    auto resumeInfo = new QLabel;
+    resumeInfo->setTextFormat(Qt::PlainText);
+    resumeInfo->setWordWrap(true);
+    resumeInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    resumeInfo->setText(
+        recovery->isEnabled()
+            ? QString("本机立即续算 · %1 个进程\n%2 %3 --recover\n%4")
+                  .arg(original.value("mpi_ranks", 1).toInt())
+                  .arg(original.value("exec").toString(),
+                       original.value("extra_args").toString(), cp)
+            : "恢复条件已变化。请核对原检查点，或改选完整分析。");
+    f->addRow("原提交", resumeInfo);
     auto desc = edit(f, "描述", "caeDescription", p["description"].toString());
     auto location = choice(f, "运行模式", "caeTarget",
                            {"后台 · 本机", "队列 · LIMS", "队列 · 云端 LIMS"});
@@ -3507,25 +3538,53 @@ class CaeWorkspace : public QObject {
     ranks->setValue(p.value("mpi_ranks", 1).toInt());
     parallel->addRow("使用处理器数（MPI）", ranks);
     auto change = [=] {
+      const bool resume = recovery->isChecked();
+      f->setRowVisible(resumeInfo, resume);
+      f->setRowVisible(desc, !resume);
+      f->setRowVisible(location, !resume);
+      f->setRowVisible(timing, !resume);
       bool local = location->currentIndex() == 0;
-      f->setRowVisible(delay, timing->currentIndex() == 1);
-      f->setRowVisible(at, timing->currentIndex() == 2);
-      f->setRowVisible(queues, !local);
-      f->setRowVisible(probeRow, !local);
-      f->setRowVisible(server, !local);
-      f->setRowVisible(exec, local);
-      f->setRowVisible(args, local);
-      tabs->setTabEnabled(1, local);
+      f->setRowVisible(delay, !resume && timing->currentIndex() == 1);
+      f->setRowVisible(at, !resume && timing->currentIndex() == 2);
+      f->setRowVisible(queues, !resume && !local);
+      f->setRowVisible(probeRow, !resume && !local);
+      f->setRowVisible(server, !resume && !local);
+      f->setRowVisible(exec, !resume && local);
+      f->setRowVisible(args, !resume && local);
+      tabs->setTabEnabled(1, !resume && local);
+      if (resume) {
+        notice("选择确定后回到管理器，提交时核对原输入和网格。");
+        return;
+      }
       notice(w->active_model_name_ + "  ·  完整分析  ·  " +
              (timing->currentIndex() ? "等待期间请保持当前工程打开"
               : local                ? "本地立即提交"
                                      : "每个队列使用独立的 LIMS 服务地址"));
     };
+    connect(recovery, &QRadioButton::toggled, box, change);
     connect(timing, &QComboBox::currentIndexChanged, box, change);
     connect(location, &QComboBox::currentIndexChanged, box, change);
     change();
     auto a = line(l);
     button(a, "确定", "caeOK", [=]() mutable {
+      if (recovery->isChecked()) {
+        if (!recovery->isEnabled() || checkpoint(p) != cp) {
+          notice("请重新核对原作业与检查点。");
+          return;
+        }
+        auto job = data(row("Jobs", old));
+        if (submittedSettings(job) != original ||
+            !canRecover(job, original, cp) ||
+            job.value("input") != p.value("input")) {
+          notice("作业已变化，请重新编辑。");
+          return;
+        }
+        job["recover_pending"] = true;
+        if (save("Jobs", old, n, job))
+          manager("Jobs", n);
+        return;
+      }
+      p.remove("recover_pending");
       bool cloud = location->currentIndex() == 2;
       if (location->currentIndex() &&
           !validServer(server->text().trimmed(), cloud)) {
@@ -3563,6 +3622,10 @@ class CaeWorkspace : public QObject {
   bool snapshot(QString job) {
     auto r = row("Jobs", job);
     auto p = data(r);
+    if (p.value("recover_pending").toBool()) {
+      notice("恢复分析沿用原输入。写入新输入前请改选完整分析。");
+      return false;
+    }
     if (!r || p["archived"].toBool() || pendingRemote(p) ||
         !running.isEmpty() || w->active_ui_context_.job_running ||
         w->active_ui_context_.mesh_running) {
@@ -3665,36 +3728,57 @@ class CaeWorkspace : public QObject {
     }
     return hashes.join('/');
   }
+  static Data submittedSettings(const Data &p) {
+    return QJsonDocument::fromJson(p.value("submitted_settings").toByteArray())
+        .object()
+        .toVariantMap();
+  }
   static QString checkpoint(const Data &p) {
+    if (!QFileInfo(p.value("input").toString()).isFile())
+      return {};
     auto dir = QFileInfo(p.value("input").toString()).absoluteDir();
     for (const auto &name :
          dir.entryList({"*_cp"}, QDir::Dirs | QDir::NoSymLinks)) {
       QDir cp(dir.filePath(name));
-      if (!cp.entryList({"*.rd*", "*.cpr", "*.cpa"},
-                        QDir::AllEntries | QDir::NoSymLinks)
-               .isEmpty())
-        return cp.path();
+      for (const auto &entry : cp.entryInfoList(
+               {"*.rd", "*.rd-*", "*.rd.*", "*.cpr", "*.cpa"},
+               QDir::AllEntries | QDir::NoSymLinks | QDir::Readable)) {
+        if ((entry.isFile() && entry.size() > 0) ||
+            (entry.isDir() &&
+             !QDir(entry.filePath())
+                  .isEmpty(QDir::NoDotAndDotDot | QDir::AllEntries |
+                           QDir::NoSymLinks)))
+          return cp.path();
+      }
     }
     return {};
+  }
+  static bool canRecover(const Data &p, const Data &settings,
+                         const QString &cp) {
+    if (p.value("archived").toBool() ||
+        settings.value("exec").toString().trimmed().isEmpty() ||
+        settings.value("queue").toBool() || p.value("queue").toBool() ||
+        (p.value("status") != "Failed" && p.value("status") != "Terminated") ||
+        cp.isEmpty() || p.value("snapshot_hash").toString().isEmpty())
+      return false;
+    for (const auto &arg :
+         QProcess::splitCommand(settings.value("extra_args").toString()))
+      if (arg == "--recover" || arg.startsWith("--recover="))
+        return false;
+    return true;
   }
   void recoverJob(QString name) {
     auto item = row("Jobs", name);
     const auto original = data(item);
     auto p = original;
-    auto settings =
-        QJsonDocument::fromJson(p["submitted_settings"].toByteArray())
-            .object()
-            .toVariantMap();
+    const auto settings = submittedSettings(p);
     auto cp = checkpoint(p);
-    if (!running.isEmpty() || w->active_ui_context_.job_running ||
-        w->active_ui_context_.mesh_running || p["archived"].toBool() ||
-        settings.isEmpty() || settings["queue"].toBool() ||
-        p["queue"].toBool() ||
-        (p["status"] != "Failed" && p["status"] != "Terminated") ||
-        cp.isEmpty() || p["snapshot_hash"].toString().isEmpty() ||
-        snapshotHash(p) != p["snapshot_hash"] ||
-        QProcess::splitCommand(settings["extra_args"].toString())
-            .contains("--recover")) {
+    auto busy = [this] {
+      return !running.isEmpty() || w->active_ui_context_.job_running ||
+             w->active_ui_context_.mesh_running;
+    };
+    if (busy() || !canRecover(p, settings, cp) ||
+        snapshotHash(p) != p["snapshot_hash"]) {
       notice("无法续算，请核查原输入、网格、检查点与提交设置。");
       return;
     }
@@ -3705,10 +3789,12 @@ class CaeWorkspace : public QObject {
                               QMessageBox::Yes | QMessageBox::No,
                               QMessageBox::No) != QMessageBox::Yes)
       return;
-    if (!running.isEmpty() || row("Jobs", name) != item ||
-        data(item) != original || snapshotHash(p) != p["snapshot_hash"] ||
-        checkpoint(p) != cp)
+    if (busy() || row("Jobs", name) != item || data(item) != original ||
+        snapshotHash(p) != p["snapshot_hash"] || checkpoint(p) != cp) {
+      notice("作业或原文件已变化，已取消恢复。");
       return;
+    }
+    p.remove("recover_pending");
     p.insert(settings);
     p["workdir"] = QFileInfo(p["input"].toString()).absolutePath();
     p["recoveries"] = p["recoveries"].toInt() + 1;
@@ -3724,6 +3810,10 @@ class CaeWorkspace : public QObject {
     if (reconnect && !pendingRemote(data(row("Jobs", name))))
       return;
     auto config = data(row("Jobs", name));
+    if (!reconnect && config.value("recover_pending").toBool()) {
+      recoverJob(name);
+      return;
+    }
     if (config["queue"].toBool() &&
         !validServer(config["server"].toString(), config["cloud"].toBool())) {
       notice("请先在作业编辑器中核对服务地址");
@@ -3953,15 +4043,16 @@ class CaeWorkspace : public QObject {
       auto recover =
           button(a, "恢复分析…", "caeRecover", [=] { recoverJob(name); });
       auto cp = checkpoint(p);
-      recover->setEnabled(running.isEmpty() && !cp.isEmpty() &&
-                          !p["snapshot_hash"].toString().isEmpty());
+      recover->setEnabled(running.isEmpty() &&
+                          canRecover(p, submittedSettings(p), cp));
       recover->setToolTip(cp.isEmpty() ? "未找到本地检查点，重新提交将从头计算"
                                        : cp);
     }
     bool resume = pendingRemote(p);
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
                         [=] { submit(name, resume); });
-    retry->setEnabled(running.isEmpty() && !p["archived"].toBool());
+    retry->setEnabled(running.isEmpty() && !p["archived"].toBool() &&
+                      !p.value("recover_pending").toBool());
     button(a, "结果", "caeResults", [=] {
       results(name);
     })->setEnabled(hasResults(p));

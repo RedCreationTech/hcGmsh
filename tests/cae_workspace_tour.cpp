@@ -162,7 +162,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "plies",
                               "element_probe",
                               "node_probe",
-                              "shell_probe"}[scenario],
+                              "shell_probe",
+                              "recovery"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -194,7 +195,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 96   ? "E06AZ"
+      qInfo().noquote() << (scenario == 97   ? "E06BA"
+                            : scenario == 96 ? "E06AZ"
                             : scenario == 95 ? "E06AY"
                             : scenario == 94 ? "E06AX"
                             : scenario == 93 ? "E06AW"
@@ -402,7 +404,7 @@ $EndElements
     return QJsonObject{{"session_id", state["session_id"]},
                        {"project_uuid", state["project_uuid"]}};
   };
-  if (scenario == 8 || scenario == 13) {
+  if (scenario == 8 || scenario == 13 || scenario == 97) {
     project_path_ = dir + (scenario == 13 ? "/R13.gmp.yaml" : "/R11.gmp.yaml");
     active_model_name_ = "Model-A";
     check(save_project(project_path_), "empty project");
@@ -555,18 +557,18 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(scenario == 43                   ? 6
-         : scenario == 13                 ? 10
-         : scenario >= 10                 ? 9
-         : scenario >= 8                  ? 10
-         : scenario == 6                  ? 6
-         : scenario == 7                  ? 7
-         : scenario == 0                  ? 6
-         : scenario == 1                  ? 10
-         : scenario == 2                  ? 5
-         : scenario == 3 || scenario == 4 ? 2
-         : scenario == 5                  ? 9
-                                          : 1);
+  module(scenario == 43                     ? 6
+         : scenario == 13 || scenario == 97 ? 10
+         : scenario >= 10                   ? 9
+         : scenario >= 8                    ? 10
+         : scenario == 6                    ? 6
+         : scenario == 7                    ? 7
+         : scenario == 0                    ? 6
+         : scenario == 1                    ? 10
+         : scenario == 2                    ? 5
+         : scenario == 3 || scenario == 4   ? 2
+         : scenario == 5                    ? 9
+                                            : 1);
   if (scenario < 2 || scenario >= 6) {
     viewer_->apply_stage_view(4);
     viewer_->orbit_camera(-12, 5, 1.55);
@@ -18248,7 +18250,7 @@ $EndElements
     qInfo("cae_ui_r13_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario >= 10 && scenario != 43) {
+  if (scenario >= 10 && scenario != 43 && scenario != 97) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -18866,7 +18868,7 @@ $EndElements
       });
       button(key);
     };
-    if (scenario == 8) {
+    if (scenario == 8 || scenario == 97) {
       auto create = [&](QString name) {
         button("caeJobs");
         button("caeNew");
@@ -18910,6 +18912,127 @@ $EndElements
         wait(1000);
         return d;
       };
+      if (scenario == 97) {
+        const auto solver = qEnvironmentVariable("GMP_R11_SOLVER");
+        check(QFileInfo(solver).isExecutable(),
+              "set GMP_R11_SOLVER to tests/r11_prism_solver.py");
+        mark("创建热膨胀作业，在提交页检查默认作业类型");
+        create("Heat-20");
+        auto checked = [&](QString key) {
+          return qobject_cast<QRadioButton *>(get(key))->isChecked();
+        };
+        check(checked("caeFullAnalysis") &&
+                  !get("caeRecoverAnalysis")->isEnabled(),
+              "new job recovery");
+        input("caeExec", solver);
+        input("caeArgs", "");
+        mark("完整分析 · 参考求解器计算温升 20 K 的端部位移");
+        button("caeOK");
+        button("caeSubmit");
+        until([&] { return !active_job_item_; }, "full analysis");
+        auto normal = params("Jobs");
+        check(normal["status"] == "Completed",
+              "reference " + read(normal["log"].toString()));
+        wait(550);
+        mark("编辑原作业，让参考程序写出检查点后中断");
+        button("caeBack");
+        button("caeEdit");
+        check(!get("caeRecoverAnalysis")->isEnabled(), "completed recovery");
+        input("caeArgs", "--interrupt");
+        button("caeOK");
+        button("caeSubmit");
+        until([&] { return !active_job_item_; }, "interrupt");
+        auto before = params("Jobs");
+        check(before["status"] == "Failed" && get("caeRecover")->isEnabled(),
+              "interrupt");
+        const auto path = before["input"].toString();
+        auto folder = QFileInfo(path).absoluteDir();
+        QString cp = folder.filePath("model_out_cp/0001.rd");
+        mark("移走检查点并放入空文件，检查恢复选项禁用");
+        button("caeBack");
+        QFile empty(cp);
+        check(QFile::rename(cp, folder.filePath("backup")) &&
+                  empty.open(QIODevice::WriteOnly),
+              "checkpoint fixture");
+        empty.close();
+        button("caeEdit");
+        check(!get("caeRecoverAnalysis")->isEnabled(), "empty checkpoint");
+        button("caeCancel");
+        check(empty.remove() && QFile::rename(folder.filePath("backup"), cp),
+              "restore checkpoint");
+        mark("选恢复分析，核对原程序与检查点，取消后保持完整分析");
+        button("caeEdit");
+        button("caeRecoverAnalysis");
+        check(
+            checked("caeRecoverAnalysis") &&
+                !qobject_cast<QTabWidget *>(get("caeJobTabs"))->isTabEnabled(1),
+            "recover mode");
+        wait(620);
+        button("caeCancel");
+        check(params("Jobs") == before, "cancel recovery");
+        mark("再次选恢复并确定，管理器禁止覆盖原输入");
+        button("caeEdit");
+        button("caeRecoverAnalysis");
+        button("caeFullAnalysis");
+        check(get("caeExec")->isEnabled(), "restore controls");
+        button("caeRecoverAnalysis");
+        button("caeOK");
+        auto pending = params("Jobs");
+        check(pending["recover_pending"].toBool() &&
+                  !get("caeWrite")->isEnabled() && text(0, 1) == "恢复分析",
+              "armed");
+        mark("更改快照输入，提交应拒绝续算且保留原作业");
+        QFile changed(path);
+        auto size = changed.size();
+        check(changed.open(QIODevice::Append) && changed.write("# drift") == 7,
+              "drift");
+        changed.close();
+        button("caeSubmit");
+        check(!active_job_item_ && params("Jobs") == pending &&
+                  qobject_cast<QLabel *>(get("caeMessage"))
+                      ->text()
+                      .contains("无法续算"),
+              "input drift");
+        check(changed.resize(size), "restore input");
+        wait(750);
+        mark("还原输入，取消确认，检查仍可再次提交");
+        QTimer::singleShot(recording ? 1350 : 55, this, [] {
+          if (auto b = qobject_cast<QMessageBox *>(
+                  QApplication::activeModalWidget()))
+            b->button(QMessageBox::No)->click();
+        });
+        button("caeSubmit");
+        check(!active_job_item_ && params("Jobs") == pending,
+              "cancel confirmation");
+        mark("确认从原目录续算，核对独立日志与位移");
+        confirmAction("caeSubmit");
+        until([&] { return !active_job_item_; }, "resume");
+        auto after = params("Jobs");
+        check(after["status"] == "Completed" &&
+                  !after["recover_pending"].toBool() &&
+                  after["input"] == path && after["recoveries"].toInt() == 1 &&
+                  after["log"] != before["log"] &&
+                  read(after["log"].toString())
+                      .contains("Recovered displacement") &&
+                  read(normal["csv"].toString()) ==
+                      read(after["csv"].toString()),
+              "resume results");
+        for (auto key : {"exodus", "csv"}) {
+          QString ext = QString(key) == "csv" ? ".csv" : ".e";
+          check(QFile::copy(normal[key].toString(), dir + "/normal" + ext) &&
+                    QFile::copy(after[key].toString(), dir + "/resumed" + ext),
+                "evidence");
+        }
+        qInfo("E06BA PASS full analysis, empty checkpoint, cancel, input "
+              "drift, confirmation, recovery, identical CSV");
+        wait(1050);
+        button("caeBack");
+        check(get("caeWrite")->isEnabled(), "consumed");
+        button("caeClose");
+        bridge();
+        qInfo("cae_ui_e06_recovery PASS");
+        return;
+      }
       mark("创建 Heat-20，继续进入作业编辑器，检查本地启动失败");
       create("Heat-20");
       input("caeDescription", "自由热膨胀 · 20 K");
