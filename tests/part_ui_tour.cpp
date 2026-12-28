@@ -105,7 +105,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
   const bool nodalShell = batchB == 73;
-  const bool beforeShell = batchB == 72 || nodalShell;
+  const bool byElement = batchB == 74;
+  const bool beforeShell = batchB == 72 || nodalShell || byElement;
   const bool laminate = batchB == 71 || beforeShell;
   const bool mixedProps = batchB == 70 || laminate;
   const bool narrowPick = batchB == 68, equalDepth = batchB == 69;
@@ -132,7 +133,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (byElement ? "/gauge" : nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -318,7 +319,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (nodalShell                    ? "E07BW"
+      qInfo().noquote() << (byElement                     ? "E07BX"
+                            : nodalShell                  ? "E07BW"
                             : beforeShell                 ? "E07BV"
                             : laminate                    ? "E07BU"
                             : mixedProps                  ? "E07BT"
@@ -2898,13 +2900,22 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   "Thickness\n1,1\n4,1.75\nMid,1.125\n*Nodal "
                   "Thickness,generate\n1,4,3,1\n";
         }
-        const auto batchName = nodalShell    ? "E07BW"
+        if (byElement) {
+          deck.replace("composite,layup=Shield",
+                       "composite,layup=Shield,shell thickness=ShellGauge");
+          deck += "*Distribution "
+                  "Table,name=Scalar\nLENGTH\n*Distribution,name=ShellGauge,"
+                  "location=element,table=Scalar\n,0.625\nSkin,1.25\n21,1.75\n";
+        }
+        const auto batchName = byElement     ? "E07BX"
+                               : nodalShell  ? "E07BW"
                                : beforeShell ? "E07BV"
                                : laminate    ? "E07BU"
                                : mixedProps  ? "E07BT"
                                : finePick    ? "E07BS"
                                              : "E07BR";
-        const auto fileName = QString(nodalShell    ? "Taper.inp"
+        const auto fileName = QString(byElement     ? "Gauge.inp"
+                                      : nodalShell  ? "Taper.inp"
                                       : beforeShell ? "Before.inp"
                                       : laminate    ? "StackTest.inp"
                                       : mixedProps  ? "LaminateTest.inp"
@@ -2915,7 +2926,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   input.write(deck) == deck.size(),
               "write Layers");
         input.close();
-        mark(nodalShell    ? "导入节点集与插值定义的变厚度壳"
+        mark(byElement     ? "导入具名单元厚度场，检查集合与单元覆盖"
+             : nodalShell  ? "导入节点集与插值定义的变厚度壳"
              : beforeShell ? "导入复合壳与均质壳，比较两种积分时机"
              : laminate    ? "导入两层复合壳与相邻实体、膜单元"
              : mixedProps  ? "导入含实体、壳和膜截面的独立网格"
@@ -2937,6 +2949,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                            : "核对三类指派和一个未指派单元，选择源单位");
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
+          if (byElement)
+            check(report.contains(
+                      "单元分布 ShellGauge · 默认 0.625 · 覆盖 1 个单元"),
+                  report);
           if (nodalShell)
             check(report.contains("节点厚度 1～1.75（8 个节点）"), report);
           check(report.contains(beforeShell ? "0 个未指派" : "1 个未指派") &&
@@ -2978,6 +2994,32 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             qInfo().noquote() << batchName << "Back" << back;
             auto plies = skin["plies"].toArray();
             bool pre = points == 9;
+            if (byElement) {
+              const auto field = skin.value("element_thickness").toObject();
+              const auto sheet = film.value("element_thickness").toObject();
+              auto overrides = field.value("overrides").toObject();
+              check(field["name"] == "ShellGauge" &&
+                        field["default"].toDouble() == (pre ? .875 : .625) &&
+                        overrides.size() == 1 &&
+                        overrides.value("21").toDouble() ==
+                            (pre ? 2.25 : 1.75) &&
+                        !skin.contains("nodal_thickness") &&
+                        !back.contains("nodal_thickness") &&
+                        !film.contains("nodal_thickness"),
+                    "element field");
+              if (pre) {
+                const auto filmValues = sheet["overrides"].toObject();
+                check(back.value("element_thickness").toObject() == field &&
+                          sheet["name"] == "FoilGauge" &&
+                          sheet["default"].toDouble() == .2 &&
+                          filmValues.size() == 1 &&
+                          filmValues["42"].toDouble() == .3 &&
+                          !filmValues.contains("70"),
+                      "shared and distinct fields");
+              } else
+                check(!back.contains("element_thickness") && sheet.empty(),
+                      "initial uniform");
+            }
             if (nodalShell) {
               auto field = skin["nodal_thickness"].toObject();
               auto other = back.value("nodal_thickness").toObject();
@@ -3082,9 +3124,40 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             auto t = qobject_cast<QTableWidget *>(widget("plyTable"));
             auto rev = model_session_.revision();
             check(t && !t->isColumnHidden(3), "during points");
+            if (byElement) {
+              mark("编辑 ShellGauge，核对二十一号单元最后一次赋值");
+              check(combo("thicknessDistribution")->currentIndex() == 1 &&
+                        combo("elementFieldPicker")->currentData() ==
+                            "SHELLGAUGE",
+                    "field picker");
+              button("editThicknessField");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("elementThicknessData"));
+              check(data && data->rowCount() == 1 &&
+                        data->item(0, 0)->text() == "21" &&
+                        data->item(0, 1)->text() == "1.75",
+                    "override order");
+              wait(1050);
+              mark("清空默认厚度，确认时定位必填项");
+              field("elementDefault", "");
+              button("thicknessFieldOk");
+              check(model_session_.revision() == rev &&
+                        qobject_cast<QLabel *>(widget("nodalThicknessError"))
+                            ->text()
+                            .contains("默认厚度"),
+                    "default missing");
+              wait(970);
+              mark("恢复默认值，单元二十一改为 2.25");
+              field("elementDefault", "0.625");
+              data->item(0, 1)->setText("2.25");
+              wait(1100);
+              button("thicknessFieldOk");
+              wait(600);
+              check(model_session_.revision() == rev, "draft changed project");
+            }
             if (nodalShell) {
               mark("编辑节点离散场，核对插值和四个中间节点");
-              check(combo("thicknessDistribution")->currentIndex() == 1,
+              check(combo("thicknessDistribution")->currentIndex() == 2,
                     "nodal mode");
               button("editThicknessField");
               auto data =
@@ -3126,19 +3199,25 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       t->item(1, 3)->text() == "3",
                   "restore rule");
             wait(1080);
-            mark(nodalShell ? "启用对称，检查七号节点的四层实际厚度"
-                            : "回到分析前，保留铺层均化，启用对称并确定");
+            mark(byElement    ? "启用对称，查看二十一号单元的四层厚度"
+                 : nodalShell ? "启用对称，检查七号节点的四层实际厚度"
+                              : "回到分析前，保留铺层均化，启用对称并确定");
             button("shellBefore");
             check(opts->currentData() == "SMEAR_ALL_LAYERS", "draft ideal");
             button("plySymmetric");
             wait(1010);
-            if (nodalShell) {
+            if (nodalShell || byElement) {
               auto tabs =
                   qobject_cast<QTabWidget *>(widget("compositeShellTabs"));
               auto bar = tabs->tabBar();
               click(bar, bar->tabRect(1).center());
               wait(780);
-              select("stackThicknessNode", 7);
+              select("stackThicknessNode", byElement ? 1 : 7);
+              if (byElement)
+                check(combo("stackThicknessNode")
+                          ->currentText()
+                          .contains("单元 21"),
+                      "stack element label");
               auto view = qobject_cast<QTableWidget *>(widget("plyStack"));
               check(view && view->rowCount() == 4 &&
                         view->item(0, 4)->text() == "1.125" &&
@@ -3146,7 +3225,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                         view->item(1, 3)->text() == "0" &&
                         view->item(2, 3)->text() == "-0.75" &&
                         view->item(3, 3)->text() == "-1.125",
-                    "node 7 layer scaling");
+                    "local layer scaling");
               wait(1250);
             }
             button("sectionOk");
@@ -3158,9 +3237,29 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(950);
             auto n = qobject_cast<QLineEdit *>(widget("sectionPoints"));
             check(n && n->text() == "7", "original back");
+            if (byElement) {
+              mark("均质壳选择单元分布，复用 ShellGauge");
+              select("thicknessDistribution", 1);
+              select("elementFieldPicker", 1);
+              check(combo("elementFieldPicker")->currentData() == "SHELLGAUGE",
+                    "shared field");
+              wait(720);
+              mark("十号单元留空，默认厚度改为 0.875");
+              button("editThicknessField");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("elementThicknessData"));
+              check(data->rowCount() == 2 && data->item(0, 0)->text() == "10" &&
+                        data->item(0, 1)->text().isEmpty() &&
+                        data->item(1, 1)->text() == "2.25",
+                    "inherit and preserve");
+              field("elementDefault", "0.875");
+              wait(1210);
+              button("thicknessFieldOk");
+              wait(620);
+            }
             if (nodalShell) {
               mark("均质壳从均匀切到节点分布，创建离散场");
-              select("thicknessDistribution", 1);
+              select("thicknessDistribution", 2);
               button("editThicknessField");
               auto data =
                   qobject_cast<QTableWidget *>(widget("nodalThicknessData"));
@@ -3189,6 +3288,33 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             button("sectionOk");
             wait(690);
             check(model_session_.revision() == rev + 2, "back commit");
+            if (byElement) {
+              mark("编辑膜截面，选择单元分布并创建独立离散场");
+              model_tree_->setCurrentItem(section("Film"));
+              findChild<QAction *>("editSection")->trigger();
+              wait(800);
+              select("thicknessDistribution", 1);
+              button("editThicknessField");
+              wait(730);
+              mark("命名 FoilGauge，默认厚度保留 0.2");
+              field("elementFieldName", "FoilGauge");
+              auto data =
+                  qobject_cast<QTableWidget *>(widget("elementThicknessData"));
+              check(data->rowCount() == 2 && data->item(0, 0)->text() == "42" &&
+                        data->item(1, 0)->text() == "70" &&
+                        qobject_cast<QLineEdit *>(widget("elementDefault"))
+                                ->text() == "0.2",
+                    "membrane field");
+              wait(1000);
+              mark("四十二号改为 0.3，七十号继承默认值");
+              data->item(0, 1)->setText("0.3");
+              wait(900);
+              button("thicknessFieldOk");
+              wait(740);
+              button("sectionOk");
+              wait(910);
+              check(model_session_.revision() == rev + 3, "membrane commit");
+            }
           } else if (laminate) {
             auto revision = model_session_.revision();
             auto t = qobject_cast<QTableWidget *>(widget("plyTable"));
@@ -3632,7 +3758,18 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           check(
               bytes.contains("21, 1, 4, 3, 2, 8, 7, 6, 5\n") &&
                   bytes.contains("50, 20, 21, 22, 23, 24, 25, 26, 27\n") &&
-                  (nodalShell
+                  (byElement
+                       ? bytes.contains(
+                             "composite, shell thickness=ShellGauge, SMEAR ALL "
+                             "LAYERS, symmetric, layup=Shield") &&
+                             bytes.contains(
+                                 "material=Alloy, shell thickness=ShellGauge, "
+                                 "BENDING ONLY") &&
+                             bytes.count("*Distribution Table") == 1 &&
+                             bytes.count("*Distribution,") == 2 &&
+                             bytes.contains("\n, 0.875\n21, 2.25\n") &&
+                             bytes.contains("\n, 0.2\n42, 0.3\n")
+                   : nodalShell
                        ? bytes.contains("*Shell General Section, elset=SKIN, "
                                         "composite, nodal thickness, SMEAR ALL "
                                         "LAYERS, symmetric, layup=Shield") &&
@@ -3660,7 +3797,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                        : bytes.contains("*Shell Section, elset=SKIN, "
                                         "material=Alloy\n1.75, 9\n")) &&
                   bytes.contains(
-                      "*Membrane Section, elset=FILM, material=Foil\n0.2") &&
+                      byElement
+                          ? "*Membrane Section, elset=FILM, material=Foil, "
+                            "membrane thickness=FoilGauge\n*"
+                          : "*Membrane Section, elset=FILM, "
+                            "material=Foil\n0.2") &&
                   bytes.contains(
                       "*Solid Section, elset=CORE, material=Alloy") &&
                   bytes.contains("71000, ") && bytes.contains("*Density"),
@@ -3680,18 +3821,23 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(960);
           auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                             ->toPlainText();
-          check(
-              (!nodalShell ||
-               (report.contains("节点厚度 1～2.25（8 个节点）") &&
-                report.contains("节点厚度 0.625～0.875（4 个节点）"))) &&
-                  report.contains(beforeShell ? "厚度 1.5" : "厚度 1.75") &&
-                  (beforeShell ? report.contains(
-                                     "4 层（对称） · 分析前积分 · 铺层均化") &&
-                                     report.contains("分析前积分 · 仅弯曲")
-                   : laminate  ? report.contains("6 层（对称） · 高斯")
-                               : report.contains("辛普森 9 点")) &&
-                  report.contains("膜截面 FILM") && report.contains("厚度 0.2"),
-              report);
+          check((!nodalShell ||
+                 (report.contains("节点厚度 1～2.25（8 个节点）") &&
+                  report.contains("节点厚度 0.625～0.875（4 个节点）"))) &&
+                    report.contains(beforeShell ? "厚度 1.5" : "厚度 1.75") &&
+                    (beforeShell
+                         ? report.contains(
+                               "4 层（对称） · 分析前积分 · 铺层均化") &&
+                               report.contains("分析前积分 · 仅弯曲")
+                     : laminate ? report.contains("6 层（对称） · 高斯")
+                                : report.contains("辛普森 9 点")) &&
+                    report.contains("膜截面 FILM") &&
+                    (byElement
+                         ? report.count("单元分布 ShellGauge · 默认 0.875") ==
+                                   2 &&
+                               report.contains("单元分布 FoilGauge · 默认 0.2")
+                         : report.contains("厚度 0.2")),
+                report);
           qInfo().noquote() << batchName << "reimport" << report;
           button("inpModelOk");
           wait(1150);
@@ -3707,6 +3853,19 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                       combo("shellIdealization")->currentData() ==
                           "SMEAR_ALL_LAYERS",
                   "reimport mode");
+            if (byElement) {
+              mark("重导后检查共享场，临时改成均匀厚度");
+              check(combo("elementFieldPicker")->currentData() == "SHELLGAUGE",
+                    "reimported field");
+              button("editThicknessField");
+              check(
+                  qobject_cast<QLineEdit *>(widget("elementDefault"))->text() ==
+                      "0.875",
+                  "shared update");
+              wait(940);
+              button("thicknessFieldOk");
+              select("thicknessDistribution", 0);
+            }
             if (nodalShell) {
               mark("重导后检查七号节点，再暂时切成均匀厚度");
               button("editThicknessField");
@@ -3726,6 +3885,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             wait(660);
             check(model_session_.revision() == rev, "cancel changed mode");
             verifySections(1.5, 9);
+            if (byElement) {
+              qInfo("E07BX PASS field selection, default, shared update, "
+                    "membrane, layer scaling, reversal, reopen and reimport");
+              mcpCheck();
+              qInfo("part_ui_e07_element_thickness PASS");
+              return;
+            }
             if (nodalShell) {
               qInfo("E07BW PASS nodal fields, interpolation, conflict-free "
                     "merge, reversal and reimport");

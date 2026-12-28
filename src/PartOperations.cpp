@@ -6961,7 +6961,7 @@ class PartOperations final : public QWidget {
     l->addRow("名称", new QLabel(title));
     l->addRow("类别", new QLabel(categories[index]));
     const bool layered = composite || original.contains("plies");
-    auto nodeIds = [this, original]() -> QList<int> {
+    auto labels = [this, original](bool byElement) -> QList<int> {
       if (!orphan || !shellMeshRow() || !v->mesh_grid_)
         return {};
       const auto sets = QJsonDocument::fromJson(
@@ -6972,6 +6972,8 @@ class PartOperations final : public QWidget {
            original.value("block").toString().split(' ', Qt::SkipEmptyParts))
         for (auto id : sets["E:" + g.toUpper()].toArray())
           elements.insert(id.toInt());
+      if (byElement)
+        return elements.values();
       auto grid = v->mesh_grid_.GetPointer();
       auto tags = grid->GetCellData()->GetArray("elem_tag");
       auto labels = grid->GetPointData()->GetArray("node_tag");
@@ -6986,10 +6988,28 @@ class PartOperations final : public QWidget {
         }
       return nodes.values();
     };
+    auto availableFields = [this]() {
+      element_thickness::Fields fields;
+      for (auto row : rows(root("Sections"))) {
+        auto issue = element_thickness::collect(dataOf(row), fields);
+        require(issue.isEmpty(), issue);
+      }
+      return fields;
+    };
+    auto library = availableFields();
     auto distribution = (index == 1 || index == 4)
-                            ? new NodalThicknessEditor(original, nodeIds)
+                            ? new ThicknessEditor(original, labels, library)
                             : nullptr;
     auto checkDistribution = [=](const QVariantMap &values) {
+      if (values.contains("element_thickness")) {
+        require(library == availableFields(), "离散场已改变，请重新打开截面");
+        element_thickness::Fields chosen;
+        auto why = element_thickness::collect(values, chosen);
+        require(why.isEmpty(), why);
+        if (!section && library.contains(chosen.firstKey()))
+          require(library.value(chosen.firstKey()) == chosen.first(),
+                  "请在已有截面中编辑共享场");
+      }
       if (!values.contains("nodal_thickness"))
         return;
       QMap<int, double> merged;
@@ -7078,7 +7098,9 @@ class PartOperations final : public QWidget {
     if (distribution) {
       l->insertRow(l->rowCount() - 1, index == 1 ? "壳厚度" : "膜厚度",
                    distribution);
-      auto showSize = [=] { l->setRowVisible(size, !distribution->nodal()); };
+      auto showSize = [=] {
+        l->setRowVisible(size, !distribution->distributed());
+      };
       connect(distribution->mode, &QComboBox::currentIndexChanged, distribution,
               showSize);
       showSize();
@@ -7115,7 +7137,7 @@ class PartOperations final : public QWidget {
                          {"material", mat->text(0)},
                          {"cae_section", true}};
       if (size) {
-        double n = distribution && distribution->nodal()
+        double n = distribution && distribution->distributed()
                        ? original.value(parameter, 1).toDouble()
                        : size->text().toDouble();
         require(n > 0 && std::isfinite(n), "厚度或面积必须为正数");
@@ -7330,6 +7352,14 @@ class PartOperations final : public QWidget {
         updated += section ? sectionBlocks.value(row) : matBlocks.value(row);
         updated.removeDuplicates();
         auto delta = row == edited ? changes : QVariantMap{};
+        if (section && row != edited && changes.contains("element_thickness")) {
+          const auto field = changes.value("element_thickness").toMap();
+          const auto old = d.value("element_thickness").toMap();
+          if (!old.empty() && old != field &&
+              old.value("name").toString().compare(
+                  field.value("name").toString(), Qt::CaseInsensitive) == 0)
+            delta["element_thickness"] = field;
+        }
         if (!section && !managed.contains(row) && !d["cae_managed"].toBool())
           continue;
         if (!section && managed.contains(row) && !d["cae_managed"].toBool())
@@ -7340,12 +7370,14 @@ class PartOperations final : public QWidget {
           auto edit = patch(row, delta);
           if (row == edited && changes.contains("type") &&
               (shell_plies::before(d) != shell_plies::before(changes) ||
+               (d.contains("element_thickness") &&
+                !changes.contains("element_thickness")) ||
                (d.contains("nodal_thickness") &&
                 !changes.contains("nodal_thickness")))) {
             // A patch cannot erase hidden point counts or an old idealization.
-            for (auto field :
-                 {"integration_method", "idealization", "integration_points",
-                  "section_integration", "nodal_thickness"})
+            for (auto field : {"integration_method", "idealization",
+                               "integration_points", "section_integration",
+                               "nodal_thickness", "element_thickness"})
               d.remove(field);
             d.insert(delta);
             edit.action = ModelEdit::Replace;
@@ -9444,6 +9476,7 @@ class PartOperations final : public QWidget {
     }
     QStringList definitions, sections, seen;
     QMap<int, double> nodal;
+    element_thickness::Fields elementFields;
     int index = 0;
     for (const auto &g : all) {
       selectDimension(groupDim(g));
@@ -9546,12 +9579,15 @@ class PartOperations final : public QWidget {
                            frame.varying() ? &frame : nullptr);
         }
       }
+      auto fieldIssue = element_thickness::collect(d, elementFields);
+      require(fieldIssue.isEmpty(), fieldIssue);
       auto issue = shell_plies::mergeNodal(d, nodal);
       require(issue.isEmpty(), issue);
       if (d.contains("plies")) {
         sections << shell_plies::keywords(d, g, orientation);
       } else {
-        orientation += shell_plies::nodalOption(d);
+        orientation +=
+            shell_plies::nodalOption(d) + element_thickness::option(d);
         QString line = d[category(r) == 3 ? "area" : "thickness"].toString();
         if (category(r) == 1) {
           if (shell_plies::before(d)) {
@@ -9564,12 +9600,15 @@ class PartOperations final : public QWidget {
             line += ", " + d["integration_points"].toString();
         }
         sections << "*" + kind + " SECTION, ELSET=" + g + ", MATERIAL=" + name +
-                        orientation
-                 << line;
+                        orientation;
+        if (category(r) != 4 || (!d.contains("element_thickness") &&
+                                 !d.contains("nodal_thickness")))
+          sections << line;
       }
     }
     require(!sections.empty(), "当前部件没有物理区域");
-    return (definitions + sections + shell_plies::nodalCards(nodal))
+    return (definitions + element_thickness::cards(elementFields) + sections +
+            shell_plies::nodalCards(nodal))
                .join("\n") +
            "\n";
   }

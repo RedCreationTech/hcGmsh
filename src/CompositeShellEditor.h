@@ -50,10 +50,31 @@ public:
 };
 // The field belongs to the section draft. Accepting the field dialog
 // must not modify the document until the outer section is committed.
-class NodalThicknessEditor final : public QWidget {
+class ThicknessEditor final : public QWidget {
   QVariantMap draft;
+  element_thickness::Fields fields;
+  QComboBox *picker = new QComboBox;
+  std::function<QList<int>(bool)> domain;
+  QVariantMap selected() const {
+    return fields.value(picker->currentData().toString());
+  }
+  void selectField(const QString &key) {
+    QSignalBlocker blocker(picker);
+    picker->clear();
+    picker->addItem("新建离散场…", "");
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it)
+      picker->addItem(it.value().value("name").toString() + " (D)", it.key());
+    picker->setCurrentIndex(qMax(0, picker->findData(key)));
+    updateLabel();
+  }
   QPushButton *edit = new QPushButton;
   void updateLabel() {
+    picker->setVisible(element());
+    edit->setVisible(distributed());
+    if (element()) {
+      edit->setText(picker->currentIndex() > 0 ? "编辑…" : "创建…");
+      return;
+    }
     edit->setText(
         draft.empty()
             ? "创建离散场…"
@@ -62,54 +83,92 @@ class NodalThicknessEditor final : public QWidget {
 
 public:
   QComboBox *mode = new QComboBox;
-  NodalThicknessEditor(const QVariantMap &original,
-                       std::function<QList<int>()> domain)
-      : draft(original.value("nodal_thickness").toMap()) {
+  ThicknessEditor(const QVariantMap &original,
+                  std::function<QList<int>(bool)> labels,
+                  const element_thickness::Fields &available)
+      : draft(original.value("nodal_thickness").toMap()), fields(available),
+        domain(labels) {
     auto line = new QHBoxLayout(this);
     line->setContentsMargins(0, 0, 0, 0);
     line->addWidget(mode);
+    picker->setObjectName("elementFieldPicker");
+    line->addWidget(picker);
     line->addWidget(edit);
-    mode->addItems({"均匀", "节点分布"});
+    mode->addItems({"均匀", "单元分布", "节点分布"});
     mode->setObjectName("thicknessDistribution");
     edit->setObjectName("editThicknessField");
     edit->setAutoDefault(false);
-    mode->setCurrentIndex(!draft.empty());
-    edit->setVisible(nodal());
-    updateLabel();
+    mode->setCurrentIndex(!draft.empty()                           ? 2
+                          : original.contains("element_thickness") ? 1
+                                                                   : 0);
+    selectField(original.value("element_thickness")
+                    .toMap()
+                    .value("name")
+                    .toString()
+                    .toUpper());
+    connect(picker, &QComboBox::currentIndexChanged, this,
+            [this] { updateLabel(); });
     connect(mode, &QComboBox::currentIndexChanged, this, [this] {
-      edit->setVisible(nodal());
+      updateLabel();
       window()->adjustSize();
     });
-    connect(edit, &QPushButton::clicked, this, [this, domain, original] {
-      auto ids = domain();
-      if (ids.empty())
-        for (const auto &key : draft.keys())
-          ids << key.toInt();
+    connect(edit, &QPushButton::clicked, this, [this, original] {
+      const bool byElement = element();
+      const auto current = selected();
+      const auto overrides =
+          byElement ? current.value("overrides").toMap() : draft;
+      auto ids = domain(byElement);
+      if (byElement || ids.empty()) {
+        QSet<int> merged(ids.cbegin(), ids.cend());
+        for (auto it = overrides.cbegin(); it != overrides.cend(); ++it)
+          merged.insert(it.key().toInt());
+        ids = merged.values();
+      }
       std::sort(ids.begin(), ids.end());
       auto dialog = new QDialog(this);
       dialog->setAttribute(Qt::WA_DeleteOnClose);
       dialog->setWindowTitle("编辑离散场");
       auto f = new QFormLayout(dialog);
-      f->addRow("位置", new QLabel("节点"));
+      auto uniform = window()->findChild<QLineEdit *>("sectionSize");
+      const auto initial =
+          uniform ? uniform->text() : original.value("thickness", 1).toString();
+      QLineEdit *name = nullptr, *fallback = nullptr;
+      if (byElement) {
+        int serial = 1;
+        while (fields.contains("FIELD-" + QString::number(serial)))
+          ++serial;
+        name = new QLineEdit(
+            current.value("name", "Field-" + QString::number(serial))
+                .toString());
+        name->setObjectName("elementFieldName");
+        name->setReadOnly(!current.empty());
+        f->addRow("名称", name);
+        fallback = new QLineEdit(current.value("default", initial).toString());
+        fallback->setObjectName("elementDefault");
+        f->addRow("默认厚度", fallback);
+      }
+      f->addRow("位置", new QLabel(byElement ? "单元" : "节点"));
       f->addRow("数据类型", new QLabel("标量 · 总厚度"));
       auto table = new QTableWidget(ids.size(), 2);
-      table->setObjectName("nodalThicknessData");
-      table->setHorizontalHeaderLabels({"节点编号", "厚度"});
+      table->setObjectName(byElement ? "elementThicknessData"
+                                     : "nodalThicknessData");
+      table->setHorizontalHeaderLabels(
+          {byElement ? "单元编号" : "节点编号",
+           byElement ? "厚度（留空用默认值）" : "厚度"});
       table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
       table->verticalHeader()->hide();
       table->setMinimumSize(335, 245);
-      auto uniform = window()->findChild<QLineEdit *>("sectionSize");
       for (int i = 0; i < ids.size(); ++i) {
         auto key = QString::number(ids[i]);
         auto label = new QTableWidgetItem(key);
         label->setFlags(label->flags() & ~Qt::ItemIsEditable);
         table->setItem(i, 0, label);
-        auto value = draft.value(
-            key, uniform ? uniform->text()
-                         : original.value("thickness", 1).toString());
+        auto value = overrides.value(key, byElement ? QString{} : initial);
         table->setItem(i, 1, new QTableWidgetItem(value.toString()));
       }
       f->addRow(table);
+      if (byElement && !current.empty())
+        f->addRow(new QLabel("确认截面后，引用此场的所有截面将同步更新。"));
       auto note = new QLabel;
       note->setStyleSheet("color:#ad341a");
       note->setObjectName("nodalThicknessError");
@@ -120,36 +179,83 @@ public:
       ok->setObjectName("thicknessFieldOk");
       ok->setText("确定");
       buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-      if (ids.empty()) {
+      if (ids.empty() && !byElement) {
         note->setText("请先将截面指派到已导入的壳或膜网格。");
         ok->setEnabled(false);
       }
       f->addRow(buttons);
       connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-      connect(buttons, &QDialogButtonBox::accepted, dialog,
-              [this, dialog, table, note] {
-                QVariantMap next;
-                for (int i = 0; i < table->rowCount(); ++i) {
-                  const auto key = table->item(i, 0)->text();
-                  double value = table->item(i, 1)->text().toDouble();
-                  if (!(value > 0) || !std::isfinite(value)) {
-                    table->setCurrentCell(i, 1);
-                    table->setFocus();
-                    note->setText("节点 " + key + " 的厚度必须为有限正数");
-                    return;
-                  }
-                  next[key] = value;
-                }
-                draft = next;
-                updateLabel();
-                dialog->accept();
-              });
+      connect(
+          buttons, &QDialogButtonBox::accepted, dialog,
+          [this, dialog, table, note, byElement, name, fallback, current] {
+            QVariantMap next;
+            if (byElement) {
+              const auto label = name->text().trimmed();
+              if (!element_thickness::validName(label) ||
+                  (current.empty() && fields.contains(label.toUpper()))) {
+                note->setText("场名称无效或重复");
+                name->setFocus();
+                return;
+              }
+              if (!element_thickness::positive(fallback->text().toDouble())) {
+                note->setText("默认厚度必须为有限正数");
+                fallback->setFocus();
+                fallback->selectAll();
+                return;
+              }
+            }
+            for (int i = 0; i < table->rowCount(); ++i) {
+              const auto key = table->item(i, 0)->text();
+              if (byElement && table->item(i, 1)->text().trimmed().isEmpty())
+                continue;
+              double value = table->item(i, 1)->text().toDouble();
+              if (!(value > 0) || !std::isfinite(value)) {
+                table->setCurrentCell(i, 1);
+                table->setFocus();
+                note->setText((byElement ? "单元 " : "节点 ") + key +
+                              " 的厚度必须为有限正数");
+                return;
+              }
+              next[key] = value;
+            }
+            if (byElement) {
+              auto label = name->text().trimmed();
+              fields[label.toUpper()] = {
+                  {"name", label},
+                  {"default", fallback->text().toDouble()},
+                  {"overrides", next}};
+              selectField(label.toUpper());
+            } else {
+              draft = next;
+              updateLabel();
+            }
+            dialog->accept();
+          });
       dialog->open();
     });
   }
-  bool nodal() const { return mode->currentIndex() == 1; }
+  bool distributed() const { return mode->currentIndex() != 0; }
+  bool element() const { return mode->currentIndex() == 1; }
+  QVariantMap localThickness() const {
+    if (!distributed())
+      return {};
+    if (!element())
+      return draft;
+    const auto field = selected();
+    if (field.empty())
+      return {};
+    auto values = field.value("overrides").toMap();
+    QVariantMap result;
+    for (int id : domain(true)) {
+      const auto key = QString::number(id);
+      result[key] = values.value(key, field.value("default"));
+    }
+    return result;
+  }
   void apply(QVariantMap &values) const {
-    if (nodal())
+    if (element())
+      values["element_thickness"] = selected();
+    else if (distributed())
       values["nodal_thickness"] = draft;
   }
 };
@@ -165,7 +271,7 @@ class CompositeShellEditor final : public QTabWidget {
   bool changing = false;
   QString lastIssue;
   ShellIntegrationMethod *method;
-  NodalThicknessEditor *distribution;
+  ThicknessEditor *distribution;
 
   void insert(int i, QVariantMap p = {}) {
     changing = true;
@@ -211,8 +317,8 @@ class CompositeShellEditor final : public QTabWidget {
     setTabEnabled(1, why.isEmpty());
     const int count = int(plies.size()) * (sym->isChecked() ? 2 : 1);
     status->setText(why.isEmpty()
-                        ? QString(distribution->nodal()
-                                      ? "%1 层    基准总厚 %2 · 按节点等比缩放"
+                        ? QString(distribution->distributed()
+                                      ? "%1 层    基准总厚 %2 · 按局部厚度缩放"
                                       : "%1 层    总厚度 %2")
                               .arg(count)
                               .arg(total, 0, 'g', 12)
@@ -251,7 +357,7 @@ class CompositeShellEditor final : public QTabWidget {
 public:
   CompositeShellEditor(QStringList names, const QVariantMap &original,
                        const QString &title, ShellIntegrationMethod *mode,
-                       NodalThicknessEditor *field)
+                       ThicknessEditor *field)
       : materials(names), method(mode), distribution(field) {
     setObjectName("compositeShellTabs");
     auto page = new QWidget;
@@ -354,7 +460,7 @@ public:
       if (index == 1) {
         const QSignalBlocker guard(location);
         location->clear();
-        auto field = values().value("nodal_thickness").toMap();
+        auto field = distribution->localThickness();
         location->setVisible(!field.empty());
         location->addItem("基准铺层");
         QList<int> ids;
@@ -363,8 +469,12 @@ public:
         std::sort(ids.begin(), ids.end());
         for (int id : ids) {
           const auto t = field.value(QString::number(id)).toDouble();
-          location->addItem(
-              QString("节点 %1 · 总厚度 %2").arg(id).arg(t, 0, 'g', 12), t);
+          location->addItem(QString(distribution->element()
+                                        ? "单元 %1 · 总厚度 %2"
+                                        : "节点 %1 · 总厚度 %2")
+                                .arg(id)
+                                .arg(t, 0, 'g', 12),
+                            t);
         }
       }
       refresh();

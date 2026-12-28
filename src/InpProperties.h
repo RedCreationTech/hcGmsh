@@ -70,6 +70,9 @@ struct InpProperties {
     double thickness = 0;
     int points = 0;
     bool gauss = false, composite = false, symmetric = false;
+    QString elementField;
+    QVariantMap elementValues;
+    bool distributed() const { return nodal || !elementField.isEmpty(); }
     bool nodal = false;
     QVariantMap nodalValues;
     bool preintegrated = false;
@@ -109,6 +112,8 @@ struct InpProperties {
       } else if (gauss) {
         p["section_integration"] = "GAUSS";
       }
+      if (!elementField.isEmpty())
+        p["element_thickness"] = elementValues;
       if (nodal)
         p["nodal_thickness"] = nodalValues;
       if (thickness > 0)
@@ -123,11 +128,23 @@ struct InpProperties {
     QStringList fields;
   };
   QList<ThicknessRow> thicknessRows;
+  QMap<QString, element_thickness::Definition> thicknessFields;
+  QMap<QString, QString> distributionTables;
   // Resolve labels only after mesh parsing, so that NSETs, element order
   // and midside nodes come from the same connectivity used by the viewport.
   void bindThickness(const QMap<QString, QSet<int>> &sets,
                      const QMap<int, QList<int>> &elements,
                      const QMap<int, QList<double>> &nodes, bool assembly) {
+    element_thickness::Fields resolved;
+    for (auto &s : sections)
+      if (!s.elementField.isEmpty()) {
+        if (assembly)
+          throw std::runtime_error("装配中单元分布需要分部件导入");
+        if (!resolved.contains(s.elementField))
+          resolved[s.elementField] =
+              thicknessFields.value(s.elementField).resolve(sets, elements);
+        s.elementValues = resolved.value(s.elementField);
+      }
     if (std::none_of(sections.cbegin(), sections.cend(),
                      [](const auto &s) { return s.nodal; }))
       return;
@@ -387,6 +404,7 @@ struct InpProperties {
     file.open(QIODevice::ReadOnly);
     QString part, current, card;
     int line = 0, startLine = 0;
+    QString activeTable, activeField;
     bool generateThickness = false;
     bool pending = false;
     PlasticInput hardening;
@@ -426,7 +444,24 @@ struct InpProperties {
           part = options.value("NAME");
         if (card == "*ENDPART")
           part.clear();
-        if (card == "*NODALTHICKNESS") {
+        if (card == "*DISTRIBUTIONTABLE") {
+          activeTable = options.take("NAME").toUpper();
+          if (!options.empty() || !element_thickness::validName(activeTable) ||
+              result.distributionTables.contains(activeTable))
+            return fail("分布表名称无效或重复");
+          result.distributionTables.insert(activeTable, QString{});
+        } else if (card == "*DISTRIBUTION") {
+          auto label = options.take("NAME");
+          activeField = label.toUpper();
+          auto table = options.take("TABLE").toUpper();
+          if (!element_thickness::validName(label) ||
+              result.thicknessFields.contains(activeField) ||
+              !element_thickness::validName(table) ||
+              options.take("LOCATION").toUpper() != "ELEMENT" ||
+              !options.empty())
+            return fail("请提供唯一的单元分布名称、位置和分布表");
+          result.thicknessFields[activeField] = {label, table};
+        } else if (card == "*NODALTHICKNESS") {
           generateThickness = options.contains("GENERATE");
           if (!options.take("GENERATE").isEmpty() || !options.empty())
             return fail("节点厚度只支持显式行或 GENERATE");
@@ -490,6 +525,13 @@ struct InpProperties {
               return fail("NODAL THICKNESS 不应带值");
             def.nodal = true;
           }
+          const auto thicknessKey =
+              shell ? "SHELLTHICKNESS" : "MEMBRANETHICKNESS";
+          if (card != "*SOLIDSECTION" && options.contains(thicknessKey)) {
+            def.elementField = options.take(thicknessKey).toUpper();
+            if (def.nodal || !element_thickness::validName(def.elementField))
+              return fail("请指定单元分布名，且不能同时设置节点厚度");
+          }
           def.preintegrated = general;
           if (general) {
             for (const auto &choice : shell_plies::idealizations()) {
@@ -524,11 +566,42 @@ struct InpProperties {
           if (card != "*SOLIDSECTION") {
             result.sections.last().type =
                 shell ? "ShellSection" : "MembraneSection";
-            pending = true;
+            // Variable-thickness membranes do not require a data line.
+            pending = shell || !def.distributed();
           }
           current.clear();
         } else
           current.clear();
+        continue;
+      }
+      if (card == "*DISTRIBUTIONTABLE") {
+        auto &kind = result.distributionTables[activeTable];
+        if (!kind.isEmpty() || raw.toUpper().remove(' ').remove(
+                                   QRegularExpression(",$")) != "LENGTH")
+          return fail("厚度分布表应为单列 LENGTH");
+        kind = "LENGTH";
+        continue;
+      }
+      if (card == "*DISTRIBUTION") {
+        auto f = raw.toUpper().split(',');
+        while (!f.empty() && f.last().trimmed().isEmpty())
+          f.removeLast();
+        if (f.size() != 2)
+          return fail("单元厚度分布需要编号或单元集及厚度两列");
+        auto &field = result.thicknessFields[activeField];
+        auto key = f[0].trimmed();
+        double thickness = f[1].replace('D', 'E').toDouble();
+        if (!element_thickness::positive(thickness))
+          return fail("单元厚度必须为有限正数");
+        if (key.isEmpty()) {
+          if (field.fallback > 0)
+            return fail("默认厚度只能定义一次");
+          field.fallback = thickness;
+        } else {
+          if (field.fallback <= 0)
+            return fail("首行须留空编号并指定默认厚度");
+          field.entries.append({key, thickness});
+        }
         continue;
       }
       if (card == "*NODALTHICKNESS") {
@@ -582,13 +655,15 @@ struct InpProperties {
           pending = false;
           continue;
         }
+        if (card == "*MEMBRANESECTION" && s.distributed())
+          continue;
         if (!pending)
           return fail("均质截面只接受一行厚度参数");
         auto fields = raw.toUpper().replace('D', 'E').split(',');
         while (!fields.empty() && fields.last().trimmed().isEmpty())
           fields.removeLast();
         bool ok = false;
-        if (s.nodal && fields.value(0).trimmed().isEmpty()) {
+        if (s.distributed() && fields.value(0).trimmed().isEmpty()) {
           if (fields.empty())
             fields.append("1");
           else
@@ -666,8 +741,22 @@ struct InpProperties {
           return fail(m.name + " · " + why);
       }
     }
+    for (const auto &field : result.thicknessFields) {
+      if (field.fallback <= 0 ||
+          result.distributionTables.value(field.table) != "LENGTH")
+        return fail("缺少默认厚度或 LENGTH 分布表 · " + field.name);
+    }
     QSet<QString> reserved, assigned;
     for (auto &s : result.sections) {
+      if (!s.elementField.isEmpty() &&
+          !result.thicknessFields.contains(s.elementField)) {
+        startLine = line = s.sourceLine;
+        return fail("截面引用的单元分布不存在 · " + s.elementField);
+      }
+      if (s.type == "MembraneSection" && s.distributed())
+        s.thickness =
+            s.nodal ? 1.
+                    : result.thicknessFields.value(s.elementField).fallback;
       if (s.composite) {
         startLine = line = s.sourceLine;
         for (auto &row : s.plies) {

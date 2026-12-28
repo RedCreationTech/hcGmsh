@@ -1,4 +1,5 @@
 #pragma once
+#include "ElementThickness.h"
 #include <QLocale>
 #include <QRegularExpression>
 #include <QSet>
@@ -168,7 +169,8 @@ inline QStringList keywords(const QVariantMap &data, const QString &group,
   };
   auto line = (before(data) ? "*Shell General Section, elset="
                             : "*Shell Section, elset=") +
-              group + ", composite" + orientation + nodalOption(data);
+              group + ", composite" + orientation + nodalOption(data) +
+              element_thickness::option(data);
   if (before(data))
     line += generalOption(data);
   if (data.value("symmetric").toBool())

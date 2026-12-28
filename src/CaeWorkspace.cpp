@@ -6529,6 +6529,13 @@ class CaeWorkspace : public QObject {
                      QString(" · 第 %1 行 · %2")
                          .arg(section.sourceLine)
                          .arg(section.label);
+        if (!section.elementField.isEmpty()) {
+          const auto &field = section.elementValues;
+          lines.last() += QString(" · 单元分布 %1 · 默认 %2 · 覆盖 %3 个单元")
+                              .arg(field.value("name").toString())
+                              .arg(field.value("default").toDouble())
+                              .arg(field.value("overrides").toMap().size());
+        }
         if (section.nodal) {
           double lo = std::numeric_limits<double>::max(), hi = 0;
           for (const auto &t : section.nodalValues) {
@@ -6540,10 +6547,11 @@ class CaeWorkspace : public QObject {
                               .arg(hi)
                               .arg(section.nodalValues.size());
         }
-        if (section.thickness > 0 && (!section.nodal || section.composite))
-          lines.last() +=
-              QString(section.nodal ? " · 铺层基准厚度 %1" : " · 厚度 %1")
-                  .arg(section.thickness, 0, 'g', 15);
+        if (section.thickness > 0 &&
+            (!section.distributed() || section.composite))
+          lines.last() += QString(section.distributed() ? " · 铺层基准厚度 %1"
+                                                        : " · 厚度 %1")
+                              .arg(section.thickness, 0, 'g', 15);
         if (section.composite)
           lines.last() +=
               QString(" · %1 层%2 · %3")
@@ -6572,6 +6580,15 @@ class CaeWorkspace : public QObject {
       for (const auto &section : props.sections)
         if (section.nodal)
           ignored.removeAll("*NODALTHICKNESS");
+      QSet<QString> usedFields;
+      for (const auto &s : props.sections)
+        if (!s.elementField.isEmpty())
+          usedFields.insert(s.elementField);
+      if (!usedFields.empty() &&
+          usedFields.size() == props.thicknessFields.size()) {
+        ignored.removeAll("*DISTRIBUTIONTABLE");
+        ignored.removeAll("*DISTRIBUTION");
+      }
       ignored.removeAll("*PLASTIC");
       ignored.removeAll("*CYCLICHARDENING");
       ignored.removeAll("*RATEDEPENDENT");

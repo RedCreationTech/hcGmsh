@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BW · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BX · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -363,9 +363,18 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 > 只读比较修改前后 SKIN 的 7 号节点和 BACK 的 14 号节点。核对复合壳节点 7 的四层厚度及节点编号，反转单元后不要按局部位置重新编号。
 
-- 分别打开[初始输入](p0-e07bw/Taper.inp)和[修改后输入](p0-e07bw/changed.inp)，每次重取 cae_session_get，再用 cae_model_read 读 Sections。按 block 找 SKIN 和 BACK。nodal_thickness 的键是十进制节点编号字符串，值是该节点总厚度。无此字段时按截面 thickness 读取均匀值。
+- 分别打开[初始输入](p0-e07bw/Taper.inp)和[修改后输入](p0-e07bw/changed.inp)，每次重取 cae_session_get，再用 cae_model_read 读 Sections。按 block 找 SKIN 和 BACK。nodal_thickness 的键是十进制节点编号字符串，值是该节点总厚度。若无节点分布，请先查 element_thickness。两种场都没有时按截面 thickness 读取均匀值。
 - SKIN 的 7 号节点由 1.125 改为 2.25，8 号仍为 1.125。BACK 原来均匀为 0.625，后来仅 14 号为 0.875，其余三点仍为 0.625。膜 FILM 一直为 0.2。
 - [堆叠预览](p0-e07bw/index.html#E07BW-09)中对称后基准总厚为 1.5。将每层基准厚度乘以 2.25 / 1.5，从底到顶依次为 0.375、0.75、0.75、0.375。此自测仅读已提交的设置，不提供 MCP 节点场写入，不推断求解结果。
+
+**核对单元厚度场（E07BX）**
+
+> 比较修改前后两份模型的 SKIN、BACK 和 FILM 截面。列出 21、10、42、70 号单元的厚度、使用的场、取值来源，并检查复合壳 21 的四层厚度。只读，不提交计算。
+
+- 分别打开[初始输入](p0-e07bx/Gauge.inp)和[修改后输入](p0-e07bx/changed.inp)。每次重取 cae_session_get，用 cae_model_read 读取 Sections。先按 block 核对单元归属，再读 element_thickness。name 是场名，overrides 以十进制单元编号字符串为键，缺少该键时使用 default。共享场的覆盖表可以包含另一截面的单元。
+- 初始 SKIN 的 ShellGauge 默认 0.625，21 号最终 1.75。修改后 SKIN 和 BACK 的 ShellGauge 应相同，默认 0.875，只有 21 号覆盖为 2.25。10 号继承 0.875。膜 FILM 的 FoilGauge 默认 0.2，仅 42 号覆盖为 0.3，70 号继承 0.2。
+- [堆叠预览](p0-e07bx/index.html#E07BX-09)中 SKIN 的 thickness 是基准总厚 1.5。对称展开后各层分别乘以 2.25 / 1.5，得到 0.375、0.75、0.75、0.375。当前 MCP 读取已提交属性，未开放离散场写入。
+
 
 
 

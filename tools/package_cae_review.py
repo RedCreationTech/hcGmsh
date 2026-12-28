@@ -221,6 +221,7 @@ VOLUMES = [
     ("p0-e07bu", "E07BU", "复合壳与对称铺层", "按底面起始顺序插入铺层，切换辛普森与高斯积分，核对对称层顺序、总厚度及法向反转后的导入导出。"),
     ("p0-e07bv", "E07BV", "均质壳与复合壳分析前积分", "分别设置铺层均化和仅弯曲，检查切换、对称、反转、导出与重导。"),
     ("p0-e07bw", "E07BW", "壳与膜的节点厚度", "按节点和节点集输入厚度，核对插值、局部堆叠、负值改正、创建离散场及反转后的节点值。"),
+    ("p0-e07bx", "E07BX", "壳与膜的单元厚度分布", "复用具名离散场，核对默认值与单元覆盖顺序、复合壳局部堆叠、膜独立分布和重导。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -437,6 +438,7 @@ def build():
                   DOCS / "p0-e07bu/StackTest.inp", DOCS / "p0-e07bu/changed.inp",
                   DOCS / "p0-e07bv/Before.inp", DOCS / "p0-e07bv/changed.inp",
                   DOCS / "p0-e07bw/Taper.inp", DOCS / "p0-e07bw/changed.inp",
+                  DOCS / "p0-e07bx/Gauge.inp", DOCS / "p0-e07bx/changed.inp",
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",

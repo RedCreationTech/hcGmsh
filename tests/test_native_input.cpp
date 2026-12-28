@@ -1956,6 +1956,82 @@ int main(int argc, char** argv) {
       qInfo("E07BW PASS nodal field, NSET, interpolation, membrane, composite, "
             "shared conflict and missing nodes");
     }
+    {
+      const QByteArray table = "*Distribution Table,name=LT\nLENGTH,\n";
+      const QByteArray definition =
+          "*Distribution,name=Gauge,location=element,table=lt\n";
+      const QByteArray variable =
+          "*Shell Section,elset=S,material=A,shell thickness=gauge\n,7\n";
+      const auto membrane = QByteArray(
+          "*Membrane Section,elset=M,material=A,membrane thickness=GAUGE\n");
+      auto bind = [&](const QByteArray &input) {
+        auto p = InpProperties::read(m + input);
+        if (!p.error.isEmpty())
+          throw std::runtime_error(p.error.toStdString());
+        p.bindThickness({{"E:TIP", {4, 6}}},
+                        {{4, {1, 2, 3}}, {6, {4, 5, 6}}, {8, {7, 8, 9}}}, {},
+                        false);
+        return p;
+      };
+      auto model = bind(variable + membrane + table + definition +
+                        ",0.75\nTip,1.25\n6,1.5D0\n");
+      auto skin = model.sections[0].parameters("A", "S");
+      auto film = model.sections[1].parameters("A", "M");
+      auto field = skin.value("element_thickness").toMap();
+      auto overrides = field.value("overrides").toMap();
+      CHECK(model.sections[0].points == 7 &&
+            model.sections[1].thickness == .75 &&
+            film["element_thickness"] == field && field["name"] == "Gauge" &&
+            field["default"].toDouble() == .75 && overrides.size() == 2 &&
+            overrides["4"].toDouble() == 1.25 &&
+            overrides["6"].toDouble() == 1.5 && !overrides.contains("8"));
+      element_thickness::Fields all;
+      CHECK(element_thickness::collect(skin, all).isEmpty() &&
+            element_thickness::collect(film, all).isEmpty() && all.size() == 1);
+      auto cards = element_thickness::cards(all).join("\n").toUtf8() + "\n";
+      CHECK(cards.contains("LENGTH\n") &&
+            cards.endsWith(", 0.75\n4, 1.25\n6, 1.5\n"));
+      auto plies = bind(cards + general +
+                        "composite,shell thickness=Gauge\n0.25,,A\n0.5,,A\n")
+                       .sections[0]
+                       .parameters({}, "S");
+      CHECK(plies["element_thickness"] == field &&
+            shell_plies::keywords(plies, "S")[0].contains(
+                "shell thickness=Gauge"));
+      auto changed = field;
+      changed["default"] = 2.;
+      film["element_thickness"] = changed;
+      CHECK(!element_thickness::collect(film, all).isEmpty());
+      skin["nodal_thickness"] = QVariantMap{{"1", 1.}};
+      CHECK(!element_thickness::collect(skin, all).isEmpty());
+      auto uniform = bind(table + definition + ",0.8\n" + membrane);
+      CHECK(
+          uniform.sections[0].elementValues.value("overrides").toMap().empty());
+      CHECK(InpProperties::read(m +
+                                "*Membrane Section,elset=M,material=A,nodal "
+                                "thickness\n*Nodal Thickness\n1,1\n")
+                .error.isEmpty());
+      for (auto bad : QList<QByteArray>{
+               variable, table + definition + "4,1\n" + variable,
+               table + definition + ",1\n,2\n" + variable,
+               table + definition + ",0\n" + variable,
+               table + definition + ",1\n99,2\n" + variable,
+               table + definition + ",1\nMissing,3\n" + variable,
+               cards + "*Shell Section,elset=S,material=A,nodal "
+                       "thickness,shell thickness=Gauge\n1\n",
+               QByteArray("*Distribution Table,name=LT\nANGLE\n") + definition +
+                   ",1\n" + variable}) {
+        bool rejected = false;
+        try {
+          bind(bad);
+        } catch (const std::runtime_error &) {
+          rejected = true;
+        }
+        CHECK(rejected);
+      }
+      qInfo("E07BX PASS scalar LENGTH distribution, default, ELSET precedence, "
+            "membrane without data, conflicts and roundtrip");
+    }
     qInfo("E07BV PASS general shell, four idealizations, reserved column and "
           "incompatible options");
     qInfo("E07BU PASS ordered layers, symmetry, materials, names, integration "

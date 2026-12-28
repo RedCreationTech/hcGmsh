@@ -1,0 +1,74 @@
+*Node
+1, -48, -23, 10
+2, -2, -23, 10
+3, -2, 23, 10
+4, -48, 23, 10
+5, -25, -23, 10
+6, -2, 0, 10
+7, -25, 33, 10
+8, -48, 0, 10
+9, -42, -14, 0
+10, -10, -14, 0
+11, -10, 14, 0
+12, -42, 14, 0
+13, -45, -19, -20
+14, -6, -19, -20
+15, -6, 19, -20
+16, -45, 19, -20
+17, 13, -18, 0
+18, 51, -18, 0
+19, 13, 18, 0
+20, 10, -22, 10
+21, 54, -22, 10
+22, 54, 22, 10
+23, 10, 22, 10
+24, 10, -22, 18
+25, 54, -22, 18
+26, 54, 22, 18
+27, 10, 22, 18
+*Element, type=S4
+10, 13, 16, 15, 14
+*Element, type=S8R
+21, 1, 4, 3, 2, 8, 7, 6, 5
+*Element, type=M3D4
+42, 9, 10, 11, 12
+*Element, type=C3D8
+50, 20, 21, 22, 23, 24, 25, 26, 27
+*Element, type=M3D3
+70, 17, 18, 19
+*Elset, elset=BACK
+10
+*Elset, elset=CORE
+50
+*Elset, elset=COVERED
+50, 70
+*Elset, elset=FILM
+42, 70
+*Elset, elset=SKIN
+21
+*Elset, elset=STACK
+10, 21, 42
+*Distribution Table, name=GMP_ThicknessLength
+LENGTH
+*Distribution, name=FoilGauge, location=ELEMENT, table=GMP_ThicknessLength
+, 0.2
+42, 0.3
+*Distribution, name=ShellGauge, location=ELEMENT, table=GMP_ThicknessLength
+, 0.875
+21, 2.25
+*Material, name=Alloy
+*Elastic
+71000, 0.33
+*Density
+2.7e-09
+*Solid Section, elset=CORE, material=Alloy
+,
+*Material, name=Foil
+*Elastic
+3500, 0.3
+*Shell General Section, elset=SKIN, composite, shell thickness=ShellGauge, SMEAR ALL LAYERS, symmetric, layup=Shield
+0.25, , Alloy, 0, Outer
+0.5, , Foil, 45, Inner
+*Membrane Section, elset=FILM, material=Foil, membrane thickness=FoilGauge
+*Shell General Section, elset=BACK, material=Alloy, shell thickness=ShellGauge, BENDING ONLY
+0.625

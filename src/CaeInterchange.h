@@ -415,17 +415,30 @@ class CaeInterchange {
               require(++partCount == 1,
                       "多个部件的局部编号不能合并，请分部件导入");
             else if (key == "*HEADING") {
-            } else if (!QStringList{"*ENDPART",         "*MATERIAL",
-                                    "*DENSITY",         "*ELASTIC",
-                                    "*SOLIDSECTION",    "*STEP",
-                                    "*SHELLSECTION",    "*SHELLGENERALSECTION",
-                                    "*MEMBRANESECTION", "*NODALTHICKNESS",
-                                    "*STATIC",          "*ENDSTEP",
-                                    "*BOUNDARY",        "*CLOAD",
-                                    "*DLOAD",           "*OUTPUT",
-                                    "*NODEOUTPUT",      "*ELEMENTOUTPUT",
-                                    "*SURFACE",         "*AMPLITUDE",
-                                    "*PLASTIC",         "*CYCLICHARDENING",
+            } else if (!QStringList{"*ENDPART",
+                                    "*MATERIAL",
+                                    "*DENSITY",
+                                    "*ELASTIC",
+                                    "*SOLIDSECTION",
+                                    "*STEP",
+                                    "*SHELLSECTION",
+                                    "*SHELLGENERALSECTION",
+                                    "*MEMBRANESECTION",
+                                    "*NODALTHICKNESS",
+                                    "*DISTRIBUTIONTABLE",
+                                    "*DISTRIBUTION",
+                                    "*STATIC",
+                                    "*ENDSTEP",
+                                    "*BOUNDARY",
+                                    "*CLOAD",
+                                    "*DLOAD",
+                                    "*OUTPUT",
+                                    "*NODEOUTPUT",
+                                    "*ELEMENTOUTPUT",
+                                    "*SURFACE",
+                                    "*AMPLITUDE",
+                                    "*PLASTIC",
+                                    "*CYCLICHARDENING",
                                     "*RATEDEPENDENT"}
                             .contains(key))
               require(false,
@@ -769,6 +782,14 @@ public:
       return QString::number(v, 'g', QLocale::FloatingPointShortest);
     };
     QSet<QString> written;
+    element_thickness::Fields fields;
+    for (const auto &section : currentSections)
+      if (!section.value("block").toString().trimmed().isEmpty()) {
+        auto why = element_thickness::collect(section, fields);
+        require(why.isEmpty(), why);
+      }
+    for (const auto &line : element_thickness::cards(fields))
+      out << line << "\n";
     QMap<int, double> nodal;
     for (const auto &section : currentSections) {
       const auto groups = section.value("block").toString().simplified().split(
@@ -777,8 +798,9 @@ public:
         continue;
       const auto issue = shell_plies::mergeNodal(section, nodal);
       require(issue.isEmpty(), issue);
-      const auto option = shell_plies::nodalOption(section);
-      if (!option.isEmpty()) {
+      const auto option = shell_plies::nodalOption(section) +
+                          element_thickness::option(section);
+      if (section.contains("nodal_thickness")) {
         auto field = section.value("nodal_thickness").toMap();
         QSet<int> required;
         for (const auto &group : groups)
@@ -854,6 +876,8 @@ public:
                     ? ", section integration=GAUSS"
                     : "")
             << ", material=" << name << option << "\n";
+        if (family == "Membrane" && !option.isEmpty())
+          continue;
         if (family != "Solid")
           out << number(section.value("thickness").toDouble());
         if (family == "Shell")
