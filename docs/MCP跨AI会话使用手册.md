@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -349,6 +349,18 @@ E07AG 仍使用 `cae_sketch_edit`。打开同版的两个程序，刷新 MCP 工
 4. 保存重开后刷新会话、工程版本和写权限，改用 restore 且省略 `keep_changes_for`。核对两个部件各自的 `resumed_feature_ids`，再用 `cae_part_faces` 按原体域名核对体积。
 
 [两处切削恢复实录](p0-e07al/index.html) · [步骤和体积验算](p0-e07al/verification.md)
+
+### 判断同一部件上多个孔的依赖和恢复范围
+
+> 在一个部件中创建三个独立圆盘，分别钻偏心孔。在左孔底续钻一个小孔，再同时给中盘和右盘各补一个孔。先预演缩小两侧圆盘，告诉我哪些孔直接失效、哪些随父项失效。保留中盘自己的孔，等我确认后再提交。修复时先恢复左盘，最后恢复右盘。
+
+1. 读取[三盘样例](p0-e07am/cells.json)，用 profile 绘图、stock 拉伸。查询 `cae_part_faces`，用顶面位置和 `cell_groups` 确定体域。每次加工后重新查面。左、中、右三个盘心分别位于 X = −30、0、30 mm。
+2. 给 `cae_part_machine` 传部件、当前面编号、目标体域和 bore 的参数。用左孔底面执行 pilot，最后选中盘顶面，用 pair 同时切中、右两盘。预演和正式加工都会返回 `parent_feature_ids`，第一项是主父特征。读回特征时按编号对照 `parent_feature` 和 `additional_parents` 中的名称。
+3. 新建在分离体域上的指定深度直线切削，当支承面属于加工目标、前序操作也可按体域区分时，按目标体域跟踪直接父项。左孔底的续钻依赖左孔。联合切削依赖中孔和右孔。共享界面、跨体借用支承面或无法确认旧历史时，保留整件依赖。旧项目中已建特征的父子关系不会自动改写。
+4. 将 left 和 right 数组合并，传给 `cae_sketch_edit`，设 `regenerate:true` 和 `dry_run:true`。预期 `failures` 有两项，`required_suppression_ids` 有四项，中盘原孔不在其中。按前述规则确认后保留更改。只修复左端时需要重新核对剩余抑制范围，右孔和联合切削仍需抑制。修复右端时省略 `keep_changes_for`，核对 `resumed_feature_ids` 和 `cell_volumes`。
+5. 本例的非独立实例在桌面装配模块创建。切回装配模块，检查原实例编号、源部件和外形。装配网格、集合或作业如有失效标记，仍须重新核验。
+
+[独立切削与装配恢复实录](p0-e07am/index.html) · [体积和边界验收表](p0-e07am/verification.md)
 
 ### 在当前部件上找面、画轮廓与加工
 

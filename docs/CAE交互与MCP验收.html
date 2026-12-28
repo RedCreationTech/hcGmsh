@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07al/E07AL.mp4">E07AL　共享截面与两处切削失败恢复</a><small><a href="p0-e07al/index.html" aria-label="E07AL 分章播放">分章播放</a></small></span><span><a href="p0-e07ak/E07AK.mp4">E07AK　共享截面的桌面编辑</a><small><a href="p0-e07ak/index.html" aria-label="E07AK 分章播放">分章播放</a></small></span><span><a href="p0-e07aj/E07AJ.mp4">E07AJ　旋转与弯曲路径扫掠</a><small><a href="p0-e07aj/index.html" aria-label="E07AJ 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07am/E07AM.mp4">E07AM　独立切削与装配恢复</a><small><a href="p0-e07am/index.html" aria-label="E07AM 分章播放">分章播放</a></small></span><span><a href="p0-e07al/E07AL.mp4">E07AL　共享截面与两处切削失败恢复</a><small><a href="p0-e07al/index.html" aria-label="E07AL 分章播放">分章播放</a></small></span><span><a href="p0-e07ak/E07AK.mp4">E07AK　共享截面的桌面编辑</a><small><a href="p0-e07ak/index.html" aria-label="E07AK 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -836,6 +836,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>按 <a href="p0-e07al/verification.md">E07AL 双孔恢复</a> 将两个部件共同引用的上圆缩至 R1，先撤销再保留，重开后改回 R3。参见 <a href="p0-e07al/index.html#E07AL-01">00:00.00～02:26.60</a>。</td>
 <td>Windows 核实两个失效切削编号和原因、MCP 拒绝漏选、撤销和自动恢复。Abaqus 对照 Undo Changes、Keep Changes、失败抑制与修复后的自动恢复，记录跨部件共享差异。</td>
 </tr>
+<tr>
+<td>158</td>
+<td>按 <a href="p0-e07am/verification.md">E07AM 三盘切削</a> 建立续钻、独立孔和联合切削，缩小两端，重开后逐端修复。参见 <a href="p0-e07am/index.html#E07AM-01">00:00.00～01:17.85</a>。</td>
+<td>Windows 记录两项失败、四项抑制及非独立实例的实际外形。Abaqus 比较特征父子关系、联合切削的抑制和自动恢复范围，以及装配刷新行为。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -852,7 +857,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～157 逐行复制</td>
+<td>01～158 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1360,7 +1365,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e07ak/E07AK.mp4">整片播放</a>　<a href="p0-e07ak/timeline.json">时间索引</a></small></article><article><span>E07AL</span><h2>共享截面与两处切削失败恢复</h2>
         <small>1 章　·　12 段　·　约 02:27</small>
         <p>一次列出两个失效的偏心盲孔，核对撤销和保留更改，保存重开后修正半径并自动恢复。</p><a href="p0-e07al/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07al/E07AL.mp4">整片播放</a>　<a href="p0-e07al/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07al/E07AL.mp4">整片播放</a>　<a href="p0-e07al/timeline.json">时间索引</a></small></article><article><span>E07AM</span><h2>独立切削与装配恢复</h2>
+        <small>1 章　·　12 段　·　约 01:18</small>
+        <p>同一部件三个盘分别钻孔，核对续钻与联合切削的父项。分两次恢复并复核装配外形。</p><a href="p0-e07am/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07am/E07AM.mp4">整片播放</a>　<a href="p0-e07am/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2298,6 +2306,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07al/index.html">E07AL 实录</a> · <a href="p0-e07al/verification.md">复测</a> · <a href="p0-e07al/branches.json">双孔数据</a></td>
 <td>旋转和扫掠的偏心孔同时失效，MCP 返回两项原因并拒绝部分确认。桌面分别撤销和保留，重开后修正半径，恢复两个孔。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07am/index.html">E07AM 实录</a> · <a href="p0-e07am/verification.md">复测</a> · <a href="p0-e07am/cells.json">三盘样例</a></td>
+<td>分离体域盲孔、孔底续钻、跨盘联合切削，两项直接失败影响四项特征。保留中盘原孔，重开后分两步修复，非独立实例更新。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2371,7 +2384,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>MCP 任意构造轴、螺距、空间路径、跨体合并与分裂、同部件多分支及装配的失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>MCP 任意构造轴、螺距、空间路径、跨体合并与分裂、共享界面和同域不同支承面分支、实例级切分及多实例约束失败处理、曲面支承和多体复杂轮廓加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -2879,6 +2892,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重新生成失败</a> 和 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm">特征抑制</a></td>
 <td>缩小共享截面，检查两个偏心孔失败、撤销、保留与自动恢复。</td>
 <td><a href="p0-e07al/verification.md">E07AL</a> 两部件切削同时失败、恢复和四体域通过。同部件多分支及双端对照待核</td>
+</tr>
+<tr>
+<td>A83</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm">父子抑制</a> 与 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重新生成</a></td>
+<td>分别钻孔，再跨两个体域同时切削。改变两侧尺寸，分步修复。</td>
+<td><a href="p0-e07am/verification.md">E07AM</a> 三盘体积、直接父项及非独立实例的边界通过。共享界面及多实例待核</td>
 </tr>
 </tbody>
 </table>

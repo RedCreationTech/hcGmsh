@@ -1306,6 +1306,66 @@ class PartOperations final : public QWidget {
     }
     return result;
   }
+  // A blind cut on a separate solid consumes the most recent geometry
+  // of that solid, not every other solid shown in the same preview.
+  // If the support is outside the targets, or the history has an
+  // unclassified operation, keep the combined-history dependency.
+  QStringList cutParents(const QList<Row *> &chain, int interfaces) {
+    if (chain.empty() || operation != "CutExtrude" || limit != 0 ||
+        toolMode != machining::Straight || !datum.isEmpty() || face.IsNull() ||
+        interfaces || solids.Extent() < 2 || groups.size() != solids.Extent() ||
+        bodyTargets.empty())
+      return {};
+    QString support;
+    for (int i = 1; i <= solids.Extent(); ++i) {
+      TopTools_IndexedMapOfShape faces;
+      TopExp::MapShapes(solids(i), TopAbs_FACE, faces);
+      if (!faces.Contains(face))
+        continue;
+      if (!support.isEmpty())
+        return {};
+      support = groups.at(i - 1);
+    }
+    if (!bodyTargets.contains(support))
+      return {};
+    const auto base = chain.first();
+    if (!QStringList{"Extrude", "Revolve", "Sweep"}.contains(dataOf(base)["type"].toString()))
+      return {};
+    QMap<QString, Row *> writers;
+    for (const auto &group : groups)
+      writers[group] = base;
+    for (auto f : chain) {
+      const auto fields = dataOf(f);
+      if (f == base || fields["suppressed"].toBool())
+        continue;
+      const auto targets = tokens(fields["machining_targets"].toString());
+      if (fields["type"] != "CutExtrude" || !fields["cell_scoped_cut"].toBool() ||
+          targets.empty())
+        return {};
+      for (const auto &group : targets) {
+        if (!writers.contains(group))
+          return {};
+        writers[group] = f;
+      }
+    }
+    QSet<Row *> parents;
+    for (const auto &group : bodyTargets) {
+      if (!writers.contains(group))
+        return {};
+      parents.insert(writers[group]);
+    }
+    // Drop ancestors already covered by another parent. Put the latest
+    // parent first so its BREP includes all preceding cuts for editing.
+    QStringList result;
+    for (auto it = chain.crbegin(); it != chain.crend(); ++it) {
+      if (!parents.contains(*it))
+        continue;
+      result << (*it)->text(0);
+      parents.subtract(relatives(chain, {*it}, true));
+    }
+    return result;
+  }
+
   void commit(const TopoDS_Shape &result, bool cut, bool baseFeature = false,
               const QStringList &shellTargets = {},
               const QStringList &baseGroups = {}) {
@@ -1618,21 +1678,35 @@ class PartOperations final : public QWidget {
       params["type"] = converting ? QString("ShellFromSolid")
                        : cut      ? operation
                                   : QString("Partition");
-      params["parent_feature"] = dataOf(r)["feature"];
-      // A new operation consumes the combined result of every live branch.
-      // Keep the current tip as primary support for sketch-plane editing.
-      QStringList tips;
-      for (auto node : history(r)) {
-        auto fields = dataOf(node);
-        if (fields["suppressed"].toBool())
-          continue;
-        for (auto name : parentNames(fields))
-          tips.removeAll(name);
-        tips << node->text(0);
+      const auto chain = history(r);
+      auto parents = cut ? cutParents(chain, interfaces) : QStringList{};
+      if (!parents.empty()) {
+        params["cell_scoped_cut"] = true;
+      } else {
+        // Partitions, linked faces and legacy histories may span all live
+        // branches. Preserve the current tip as their primary support.
+        for (auto node : chain) {
+          const auto fields = dataOf(node);
+          if (fields["suppressed"].toBool())
+            continue;
+          for (const auto &name : parentNames(fields))
+            parents.removeAll(name);
+          parents << node->text(0);
+        }
+        const auto primary = dataOf(r)["feature"].toString();
+        parents.removeAll(primary);
+        parents.prepend(primary);
       }
-      tips.removeAll(params["parent_feature"].toString());
-      if (!tips.isEmpty())
-        params["additional_parents"] = tips;
+      if (machiningRequest) {
+        for (const auto &name : parents) {
+          auto f = byName("Features", name);
+          require(f, "加工父特征已失效");
+          machiningRequest->parents.append(keyOf(f));
+        }
+      }
+      params["parent_feature"] = parents.takeFirst();
+      if (!parents.isEmpty())
+        params["additional_parents"] = parents;
       auto xyz = [](auto a) { return QVariantList{a.X(), a.Y(), a.Z()}; };
       if (cut) {
         ModelEdit sketch;
@@ -1716,6 +1790,7 @@ class PartOperations final : public QWidget {
     if (machiningRequest) {
       auto &receipt = machiningRequest->result;
       receipt = {{"ok", true}, {"dry_run", preview}, {"part_id", owner},
+                 {"parent_feature_ids", machiningRequest->parents},
                  {"face_id", machiningRequest->faceId}, {"origin", jsonXYZ(origin)},
                  {"normal", jsonXYZ(n)}, {"x_axis", jsonXYZ(u)}, {"y_axis", jsonXYZ(up)},
                  {"distance", sign() * depth}, {"volume_before", before}, {"volume", after},
@@ -2578,6 +2653,7 @@ class PartOperations final : public QWidget {
   }
 
   struct MachineRequest {
+    QJsonArray parents;
     int faceId = 0;
     bool preview = false;
     QJsonObject result;

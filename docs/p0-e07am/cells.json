@@ -1,0 +1,18 @@
+{
+  "profile":{"name":"ThreeDisks","entities":[
+    {"type":"circle","center":[-30,0],"radius":10},
+    {"type":"circle","center":[0,0],"radius":10},
+    {"type":"circle","center":[30,0],"radius":10}]},
+  "stock":{"name":"Fixture","depth":10},
+  "bore":{"operation":"cut","end_condition":"blind","depth":3,
+          "entities":[{"type":"circle","center":[6,0],"radius":2}]},
+  "pilot":{"operation":"cut","end_condition":"blind","depth":2,
+           "entities":[{"type":"circle","center":[0,0],"radius":1}]},
+  "pair":{"operation":"cut","end_condition":"blind","depth":2,"origin":[0,0,10],
+          "entities":[{"type":"circle","center":[0,5],"radius":1},
+                      {"type":"circle","center":[30,5],"radius":1}]},
+  "left":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[-30,0],"radius":3}}],
+  "right":[{"op":"replace","entity_id":3,"geometry":{"type":"circle","center":[30,0],"radius":3}}],
+  "restore":[{"op":"replace","entity_id":1,"geometry":{"type":"circle","center":[-30,0],"radius":10}},
+             {"op":"replace","entity_id":3,"geometry":{"type":"circle","center":[30,0],"radius":10}}]
+}

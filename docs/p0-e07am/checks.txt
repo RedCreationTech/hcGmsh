@@ -1,0 +1,27 @@
+native_cell_history_contract
+E07AM PASS three original cells 1000 pi, 1000 pi, 1000 pi
+E07AM PASS three original cells 986 pi, 1000 pi, 1000 pi
+E07AM PASS three original cells 986 pi, 988 pi, 988 pi
+E07AM PASS three original cells 986 pi, 986 pi, 986 pi
+E07AM PASS instance ID, BREP and rendered bounds -40 40
+E07AM PASS 1 direct failures, 2 affected, unchanged
+E07AM PASS 2 direct failures, 4 affected, unchanged
+E07AM PASS three original cells 986 pi, 986 pi, 986 pi
+E07AM PASS three original cells 90 pi, 988 pi, 90 pi
+E07AM PASS instance ID, BREP and rendered bounds -33 33
+E07AM PASS three original cells 90 pi, 988 pi, 90 pi
+E07AM PASS instance ID, BREP and rendered bounds -33 33
+E07AM PASS three original cells 986 pi, 988 pi, 90 pi
+E07AM PASS instance ID, BREP and rendered bounds -40 33
+E07AM PASS three original cells 986 pi, 986 pi, 986 pi
+E07AM PASS instance ID, BREP and rendered bounds -40 40
+E07AM PASS MCP independent cuts, pilot, joint cut, partial recovery and assembly
+native_cell_history_contract PASS
+100% tests passed out of 1
+E07AM PASS stdio 2025-03-26 54 tools
+E07AM PASS keep_changes_for advertises failure details and exact IDs
+E07AM PASS machining parent IDs advertised
+E07AM PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07AM PASS on-disk MSH, three nonempty TET4 volumes per file [[65, 65, 66], [1394, 1464, 4538], [1394, 1464, 4538], [1394, 1464, 7726], [1394, 1464, 7726], [1394, 4555, 7568], [1394, 4606, 4680], [1406, 1464, 1502], [1409, 1502, 4670], [1409, 4495, 4587], [1479, 4622, 7571], [1479, 4622, 7571], [4448, 4562, 4565], [4498, 4501, 7749], [4498, 4501, 7749], [4565, 4596, 7561], [7749, 10130, 10321], [7749, 10130, 10321]]

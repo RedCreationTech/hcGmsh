@@ -86,6 +86,7 @@
 | A80 | P1 [旋转](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prtsolidrevolvebtn.htm) 和 [扫掠](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtconcsweeping.htm) | 用共享截面创建两个部件，检查路径起点的截面方向与角度。 | [E07AJ](p0-e07aj/verification.md) Y 轴半周、直线接圆弧路径和四体域重建通过。任意轴、空间路径和双端对照待补 |
 | A81 | P1 [特征草图编辑](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeatureeditbtn.htm) 和 [重新生成](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 从两个部件进入同一截面，验证尺寸修改、取消及失败返回。 | [E07AK](p0-e07ak/verification.md) 跨轴失败不提交、修正后联动、重开交回 MCP 通过。混合后继抑制及双端对照待核 |
 | A82 | P1 [重新生成失败](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) 和 [特征抑制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) | 缩小共享截面，检查两个偏心孔失败、撤销、保留与自动恢复。 | [E07AL](p0-e07al/verification.md) 两部件切削同时失败、恢复和四体域通过。同部件多分支及双端对照待核 |
+| A83 | P1 [父子抑制](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) 与 [重新生成](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 分别钻孔，再跨两个体域同时切削。改变两侧尺寸，分步修复。 | [E07AM](p0-e07am/verification.md) 三盘体积、直接父项及非独立实例的边界通过。共享界面及多实例待核 |
 
 ## 后续核验范围
 

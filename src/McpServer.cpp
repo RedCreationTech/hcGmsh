@@ -948,7 +948,7 @@ QJsonObject McpServer::handle_tools_list() {
   tools.append(make_tool_def("cae_part_machine",
       "在部件平面上使用局部 XY 轮廓创建原生切削、加料或求交特征及可编辑草图。"
       "先用 cae_part_faces 选面，按同版 model_revision 提交。需桌面写权限。"
-      "返回坐标系、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
+      "返回坐标系、直接父特征编号 parent_feature_ids、总体积、体域数及 cell_volumes 分体积（立方毫米）。正式提交同时返回 sketch_id 和 feature_id。",
       machine, machineKeys));
 
   auto turn = profileFields;

@@ -17,6 +17,8 @@
 #include <vtkRenderer.h>
 #include <vtkScalarBarActor.h>
 #include <vtkActor.h>
+#include <vtkActorCollection.h>
+#include <vtkRendererCollection.h>
 #endif
 #include <QLabel>
 #include <QStatusBar>
@@ -47,6 +49,7 @@
 namespace gmp {
 
 void MainWindow::run_native_prism_contract(NativeTour mode) {
+  const bool lineage = mode == NativeTour::CellHistory;
   const bool branches = mode == NativeTour::SharedFailures;
   const bool desktop = branches || mode == NativeTour::SharedEditor;
   const bool sketch = mode != NativeTour::Prism;
@@ -86,7 +89,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
     server.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + "\n");
     QElapsedTimer time;
     time.start();
-    const int deadline = (desktop || mode == NativeTour::ProfileForms) ? 125000 : 30000;
+    const int deadline = (lineage || desktop || mode == NativeTour::ProfileForms) ? 125000 : 30000;
     while (!server.canReadLine() && time.elapsed() < deadline && server.state() == QProcess::Running)
       qApp->processEvents(QEventLoop::AllEvents, 10);
     auto response = QJsonDocument::fromJson(server.readLine()).object();
@@ -106,7 +109,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (lineage ? "/lineage" : branches ? "/branches" : desktop ? "/handoff" : mode == NativeTour::ProfileForms ? "/forms" : mode == NativeTour::MultiCell ? "/cells" : mode == NativeTour::Machining ? "/machine" : mode == NativeTour::SketchKeep ? "/keep" : mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -691,15 +694,15 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
       qInfo("native_profile_forms_contract PASS");
       return;
     }
-    if (mode == NativeTour::MultiCell) {
-      QFile sample(":/examples/mcp/cells.json");
+    if (lineage || mode == NativeTour::MultiCell) {
+      QFile sample(lineage ? ":/examples/mcp/lineage.json" : ":/examples/mcp/cells.json");
       check(sample.open(QIODevice::ReadOnly), "missing multi-cell input");
       const auto data = QJsonDocument::fromJson(sample.readAll()).object();
-      const auto base = write(draw, data["base"].toObject());
+      const auto base = write(draw, data[lineage ? "profile" : "base"].toObject());
       const auto sketchId = base["sketch_id"].toString();
       check(base["closed_loops"] == 3 && base["open_or_branch_points"] == 0, "three loops");
-      step("同一草图画左侧圆环和右侧圆盘，核对三个闭环");
-      auto partArgs = data["extrude"].toObject();
+      step(lineage ? "画三个半径十毫米的独立圆，检查三个闭环" : "同一草图画左侧圆环和右侧圆盘，核对三个闭环");
+      auto partArgs = data[lineage ? "stock" : "extrude"].toObject();
       partArgs["sketch_id"] = sketchId;
       const auto made = write(extrude, partArgs);
       const auto partId = made["part_id"].toString();
@@ -721,6 +724,232 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
                                QDir(QFileInfo(project_path_).dir().filePath("features"))
                                   .entryList(QDir::Files))}};
       };
+      if (lineage) {
+        const QString machine = "cae_part_machine", edit = "cae_sketch_edit";
+        auto faces = [&] {
+          auto args = scope;
+          args["part_id"] = partId;
+          return call("cae_part_faces", args);
+        };
+        auto plane = [&](int x, int z) {
+          for (const auto &v : faces()["faces"].toArray()) {
+            const auto f = v.toObject();
+            if (f["type"] != "plane" || !near(f["normal"].toArray()[2].toDouble(), 1))
+              continue;
+            auto at = f["origin"].toArray();
+            if (near(at[2].toDouble(), z) && qRound(at[0].toDouble()) == x)
+              return f;
+          }
+          throw std::runtime_error(QString("no end face at %1 %2").arg(x).arg(z).toStdString());
+        };
+        auto group = [&](int x) { return plane(x, 10)["cell_groups"].toArray().first().toString(); };
+        const auto a = group(-30), b = group(0), c = group(30);
+        auto verify = [&](int left, int middle, int right) {
+          auto totals = faces()["cell_volumes"].toObject();
+          check(totals.size() == 3 && near(totals[a].toDouble(), left*pi) &&
+                    near(totals[b].toDouble(), middle*pi) && near(totals[c].toDouble(), right*pi),
+                "incorrect volume " + QString::fromUtf8(QJsonDocument(totals).toJson()));
+          qInfo("E07AM PASS three original cells %d pi, %d pi, %d pi", left, middle, right);
+        };
+        verify(1000, 1000, 1000);
+        step("拉伸十毫米，给三个圆盘分别定位顶面和体域");
+        auto drill = [&](QString key, int x, int z, QJsonArray targets, QJsonArray parents) {
+          auto request = data[key].toObject();
+          request["part_id"] = partId;
+          request["face_id"] = plane(x,z)["face_id"];
+          request["target_groups"] = targets;
+          if (key == "pair") {
+            const auto prior = snapshot();
+            request["dry_run"] = true;
+            const auto preview = write(machine, request);
+            check(preview["parent_feature_ids"].toArray() == parents && snapshot() == prior,
+                  "wrong preview parents or modified project");
+            request["dry_run"] = false;
+          }
+          auto result = write(machine, request);
+          const auto id = result["feature_id"].toString();
+          check(result["parent_feature_ids"].toArray() == parents &&
+                    params(id)["cell_scoped_cut"].toBool(), "incorrect parents " + key + " " +
+                    QString::fromUtf8(QJsonDocument(result).toJson()));
+          return id;
+        };
+        const auto left = drill("bore",-30,10,{a},{baseId});
+        const auto pilot = drill("pilot",-24,7,{a},{left});
+        verify(986,1000,1000);
+        step("左盘钻偏心孔，再从孔底续钻小孔，建立父子关系");
+        const auto center = drill("bore",0,10,{b},{baseId});
+        const auto right = drill("bore",30,10,{c},{baseId});
+        verify(986,988,988);
+        step("中盘和右盘分别钻孔，核对它们直接依赖基础拉伸");
+        const auto pair = drill("pair",0,10,{b,c},{right,center});
+        verify(986,986,986);
+        auto graph = [&] {
+          auto name = [&](QString id) {
+            auto item = model_tree_adapter_->item_for_id(core::ObjectId(id));
+            check(item, "missing feature " + id);
+            return item->text(0);
+          };
+          for (auto id : {left, center, right})
+            check(params(id)["parent_feature"] == name(baseId) &&
+                      params(id)["additional_parents"].toArray().isEmpty(), "unrelated cuts chained");
+          check(params(pilot)["parent_feature"] == name(left) &&
+                    params(pair)["parent_feature"] == name(right) &&
+                    params(pair)["additional_parents"].toArray() == QJsonArray{name(center)},
+                "missing dependent cut or second parent");
+        };
+        graph();
+        step("中盘和右盘同时加工第二组孔，核对两个父特征");
+        auto click = [&](QWidget *item, QPoint p) {
+          auto global = item->mapToGlobal(p);
+          pointer = mapFromGlobal(global);
+          for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent event(type,p,global,Qt::LeftButton,
+                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(item,&event);
+          }
+          flush();
+        };
+        auto button = [&](QString name) {
+          auto w = findChild<QAbstractButton *>(name);
+          check(w && w->isVisible() && w->isEnabled(), "missing " + name);
+          click(w,w->rect().center());
+        };
+        mark("进入装配模块，从当前部件创建非独立实例");
+        module_tabs_->setCurrentIndex(5);
+        flush();
+        button("instanceCreate");
+        auto list = findChild<QListWidget *>("instanceParts");
+        check(list && list->count() == 1, "missing instance source");
+        click(list->viewport(),list->visualItemRect(list->item(0)).center());
+        hold(1350);
+        button("instanceOk");
+        auto assembly = assembly_instance_specs();
+        check(assembly.size() == 1, "missing instance");
+        const auto instance = assembly.first().toMap()["instance_id"].toString();
+        auto scene = [&](int xMin, int xMax) {
+          module_tabs_->setCurrentIndex(5);
+          flush();
+          const auto specs = assembly_instance_specs();
+          const auto spec = specs.value(0).toMap();
+          check(specs.size() == 1 && !instance.isEmpty() && spec["instance_id"] == instance &&
+                    spec["source_id"] == partId &&
+                    spec["source_path"].toString() == params(partId)["brep"].toString() &&
+                    viewer_->property("assemblyActorCount").toInt() == 1, "stale instance source");
+#ifdef GMP_ENABLE_VTK_VIEWER
+          bool found = false;
+          auto renderers = viewer_->render_window_->GetRenderers();
+          renderers->InitTraversal();
+          while (auto r = renderers->GetNextItem()) {
+            if (r == viewer_->renderer_ || !r->GetInteractive() || !r->GetDraw()) continue;
+            auto actors = r->GetActors();
+            actors->InitTraversal();
+            while (auto actor = actors->GetNextActor()) {
+              if (!actor->GetPickable() || !actor->GetVisibility()) continue;
+              const auto box = actor->GetBounds();
+              if (box && std::abs(box[0]-xMin)<.15 && std::abs(box[1]-xMax)<.15 &&
+                  std::abs(box[5]-10)<.15)
+                found = true;
+            }
+          }
+          check(found, QString("stale rendered instance %1 %2").arg(xMin).arg(xMax));
+          qInfo("E07AM PASS instance ID, BREP and rendered bounds %d %d", xMin, xMax);
+#endif
+          hold(2000);
+          module_tabs_->setCurrentIndex(1);
+          model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(core::ObjectId(partId)));
+          flush();
+          part_tree_->expandAll();
+          flush();
+        };
+        scene(-40,40);
+        action_save_->trigger();
+        flush();
+        check(!project_dirty_, "save assembly");
+        const QJsonArray leftBranch{left,pilot}, rightBranch{right,pair};
+        const QJsonArray affected{left,pilot,right,pair};
+        QJsonArray both = data["left"].toArray();
+        both.append(data["right"].toArray().first());
+        auto request = [&](QJsonArray ops, QJsonArray keep, bool preview) {
+          QJsonObject r{{"sketch_id",sketchId},{"regenerate",true},{"operations",ops},{"dry_run",preview}};
+          if (!keep.empty()) r["keep_changes_for"] = keep;
+          return r;
+        };
+        auto failure = [&](QJsonArray ops, QJsonArray keep, QJsonArray expected, int count) {
+          const auto before = snapshot();
+          const auto error = write(edit,request(ops,keep,keep.isEmpty()),"REGENERATION_FAILED");
+          const auto list = error["failures"].toArray();
+          check(error["required_suppression_ids"].toArray() == expected &&
+                    list.size() == count && list[0].toObject()["feature_id"] == left &&
+                    (count == 1 || list[1].toObject()["feature_id"] == right) && before == snapshot(),
+                "wrong impact " + QString::fromUtf8(QJsonDocument(error).toJson()));
+          qInfo("E07AM PASS %d direct failures, %d affected, unchanged", count, int(expected.size()));
+        };
+        auto accept = [&](QJsonArray ops, QJsonArray keep, QJsonArray resumed, bool dry = false) {
+          const auto before = snapshot();
+          const auto reply = write(edit,request(ops,keep,dry));
+          auto rows = reply["regeneration"].toArray();
+          const auto report = rows.first().toObject();
+          check(rows.size() == 1 && report["part_id"] == partId &&
+                    report["suppressed_feature_ids"].toArray() == keep &&
+                    report["resumed_feature_ids"].toArray() == resumed &&
+                    report["feature_ids"].toArray().contains(center) &&
+                    (dry ? snapshot() == before :
+                     snapshot()["revision"].toInteger() == before["revision"].toInteger()+1),
+                "incorrect regeneration " + QString::fromUtf8(QJsonDocument(reply).toJson()));
+          if (dry) return;
+          flush();
+          part_tree_->expandAll();
+          for (auto id : {left,pilot,center,right,pair}) {
+            const auto fields = params(id);
+            check(fields["suppressed"].toBool() == keep.contains(id) &&
+                      fields["regeneration_failed"].toBool() == keep.contains(id) &&
+                      fields["regeneration_error"].toString().isEmpty() != keep.contains(id),
+                  "unexpected suppression " + id);
+          }
+          graph();
+        };
+        mark("只缩小左盘，预演确认仅影响左孔和孔底续钻");
+        failure(data["left"].toArray(),{},leftBranch,1);
+        accept(data["left"].toArray(),leftBranch,{},true);
+        hold();
+        mark("同时缩小两端，核对四项影响，拒绝沿用左侧清单");
+        failure(both,leftBranch,affected,2);
+        verify(986,986,986);
+        hold();
+        mark("确认四项后更新，检查中盘原孔和装配外形");
+        accept(both,affected,{});
+        verify(90,988,90);
+        hold();
+        scene(-33,33);
+        mark("保存重开，检查父子关系和实例来源仍在");
+        action_save_->trigger();
+        flush();
+        check(!project_dirty_ && load_project(project_path_), "reopen cell history");
+        auto reopened = call("cae_session_get", {});
+        scope["session_id"] = reopened["session_id"];
+        scope["project_uuid"] = reopened["project_uuid"];
+        allow_model_writes_->setChecked(true);
+        graph();
+        verify(90,988,90);
+        scene(-33,33);
+        hold(1500);
+        mark("只修复左盘，恢复左侧两孔，右侧仍然抑制");
+        accept({data["restore"].toArray().first()},rightBranch,leftBranch);
+        verify(986,988,90);
+        hold(1700);
+        scene(-40,33);
+        mark("修复右盘和双父切削，核对原体积和装配");
+        accept({data["restore"].toArray().last()},{},rightBranch);
+        verify(986,986,986);
+        hold(1800);
+        scene(-40,40);
+        server.closeWriteChannel();
+        check(server.waitForFinished(), "stdio shutdown");
+        qInfo("E07AM PASS MCP independent cuts, pilot, joint cut, partial recovery and assembly");
+        qInfo("native_cell_history_contract PASS");
+        return;
+      }
       QJsonObject currentVolumes;
       auto tops = [&] {
         auto args = scope;

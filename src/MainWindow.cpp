@@ -22332,6 +22332,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"native_sketch_edit_contract", [this]() { run_native_prism_contract(NativeTour::SketchEdit); }, this});
   steps.append({"native_sketch_rebuild_contract", [this]() { run_native_prism_contract(NativeTour::SketchRebuild); }, this});
   steps.append({"native_sketch_keep_contract", [this]() { run_native_prism_contract(NativeTour::SketchKeep); }, this});
+  steps.append({"native_cell_history_contract", [this]() { run_native_prism_contract(NativeTour::CellHistory); }, this});
   steps.append({"native_shared_failures_contract", [this]() { run_native_prism_contract(NativeTour::SharedFailures); }, this});
   steps.append({"native_shared_editor_contract", [this]() { run_native_prism_contract(NativeTour::SharedEditor); }, this});
   steps.append({"native_profile_forms_contract", [this]() { run_native_prism_contract(NativeTour::ProfileForms); }, this});
