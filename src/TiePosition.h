@@ -25,6 +25,13 @@ struct TiePosition {
       error = "绑定位置容差必须是非负有限数";
       return;
     }
+    const bool adjust = params.value("adjust", true).toBool();
+    if (nodal && layout.tie_projection_limit >= 0 &&
+        (layout.tie_projection_limit != limit ||
+         layout.tie_projection_adjust != adjust)) {
+      error = "位置容差或初始调整已变更，请重新计算节点投影";
+      return;
+    }
     summary = QString("初始间隙 %1 · 位置容差 %2").arg(gap).arg(limit);
     if (nodal)
       summary.prepend(
@@ -48,13 +55,18 @@ struct TiePosition {
                      .arg(layout.tie_nodes)
                      .arg(layout.tie_free.size());
     }
-    move = gap > 0 && params.value("adjust", true).toBool();
+    if (layout.tie_edge_nodes)
+      summary += QString(" · 边缘投影 %1").arg(layout.tie_edge_nodes);
+    const int changes = gap > 0 ? layout.tie_nodes : layout.tie_edge_nodes;
+    move = changes && adjust;
     if (move) {
       error = layout.tie_adjust_error;
       if (error.isEmpty() &&
           (layout.tie_transform.isEmpty() || layout.tie_nodes <= 0))
         error = "无法确认从面初始调整范围";
-      summary += QString(" · 调整 %1 个从面节点").arg(layout.tie_nodes);
+      summary += QString(" · 调整 %1 个从面节点").arg(changes);
+    } else if (layout.tie_edge_nodes) {
+      summary += " · 保留偏移";
     } else if (gap > 0)
       summary += " · 保留间隙";
     else if (layout.tie_free.isEmpty())

@@ -41,7 +41,10 @@ class MooseInputGenerator {
       // Main, secondary. Populated only for verified parallel MSH faces.
       QStringList tie;
       double tie_gap = 0, tie_default_tolerance = 0;
-      int tie_nodes = 0;
+      int tie_nodes = 0, tie_edge_nodes = 0;
+      // Changing the tolerance or adjustment changes the nodal map and guards.
+      double tie_projection_limit = -1;
+      bool tie_projection_adjust = true;
       QSet<quint64> tie_bound, tie_free;
       double tie_nearest_free = 0;
       QString tie_selector; // Covered facets, or secondary nodes for nodal ties.

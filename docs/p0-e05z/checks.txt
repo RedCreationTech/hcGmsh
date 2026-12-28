@@ -1,0 +1,55 @@
+cae_ui_e05_edge_tie
+E05Z PASS edge midpoint interpolation and rejected collapsed element
+E05Z PASS default projection to both corners, tags 25 and 28, same weights with retained offset
+E05V PASS covered 1,2,3,4,9,10,12,14 free 21,22,25,26,28; reject cut and disjoint; shifted covers right; wider primary covers all
+E05Z PASS displacement from both blocks at all three frames, multiplier excluded
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 14
+E05Z PASS 10 tied 3 free, 30 equations, 14 guards, adjustment and retained offset, reload and MCP
+cae_ui_e05_edge_tie PASS
+E05Z PASS stdio 2025-03-26 54 tools
+E05Z PASS axis on draw, edit and revolve
+E05Z PASS construction_line on draw and axis_entity_id on revolve
+E05Z PASS keep_changes_for advertises failure details and exact IDs
+E05Z PASS machining parent IDs advertised
+E05Z PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05Z PASS pitch, flip_pitch, normal_to_path optional
+E05Z PASS optional shape Solid/Shell
+E05Z PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05Z PASS mixed face groups and shell area advertised
+E05Z PASS optional allow_shell_split and shell_face_count
+E05Z PASS stdio face identity, effective section and change map advertised
+E05Z PASS stdio regeneration shell region list and migration map advertised
+E05Z PASS shell conflict rule advertised
+E05Z PASS reference axis, additional rotation and linked feature advertised
+E05Z PASS pure shell query, normal and projected directions advertised
+E05Z PASS curved shell reference samples, local axes and material_error advertised
+E05Z PASS cell orientation, datum, rotation and material diagnostics advertised
+E05Z PASS three datum system types and defining axes advertised
+E05Z PASS optional material_probe accepts 1 to 32 triples on read only
+E05Z PASS shell datum link, system and varying reference axes advertised
+E05Z PASS face-level polar contacts and segment endpoints advertised
+E05Z PASS effective shell normal and original geometry advertised
+E05Z PASS orphan shell metadata advertised
+E05Z PASS M3D membrane metadata advertised
+E05Z PASS mixed surfaces and solids metadata advertised
+E05Z PASS section fields and source units advertised
+E05Z PASS composite shell metadata advertised
+E05Z PASS preintegration metadata advertised
+E05Z PASS nodal thickness metadata advertised
+E05Z PASS element thickness metadata advertised
+E05Z PASS ply-specific thickness metadata advertised
+E05Z PASS ply rotation metadata advertised
+E05Z PASS named orientation metadata advertised
+E05Z PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.41 sec
+E05Z adjust PASS 14 checked IDs, 30 equations, internal sets and bilinear weights
+E05Z adjust PASS offset couple 0 N m
+E05Z adjust PASS 3 free nodes, max free force 5.1392e-13 N, min full-load departure from extension 7.052e-10 m
+E05Z adjust PASS 3 frames, 4 to 10 nodes, max displacement jump 3.2451e-19 m, projected interface forces and moments, Rz 78.9481151397 N
+E05Z keep PASS 14 checked IDs, 30 equations, internal sets and bilinear weights
+E05Z keep PASS offset couple -0.9025413678 N m
+E05Z keep PASS 3 free nodes, max free force 2.79e-13 N, min full-load departure from extension 3.5079e-10 m
+E05Z keep PASS 3 frames, 4 to 10 nodes, max displacement jump 3.2917e-18 m, projected interface forces and moments, Rz 78.9481151396 N
+E05Z PASS exactly two x positions changed by -0.03125 m

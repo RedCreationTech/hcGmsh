@@ -10447,15 +10447,16 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
       child_count("Physics") && QFileInfo(input.mesh_path) == QFileInfo(mesh_snapshot_.mesh_path) &&
       QFileInfo(input.mesh_path).suffix().toLower() == "msh") {
     QStringList tie;
-    bool nodal = false;
+    QVariantMap tieOptions;
     for (const auto& e : input.entries) {
       if (input.application_profile_id != "hc_moose-opt" || e.kind != "Constraints" ||
           e.params.value("_cae_disabled").toBool() || e.params.value("type") != "Tie")
         continue;
-      nodal = e.params.value("tie_method") == "node";
+      tieOptions = e.params;
       tie << e.params.value("primary").toString() << e.params.value("secondary").toString();
     }
-    input.mixed_order = mixedOrderMesh(mesh_snapshot_, tie, nodal);
+    input.mixed_order = mixedOrderMesh(mesh_snapshot_, tie,
+        tieOptions.value("tie_method") == "node", tieOptions);
   }
 #endif
   input.chinese_ui = l10n::current_language() == l10n::Language::Chinese;
@@ -22521,7 +22522,9 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   if (!qEnvironmentVariableIsEmpty("GMP_E05_TIE_SETS_SOLVER"))
     steps.append({"cae_ui_e05_tie_sets", [this, dir] { run_cae_contract(dir, 114); }, this});
     steps.append({"cae_ui_e05_group_tree", [this, dir] { run_cae_contract(dir, 115); }, this});
-    steps.append({"cae_ui_e05_nodal_tie", [this, dir] { run_cae_contract(dir, 116); }, this});
+  steps.append({"cae_ui_e05_nodal_tie", [this, dir] { run_cae_contract(dir, 116); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_NODE_TIE_SOLVER"))
+    steps.append({"cae_ui_e05_edge_tie", [this, dir] { run_cae_contract(dir, 117); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_PARTIAL_SOLVER"))
     steps.append({"cae_ui_e05_partial_balance", [this, dir] { run_cae_contract(dir, 113); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_GAP_SOLVER"))

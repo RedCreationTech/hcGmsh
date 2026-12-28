@@ -11,16 +11,18 @@ from verify_curved_pressure import quad8_forces
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None):
+def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
+           edge=False, keep=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if nodal_width is not None:
-        if (not partial or deck.count("type = LinearNodalConstraint") != 24 or
-                deck.count("formulation = kinematic") != 24 or "lu mumps" not in deck or
+        count = 30 if edge else 24
+        if (not partial or deck.count("type = LinearNodalConstraint") != count or
+                deck.count("formulation = kinematic") != count or "lu mumps" not in deck or
                 "EqualValueConstraint" in deck or "gmp_lm_" in deck):
-            raise ValueError("Expected 24 kinematic nodal equations")
+            raise ValueError(f"Expected {count} kinematic nodal equations")
     elif deck.count("type = EqualValueConstraint") != 3 or "lu mumps" not in deck:
         raise ValueError("Missing interface equations or direct solver")
     factors = [float(f) for f in re.findall(r"^\s*factor\s*=\s*(\S+)", deck, re.M)]
@@ -45,18 +47,30 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             # Split the secondary nodes by geometry independently of
             # GMP's preflight lists, MOOSE's numbering and the generated filter.
             np.testing.assert_allclose(xyz[primary], [[0,0,0],[width,0,0],[width,1,0],[0,1,0]], atol=1e-12)
-            free = secondary[xyz[secondary, 0] > width]
-            secondary = secondary[xyz[secondary, 0] <= width]
-            if len(secondary) != 8 or len(free) != 5:
-                raise ValueError("Expected eight covered nodes and five free nodes")
+            limit = .75 if edge else width
+            free = secondary[xyz[secondary, 0] > limit]
+            secondary = secondary[xyz[secondary, 0] <= limit]
+            if (len(secondary), len(free)) != ((10, 3) if edge else (8, 5)):
+                raise ValueError("Unexpected tied/free node count")
+            if edge:
+                # Right HEX20 bottom edge midpoints, in Exodus order.
+                ends = upper[1, [8, 10]]
+                target_x = .75 if keep else width
+                np.testing.assert_array_equal(xyz[ends], [[target_x,0,0], [target_x,1,0]])
+                if ("type = ParsedNodeTransformGenerator" in deck) == keep:
+                    raise ValueError("Wrong adjustment mode")
             max_free_force = 0.
         # Bilinear weights of the main face at every covered secondary corner and
         # midside node, including the internal edge between the two HEX20s.
         x, y, z = xyz[secondary].T
         if partial:
-            x = x / width
+            x = np.minimum(x, width) / width
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
-        np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset], xyz[secondary], atol=1e-12)
+        arm = np.zeros_like(xyz[secondary])
+        if edge and keep:
+            arm[np.isin(secondary, ends), 0] = .75 - width
+        np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset] + arm,
+                                   xyz[secondary], atol=1e-12, rtol=0)
         max_gap = 0.
         for frame, row in enumerate(rows):
             def vector(prefix, suffix=""):
@@ -97,9 +111,15 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             np.testing.assert_allclose(external.sum(axis=0) + reaction, 0, atol=1e-6)
             moment = (np.cross(xyz, external).sum(axis=0) +
                       np.cross(xyz[base], lower_r[base]).sum(axis=0))
-            np.testing.assert_allclose(moment, 0, atol=1e-6)
+            # A nonzero tangential offset produces a known interface couple.
+            couple = np.cross(arm, upper_r[secondary]).sum(axis=0)
+            np.testing.assert_allclose(moment + couple, 0, atol=1e-6)
+            if edge and keep and frame and abs(couple[1]) < 1.e-5:
+                raise ValueError("Missing moment from retained offset")
+        if edge:
+            print(f"{label} PASS offset couple {couple[1]:.10g} N m")
     if partial:
-        print(f"{label} PASS 5 free nodes, max free force {max_free_force:.5g} N, "
+        print(f"{label} PASS {len(free)} free nodes, max free force {max_free_force:.5g} N, "
               f"min full-load departure from extension {min(separation):.5g} m")
     print(f"{label} PASS 3 frames, 4 to {len(secondary)} nodes, max displacement jump {max_gap:.5g} m, "
           f"projected interface forces and moments, Rz {reaction[2]:.12g} N")

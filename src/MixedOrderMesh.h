@@ -12,7 +12,7 @@ namespace gmp {
 // explicit, geometrically verified tie.
 inline MooseInputGenerator::Input::MixedOrder
 mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
-               bool nodal = false) {
+               bool nodal = false, const QVariantMap &options = {}) {
   MooseInputGenerator::Input::MixedOrder layout;
   auto reject = [&](QString error) {
     layout.error = "混阶实体 · " + error;
@@ -141,7 +141,7 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {},
           layout.sides.value(tie.last()) != QSet<int>{2})
         return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
       if (!mortar::matchPlanes(tags.value(tie.first()), tags.value(tie.last()),
-                               area, nodal, owner, layout))
+                               area, nodal, options, owner, layout))
         return reject(layout.error.isEmpty()
                           ? QString("绑定需两侧实体分离、平行面投影轮廓沿从面单"
                                     "元边界且边中点居中")

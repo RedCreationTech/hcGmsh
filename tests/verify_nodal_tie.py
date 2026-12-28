@@ -1,4 +1,4 @@
-"""Check the actual solver indices, interpolation and virtual work of E05Y."""
+"""Check the actual solver indices, interpolation and virtual work of E05Y and E05Z."""
 import re
 
 import numpy as np
@@ -7,9 +7,11 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder):
+def check(folder, edge=False, keep=False):
+    width = .71875 if edge else .625
+    label = ("E05Z keep" if keep else "E05Z adjust") if edge else "E05Y"
     source = (ROOT / "tests/fixtures/cae/partial-pressure.msh").read_text()
-    expected = re.sub(r"^(34|35|38|39) 0\.5 ", r"\1 0.625 ", source, flags=re.M)
+    expected = re.sub(r"^(34|35|38|39) 0\.5 ", rf"\1 {width} ", source, flags=re.M)
     if (folder / "bar.msh").read_text() != expected:
         raise ValueError("Unexpected mesh for the partial-facet test")
     deck = (folder / "model.i").read_text()
@@ -22,8 +24,9 @@ def check(folder):
         top = sets["Upper"]
         if len(top) != 13:
             raise ValueError("Missing secondary nodes")
-        bound = top[xyz[top, 0] <= .625]
-        free = top[xyz[top, 0] > .625]
+        limit = .75 if edge else width
+        bound = top[xyz[top, 0] <= limit]
+        free = top[xyz[top, 0] > limit]
         np.testing.assert_array_equal(sorted(sets["gmp_tied"]), sorted(bound))
         np.testing.assert_array_equal(sorted(sets["gmp_untied"]), sorted(free))
         main = ds["connect2"][0, 4:8] - 1
@@ -34,7 +37,7 @@ def check(folder):
                 raise ValueError(f"Unguarded node {idx}")
         for i in bound:
             x, y, _ = xyz[i]
-            x /= .625
+            x = min(x, width) / width
             for k in "xyz":
                 idx = int(ids[i])
                 key = f"[Constraints/gmp_tie_{k}_{idx}]"
@@ -51,8 +54,9 @@ def check(folder):
                 np.testing.assert_array_equal(primary, ids[main])
                 np.testing.assert_allclose(weights, [(1-x)*(1-y), x*(1-y), x*y, (1-x)*y],
                                            rtol=0, atol=1e-12)
-    print("E05Y PASS 12 checked IDs, 24 equations, internal sets and bilinear weights")
-    verify(folder, folder / "bar.msh", label="E05Y", partial=True, nodal_width=.625)
+    print(f"{label} PASS {4+len(bound)} checked IDs, {3*len(bound)} equations, internal sets and bilinear weights")
+    verify(folder, folder / "bar.msh", label=label, partial=True, nodal_width=width,
+           edge=edge, keep=keep)
 
 
 if __name__ == "__main__":

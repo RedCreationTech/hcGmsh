@@ -185,7 +185,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "partial_balance",
                               "tie_sets",
                               "group_tree",
-                              "nodal_tie"}[scenario],
+                              "nodal_tie",
+                              "edge_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -217,7 +218,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 116   ? "E05Y"
+      qInfo().noquote() << (scenario == 117   ? "E05Z"
+                            : scenario == 116 ? "E05Y"
                             : scenario == 115 ? "E05X"
                             : scenario == 114 ? "E05W"
                             : scenario == 113 ? "E05V"
@@ -385,7 +387,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
   const bool gapped = scenario == 112;
   const bool tieSets = scenario == 114;
-  const bool nodeTie = scenario == 116;
+  const bool edgeTie = scenario == 117;
+  const bool nodeTie = scenario == 116 || edgeTie;
   const bool partialTie = scenario == 113 || tieSets || nodeTie;
   const bool tied = scenario == 111 || gapped || partialTie;
   const bool mixed = scenario == 110 || tied;
@@ -438,7 +441,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
               larger.tie_free.isEmpty(),
           "larger primary");
     if (nodeTie) {
-      auto cut = variant("cross", "0.625");
+      auto cut = variant("cross", edgeTie ? "0.71875" : "0.625");
       check(cut.error.contains("轮廓"), "mortar must reject cut");
       original.close();
       check(QFile::rename(mesh, dir + "/half.msh") &&
@@ -449,18 +452,70 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
             "cross manifest");
       probe.mesh_path = mesh;
       auto projected = mixedOrderMesh(probe, {"Lower", "Upper"}, true);
-      check(projected.error.isEmpty() && projected.tie_nodes == 8 &&
-                projected.tie_free == half.tie_free &&
-                projected.tie_bound == half.tie_bound &&
-                projected.tie_indices.value(10) == 11 &&
-                projected.tie_indices.value(12) == 9 &&
-                std::abs(projected.tie_weights.value(12).value(38) - .4) <
-                    1e-12 &&
-                std::abs(projected.tie_default_tolerance -
-                         .05 * std::hypot(1., .625)) < 1e-12,
-            "node map " + projected.error);
-      qInfo("E05Y PASS width 0.625 crosses facet, 8 bound and 5 free, default "
+      if (edgeTie) {
+        check(
+            projected.error.isEmpty() && projected.tie_adjust_error.isEmpty() &&
+                projected.tie_nodes == 10 && projected.tie_edge_nodes == 2 &&
+                projected.tie_free == QSet<quint64>{21, 22, 26} &&
+                projected.tie_weights.value(25).value(38) == 1 &&
+                projected.tie_weights.value(28).value(39) == 1 &&
+                projected.tie_points.value(25) == "0.71875 0 0",
+            "edge projection " + projected.error + projected.tie_adjust_error);
+        auto kept = mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                                   {{"adjust", false}});
+        check(kept.tie_points.value(25) == "0.75 0 0" &&
+                  kept.tie_weights == projected.tie_weights &&
+                  kept.tie_transform.empty(),
+              "keep edge coordinates");
+        // Extend the main edge past the second projected point. This
+        // exercises interior interpolation as well as clamping at the end.
+        QFile span(dir + "/span.msh");
+        auto extended = bytes;
+        for (int id : {34, 35, 38, 39}) {
+          const auto prefix = "\n" + QByteArray::number(id) + " ";
+          extended.replace(prefix + "0.5 ", prefix + "0.71875 ");
+        }
+        for (int id : {35, 36, 39, 40}) {
+          const auto prefix = "\n" + QByteArray::number(id) +
+                              (id == 35 || id == 39 ? " 0.71875 " : " 0 ");
+          extended.replace(prefix + "1 ", prefix + "2 ");
+        }
+        check(span.open(QIODevice::WriteOnly) &&
+                  span.write(extended) == extended.size(),
+              "extended main");
+        span.close();
+        auto extra = probe;
+        check(SpecimenMeshBuilder::parse_msh2_manifest(span.fileName(), &extra),
+              "extended manifest");
+        extra.mesh_path = span.fileName();
+        auto interior = mixedOrderMesh(extra, {"Lower", "Upper"}, true);
+        auto weights = interior.tie_weights.value(28);
+        check(interior.error.isEmpty() && interior.tie_edge_nodes == 2 &&
+                  weights.value(38) == .5 && weights.value(39) == .5,
+              "edge midpoint " + interior.error);
+        auto collapse = mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                                       {{"tolerance", .3}});
+        check(collapse.tie_adjust_error.contains("单元无效"),
+              "reject collapsed secondary cell " + collapse.error);
+        qInfo("E05Z PASS edge midpoint interpolation and rejected collapsed "
+              "element");
+        qInfo("E05Z PASS default projection to both corners, tags 25 and 28, "
+              "same weights with retained offset");
+      } else {
+        check(projected.error.isEmpty() && projected.tie_nodes == 8 &&
+                  projected.tie_free == half.tie_free &&
+                  projected.tie_bound == half.tie_bound &&
+                  projected.tie_indices.value(10) == 11 &&
+                  projected.tie_indices.value(12) == 9 &&
+                  std::abs(projected.tie_weights.value(12).value(38) - .4) <
+                      1e-12 &&
+                  std::abs(projected.tie_default_tolerance -
+                           .05 * std::hypot(1., .625)) < 1e-12,
+              "node map " + projected.error);
+        qInfo(
+            "E05Y PASS width 0.625 crosses facet, 8 bound and 5 free, default "
             "diagonal/20, remapped midside indices and interpolation");
+      }
     }
     qInfo("E05V PASS covered 1,2,3,4,9,10,12,14 free 21,22,25,26,28; reject "
           "cut and disjoint; shifted covers right; wider primary covers all");
@@ -20232,7 +20287,14 @@ $EndElements
                     message().contains("投影节点"),
                 "node mapping " + message());
           wait(1300);
-          if (nodeTie) {
+          if (edgeTie) {
+            mark("默认容差内两个外伸节点投到角点");
+            check(message().contains("绑定 10，未绑定 3") &&
+                      message().contains("边缘投影 2") &&
+                      message().contains("调整 2 个"),
+                  message());
+            wait(1800);
+          } else if (nodeTie) {
             mark("主面宽度为零点六二五，检查八个投影节点");
             check(message().contains("绑定 8，未绑定 5") &&
                       message().contains("0.058962"),
@@ -20245,27 +20307,49 @@ $EndElements
           }
           if (partialTie) {
             wait(1200);
-            mark("容差扩大至边缘外节点，检查提示");
-            select("caeToleranceMode", 1);
-            input("caeTolerance", "0.25");
-            check(message().contains("边缘外"), message());
-            wait(1000);
-            mark("恢复计算默认值，打开区域检查");
-            select("caeToleranceMode", 0);
+            if (edgeTie) {
+              mark("指定略小于边缘距离的容差，八个节点绑定");
+              select("caeToleranceMode", 1);
+              input("caeTolerance", "0.0312499");
+              check(message().contains("绑定 8，未绑定 5"), message());
+              wait(1800);
+              mark("恰好等于边缘距离，十个节点绑定");
+              input("caeTolerance", "0.03125");
+              check(message().contains("绑定 10，未绑定 3") &&
+                        message().contains("调整 2 个"),
+                    message());
+              wait(1800);
+              mark("取消初始调整，保留两个节点的偏移");
+              auto b = get("caeAdjust");
+              click(b, {9, b->height() / 2});
+              check(message().contains("保留偏移"), message());
+              wait(1500);
+            } else {
+              mark("容差扩大至边缘外节点，检查提示");
+              select("caeToleranceMode", 1);
+              input("caeTolerance", "0.25");
+              check(message().contains(nodeTie ? "单元无效" : "边缘外"),
+                    message());
+              wait(1000);
+              mark("恢复计算默认值，打开区域检查");
+              select("caeToleranceMode", 0);
+            }
             auto tab =
                 qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
             click(tab, tab->tabRect(1).center());
             auto report = qobject_cast<QLabel *>(get("caeGap"));
             auto info = [report] { return report->text(); };
-            mark("绿色显示八个绑定节点");
+            mark(edgeTie ? "绿色显示十个绑定节点" : "绿色显示八个绑定节点");
             button("caeTiedNodes");
-            check(info().contains("1、2、3、4、9、10、12、14"),
+            check(info().contains(edgeTie ? "1、2、3、4、9、10、12、14、25、28"
+                                          : "1、2、3、4、9、10、12、14"),
                   "bound points " + info());
             wait(1400);
-            mark("黄色显示五个未绑定节点");
+            mark(edgeTie ? "黄色显示三个未绑定节点" : "黄色显示五个未绑定节点");
             button("caeUntiedNodes");
-            check(info().contains("21、22、25、26、28"),
-                  "free points " + info());
+            check(
+                info().contains(edgeTie ? "21、22、26" : "21、22、25、26、28"),
+                "free points " + info());
             wait(1450);
             click(tab, tab->tabRect(0).center());
             check(info().isEmpty(), "clear tie group report");
@@ -20346,22 +20430,27 @@ $EndElements
           button("caeSwap");
           button("caeCancel");
           button("caeClose");
-          if (gapped) {
+          if (gapped || edgeTie) {
             check(!params("Constraints")["adjust"].toBool() &&
-                      params("Constraints")["tolerance"].toDouble() == .04,
+                      params("Constraints")["tolerance"].toDouble() ==
+                          (edgeTie ? .03125 : .04),
                   "keep after cancel");
             auto other = generator_input();
             other.mesh_path = "bar.msh";
             const auto kept = InputWorkflow::preview(other, {}, {});
             QFile output(dir + "/keep.i");
             const auto payload = kept.text.toUtf8();
-            check(kept.errors.isEmpty() && !payload.contains("gmp_adjust") &&
-                      payload.count("type = EqualValueConstraint") == 3 &&
-                      output.open(QIODevice::WriteOnly) &&
-                      output.write(payload) == payload.size(),
-                  "keep input " + kept.errors.join(","));
+            check(
+                kept.errors.isEmpty() && !payload.contains("gmp_adjust") &&
+                    (edgeTie
+                         ? payload.count("type = LinearNodalConstraint") == 30
+                         : payload.count("type = EqualValueConstraint") == 3) &&
+                    output.open(QIODevice::WriteOnly) &&
+                    output.write(payload) == payload.size(),
+                "keep input " + kept.errors.join(","));
             output.close();
-            mark("重启初始调整，移动十三个从面节点");
+            mark(edgeTie ? "开启初始调整，只移动两个节点"
+                         : "重启初始调整，移动十三个从面节点");
             button("caeConstraints");
             button("caeEdit");
             auto b = get("caeAdjust");
@@ -20377,9 +20466,13 @@ $EndElements
         }
         auto deck = preview_input();
         if (nodeTie)
-          check(deck.text.count("type = LinearNodalConstraint") == 24 &&
-                    deck.text.count("type = NearestNodeNumberUO") == 12 &&
-                    deck.text.count("type = Terminator") == 12 &&
+          check(deck.text.count("type = LinearNodalConstraint") ==
+                        (edgeTie ? 30 : 24) &&
+                    deck.text.contains("input = gmp_adjust") == edgeTie &&
+                    deck.text.count("type = NearestNodeNumberUO") ==
+                        (edgeTie ? 14 : 12) &&
+                    deck.text.count("type = Terminator") ==
+                        (edgeTie ? 14 : 12) &&
                     !deck.text.contains("gmp_lm_") &&
                     !deck.text.contains("EqualValueConstraint") &&
                     !deck.text.contains("gmp_covered") &&
@@ -20519,10 +20612,11 @@ $EndElements
                     .contains("节点到面"),
                 "job method");
         if (partialTie)
-          check(qobject_cast<QLabel *>(get("caeMixedOrder"))
-                    ->text()
-                    .contains("绑定 8，未绑定 5"),
-                "job coverage");
+          check(
+              qobject_cast<QLabel *>(get("caeMixedOrder"))
+                  ->text()
+                  .contains(edgeTie ? "绑定 10，未绑定 3" : "绑定 8，未绑定 5"),
+              "job coverage");
         if (gapped)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
@@ -20579,14 +20673,16 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - a - b) < 1e-15,
                     "mixed Z displacement");
             }
-            check(std::abs(peakQ - frame * (nodeTie      ? 9.64530468782e-9
-                                            : partialTie ? 1.48289341523e-8
-                                                         : 3.059263e-9)) <
-                          1e-14 &&
-                      std::abs(peakF - frame * (nodeTie      ? 3.75342565890e-9
-                                                : partialTie ? 5.33561982107e-9
-                                                             : 1.2649455e-9)) <
-                          1e-14,
+            const double qRef = edgeTie      ? 6.07074243957e-9
+                                : nodeTie    ? 9.64530468782e-9
+                                : partialTie ? 1.48289341523e-8
+                                             : 3.059263e-9;
+            const double fRef = edgeTie      ? 2.89748575031e-9
+                                : nodeTie    ? 3.75342565890e-9
+                                : partialTie ? 5.33561982107e-9
+                                             : 1.2649455e-9;
+            check(std::abs(peakQ - frame * qRef) < 1e-14 &&
+                      std::abs(peakF - frame * fRef) < 1e-14,
                   QString("mixed amplitude %1 %2 %3")
                       .arg(frame)
                       .arg(peakQ)
@@ -20594,7 +20690,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                nodeTie      ? "E05Y"
+                edgeTie      ? "E05Z"
+                : nodeTie    ? "E05Y"
                 : tieSets    ? "E05W"
                 : partialTie ? "E05V"
                 : gapped     ? "E05U"
@@ -20760,6 +20857,14 @@ $EndElements
                     bond["adjust"].toBool(),
                 "MCP tie data");
           if (partialTie) {
+            if (edgeTie) {
+              check(bond["tolerance"].toVariant().toDouble() == .03125,
+                    "MCP edge tolerance");
+              qInfo("E05Z PASS 10 tied 3 free, 30 equations, 14 guards, "
+                    "adjustment and retained offset, reload and MCP");
+              qInfo("cae_ui_e05_edge_tie PASS");
+              return;
+            }
             check(!bond.contains("tolerance"), "MCP default tolerance");
             if (nodeTie) {
               qInfo("E05Y PASS node method, saved and reloaded, tolerance, "

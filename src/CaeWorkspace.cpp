@@ -3118,7 +3118,7 @@ class CaeWorkspace : public QObject {
     for (auto c : {law, mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
     struct TieCache {
-      bool nodal = false;
+      QVariantMap params;
       QStringList names;
       MooseInputGenerator::Input::MixedOrder layout;
     };
@@ -3178,9 +3178,14 @@ class CaeWorkspace : public QObject {
         return;
       }
       const QStringList names{a->currentText(), b->currentText()};
-      if (cache->names != names || cache->nodal != nodal) {
-        cache->nodal = nodal;
-        cache->layout = mixedOrderMesh(w->mesh_snapshot_, names, nodal);
+      QVariantMap options{{"adjust", adjust->isChecked()},
+                          {"tie_method", methods.value(method->currentIndex())}};
+      if (tolMode->currentIndex())
+        options["tolerance"] = tolerance->text();
+      const auto key = nodal ? options : QVariantMap{};
+      if (cache->names != names || cache->params != key) {
+        cache->params = key;
+        cache->layout = mixedOrderMesh(w->mesh_snapshot_, names, nodal, options);
         cache->names = names;
       }
       const auto &pair = cache->layout;
@@ -3189,9 +3194,6 @@ class CaeWorkspace : public QObject {
       else if (pair.tie.isEmpty())
         notice("当前求解映射需要一阶主面和二阶从面。");
       else {
-        QVariantMap options{{"adjust",adjust->isChecked()}, {"tie_method", methods.value(method->currentIndex())}};
-        if (tolMode->currentIndex())
-          options["tolerance"] = tolerance->text();
         const TiePosition position(pair, options);
         if (position.error.isEmpty() && !pair.tie_bound.isEmpty()) {
           boundNodes->setText(QString("绑定节点 (%1)").arg(pair.tie_nodes));

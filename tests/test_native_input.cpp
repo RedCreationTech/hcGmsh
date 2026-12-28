@@ -1031,6 +1031,30 @@ int main(int argc, char** argv) {
           auto off = InputWorkflow::preview(pair, again.text, {});
           CHECK(off.errors.empty() && !off.text.contains("gmp_tie_") &&
                 !off.text.contains("gmp_id_"));
+          auto edge = nodal;
+          auto &map = edge.mixed_order;
+          map.tie_projection_limit = .03;
+          map.tie_edge_nodes = 1;
+          map.tie_transform = {"    x_function = 'x-0.03'"};
+          auto &fields = edge.entries.last().params;
+          fields["adjust"] = true;
+          fields["tolerance"] = .03;
+          auto moved = InputWorkflow::preview(edge, {}, {});
+          CHECK(moved.errors.empty() && moved.text.contains("gmp_adjust") &&
+                moved.text.count("type = LinearNodalConstraint") == 3);
+          fields["tolerance"] = .029;
+          CHECK(InputWorkflow::preview(edge, {}, {})
+                    .errors.join("")
+                    .contains("重新计算节点投影"));
+          fields["tolerance"] = .03;
+          fields["adjust"] = false;
+          CHECK(InputWorkflow::preview(edge, {}, {})
+                    .errors.join("")
+                    .contains("重新计算节点投影"));
+          map.tie_projection_adjust = false;
+          auto held = InputWorkflow::preview(edge, {}, {});
+          CHECK(held.errors.empty() && !held.text.contains("gmp_adjust") &&
+                held.text.count("type = LinearNodalConstraint") == 3);
           n.tie_indices[3] = 1;
           CHECK(!InputWorkflow::preview(nodal, {}, {}).errors.empty());
           n.tie_indices[3] = 0;

@@ -155,7 +155,8 @@ inline double overlap(Polygon p, const Polygon &clip, const Point &normal,
 
 struct Sample {
   Point point;
-  bool active;
+  double value; // Classification (0/1) or translation along a single axis.
+  Sample(const Point &p, double v) : point(p), value(v) {}
 };
 // ParsedGenerateSideset tests the vertex average. Build a spatial decision
 // tree from classified centroids, or from nodes for the initial adjustment.
@@ -165,12 +166,12 @@ inline QString selector(std::vector<Sample> &samples, size_t begin, size_t end,
   Point lo = samples[begin].point, hi = lo;
   bool same = true;
   for (size_t i = begin + 1; i < end; ++i) {
-    same &= samples[begin].active == samples[i].active;
+    same &= samples[begin].value == samples[i].value;
     lo = lo.cwiseMin(samples[i].point);
     hi = hi.cwiseMax(samples[i].point);
   }
   if (same)
-    return samples[begin].active ? "1" : "0";
+    return QString::number(samples[begin].value, 'g', 17);
   int axis = 0;
   (hi - lo).maxCoeff(&axis);
   auto x = [&](size_t i) { return samples[i].point[axis]; };
@@ -226,7 +227,7 @@ inline bool classify(const Patch &main, const Patch &secondary,
     Point center = Point::Zero();
     for (auto &v : p)
       center += v;
-    samples.push_back({center / double(p.size()) + gap * normal, active});
+    samples.emplace_back(center / double(p.size()) + gap * normal, active);
   }
   if (bound.empty()) {
     layout.error = "主从面没有可绑定的投影区域";
@@ -234,7 +235,7 @@ inline bool classify(const Patch &main, const Patch &secondary,
   }
   if (bound.size() == moved.size() &&
       std::all_of(samples.begin(), samples.end(),
-                  [](const auto &s) { return s.active; }))
+                  [](const auto &s) { return s.value; }))
     return true;
   layout.tie_selector = selector(samples, 0, samples.size(), eps);
   if (layout.tie_selector.isEmpty())
@@ -341,35 +342,65 @@ inline bool solverIndices(const QString &path,
          file.readLine().trimmed() == "$EndElements";
 }
 
-inline bool projectNodes(const Patch &main, const Point &normal,
-                         const std::map<size_t, Point> &xyz, double eps,
-                         double gap, std::set<size_t> &moved,
+// The closest point of a bounded planar patch can be on an edge or at
+// its endpoint. Distinct equidistant projections need explicit disambiguation.
+inline bool projectNodes(const Patch &main, const Point &shift,
+                         std::map<size_t, Point> &xyz, double eps,
+                         std::set<size_t> &moved,
+                         std::map<size_t, Point> &original,
                          MooseInputGenerator::Input::MixedOrder &layout) {
-  for (const auto &f : main.faces)
-    if (polygon(f, xyz, normal, eps).empty())
-      return false;
   std::set<size_t> bound;
   std::vector<Sample> samples;
   double nearest = std::numeric_limits<double>::infinity();
-  for (auto id : moved) {
-    auto &p = xyz.at(id);
-    QMap<quint64, double> weights;
+  auto at = [&](const Point &p) {
     for (const auto &f : main.faces) {
-      weights = interpolate(f, p, xyz, eps);
+      auto weights = interpolate(f, p, xyz, eps);
       if (!weights.empty())
-        break;
+        return weights;
     }
-    samples.push_back({p, !weights.empty()});
+    return QMap<quint64, double>{};
+  };
+  for (auto id : moved) {
+    Point &p = xyz.at(id);
+    const Point before = p + shift;
+    auto weights = at(p);
     if (weights.empty()) {
-      layout.tie_free.insert(id);
+      double best = std::numeric_limits<double>::infinity();
+      Point target = p;
+      bool ambiguous = false;
       for (const auto &[edge, _] : main.edges) {
         const Point a = xyz.at(edge.first), d = xyz.at(edge.second) - a;
         const double t = std::clamp((p - a).dot(d) / d.squaredNorm(), 0., 1.);
-        nearest = std::min(nearest, (p - a - d * t).norm());
+        const Point q = a + d * t;
+        double distance = (p - q).norm();
+        if (distance < best - eps) {
+          target = q;
+          best = distance;
+          ambiguous = false;
+        } else if (std::abs(distance - best) <= eps &&
+                   (q - target).norm() > eps)
+          ambiguous = true;
       }
-      continue;
+      double distance = std::hypot(best, layout.tie_gap);
+      if (distance > layout.tie_projection_limit) {
+        nearest = std::min(nearest, distance);
+        layout.tie_free.insert(id);
+        samples.emplace_back(before, false);
+        continue;
+      }
+      if (ambiguous || (weights = at(target)).empty()) {
+        layout.error = "主面边缘投影不唯一或无法插值，请检查分区";
+        return false;
+      }
+      p = target;
+      ++layout.tie_edge_nodes;
     }
+    if (!layout.tie_projection_adjust)
+      p = before;
+    if ((before - p).norm() > eps)
+      original.emplace(id, before);
     bound.insert(id);
+    samples.emplace_back(p, true);
     layout.tie_weights.insert(id, weights);
     auto save = [&](size_t tag) {
       const auto &pt = xyz.at(tag);
@@ -387,14 +418,7 @@ inline bool projectNodes(const Patch &main, const Point &normal,
     return false;
   }
   if (!layout.tie_free.isEmpty()) {
-    layout.tie_nearest_free = std::hypot(nearest, gap);
-    // Use the same classification with and without initial adjustment.
-    if (gap)
-      for (auto id : bound)
-        samples.push_back({xyz.at(id) + gap * normal, true});
-    if (gap)
-      for (auto id : layout.tie_free)
-        samples.push_back({xyz.at(id) + gap * normal, false});
+    layout.tie_nearest_free = nearest;
     layout.tie_selector = selector(samples, 0, samples.size(), eps);
     if (layout.tie_selector.isEmpty())
       return false;
@@ -404,6 +428,7 @@ inline bool projectNodes(const Patch &main, const Point &normal,
 }
 
 inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
+                        const QVariantMap &options,
                         const std::map<size_t, int> &owner,
                         MooseInputGenerator::Input::MixedOrder &layout) {
   std::vector<size_t> ids;
@@ -460,8 +485,24 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
     xyz.at(id) -= shift;
   if (!sign)
     return false;
+  layout.tie_default_tolerance =
+      (nodal ? .05 : .1) * main.lengthSum / main.facets;
+  layout.tie_gap = std::abs(gap);
+  std::map<size_t, Point> original;
   if (nodal) {
-    if (!projectNodes(main, normal, xyz, eps, gap, moved, layout))
+    for (const auto &f : main.faces)
+      if (polygon(f, xyz, normal, eps).empty())
+        return false;
+    bool valid = false;
+    double limit = options.value("tolerance", layout.tie_default_tolerance)
+                       .toDouble(&valid);
+    if (!valid || !std::isfinite(limit) || limit < 0) {
+      layout.error = "绑定位置容差必须是非负有限数";
+      return false;
+    }
+    layout.tie_projection_adjust = options.value("adjust", true).toBool();
+    layout.tie_projection_limit = limit;
+    if (!projectNodes(main, shift, xyz, eps, moved, original, layout))
       return false;
   } else if ((!main.coveredBy(secondary, xyz, eps) ||
               !secondary.coveredBy(main, xyz, eps)) &&
@@ -471,47 +512,74 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
     layout.tie_bound.insert(id);
   for (auto id : layout.tie_free)
     xyz.at(id) += shift;
-  layout.tie_default_tolerance =
-      (nodal ? .05 : .1) * main.lengthSum / main.facets;
-  layout.tie_gap = std::abs(gap);
   layout.tie_nodes = int(moved.size());
-  if (!gap)
-    return true;
+  if (nodal && layout.tie_edge_nodes) {
+    if (original.empty())
+      return true;
+    // ParsedNodeTransformGenerator evaluates all axes at the original
+    // coordinates, for every mesh node. Include the zero-motion nodes.
+    moved.clear();
+    for (const auto &[id, before] : original)
+      moved.insert(id);
+    for (int axis = 0; axis < 3; ++axis) {
+      std::vector<Sample> deltas;
+      bool changed = false;
+      for (const auto &[id, point] : xyz) {
+        const Point &old = moved.count(id) ? original.at(id) : point;
+        double delta = point[axis] - old[axis];
+        changed |= delta != 0;
+        deltas.emplace_back(old, delta);
+      }
+      if (!changed)
+        continue;
+      QString delta = selector(deltas, 0, deltas.size(), eps);
+      if (delta.isEmpty()) {
+        layout.tie_adjust_error = "无法区分边缘调整节点与其他网格节点";
+        return true;
+      }
+      layout.tie_transform << QString("    %1_function = '(%1)+(%2)'")
+                                  .arg(QString("xyz").mid(axis, 1), delta);
+    }
+  } else {
+    if (!gap || (nodal && !layout.tie_projection_adjust))
+      return true;
 
-  // MOOSE applies the expression to the whole file mesh, before adding
-  // midpoints. Prove that the selection slab contains only secondary nodes.
-  for (const auto &[id, p] : xyz)
-    if (!moved.count(id) && !layout.tie_free.contains(id) &&
-        !(std::abs(normal.dot(p - second)) > 4 * eps)) {
-      layout.tie_adjust_error = "从面附近存在其他节点，无法单独调整初始位置";
-      return true;
+    // MOOSE applies the expression to the whole file mesh, before adding
+    // midpoints. Prove that the selection slab contains only secondary nodes.
+    for (const auto &[id, p] : xyz)
+      if (!moved.count(id) && !layout.tie_free.contains(id) &&
+          !(std::abs(normal.dot(p - second)) > 4 * eps)) {
+        layout.tie_adjust_error = "从面附近存在其他节点，无法单独调整初始位置";
+        return true;
+      }
+    auto num = [](double v) { return QString::number(v, 'g', 17); };
+    QStringList terms;
+    const QString axes = "xyz";
+    for (int i = 0; i < 3; ++i)
+      if (normal[i] != 0)
+        terms << QString("(%1-(%2))*(%3)")
+                     .arg(axes.mid(i, 1), num(second[i]), num(normal[i]));
+    QString condition =
+        QString("abs(%1)<%2").arg(terms.join('+'), num(2 * eps));
+    if (!layout.tie_free.isEmpty()) {
+      std::vector<Sample> nodes;
+      for (auto id : moved)
+        nodes.push_back({xyz.at(id) + shift, true});
+      for (auto id : layout.tie_free)
+        nodes.push_back({xyz.at(id), false});
+      QString subset = selector(nodes, 0, nodes.size(), eps);
+      if (subset.isEmpty()) {
+        layout.tie_adjust_error = "无法区分绑定与未绑定的从面节点";
+        return true;
+      }
+      condition = "(" + condition + ") & (" + subset + ")";
     }
-  auto num = [](double v) { return QString::number(v, 'g', 17); };
-  QStringList terms;
-  const QString axes = "xyz";
-  for (int i = 0; i < 3; ++i)
-    if (normal[i] != 0)
-      terms << QString("(%1-(%2))*(%3)")
-                   .arg(axes.mid(i, 1), num(second[i]), num(normal[i]));
-  QString condition = QString("abs(%1)<%2").arg(terms.join('+'), num(2 * eps));
-  if (!layout.tie_free.isEmpty()) {
-    std::vector<Sample> nodes;
-    for (auto id : moved)
-      nodes.push_back({xyz.at(id) + shift, true});
-    for (auto id : layout.tie_free)
-      nodes.push_back({xyz.at(id), false});
-    QString subset = selector(nodes, 0, nodes.size(), eps);
-    if (subset.isEmpty()) {
-      layout.tie_adjust_error = "无法区分绑定与未绑定的从面节点";
-      return true;
-    }
-    condition = "(" + condition + ") & (" + subset + ")";
+    for (int i = 0; i < 3; ++i)
+      if (shift[i] != 0)
+        layout.tie_transform
+            << QString("    %1_function = 'if(%2,%1-(%3),%1)'")
+                   .arg(axes.mid(i, 1), condition, num(shift[i]));
   }
-  for (int i = 0; i < 3; ++i)
-    if (shift[i] != 0)
-      layout.tie_transform << QString("    %1_function = 'if(%2,%1-(%3),%1)'")
-                                  .arg(axes.mid(i, 1), condition,
-                                       num(shift[i]));
 
   namespace m = gmsh::model::mesh;
   gmsh::vectorpair faces;

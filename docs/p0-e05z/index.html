@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05Z · 节点到面边缘投影与初始调整 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05Z</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05Z · 节点到面边缘投影与初始调整</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05Z.mp4", "sha256": "9ccde1ac3c2f5a6e8920b990b8761dd5f4e88adb60c55c74d3aae7fe392f6558", "groups": [{"id": "edge_tie", "title": "节点到面边缘投影与初始调整", "start": 0.0}], "rows": [{"id": "E05Z-01", "group": "edge_tie", "title": "相互作用模块，新建绑定约束 Bond", "start": 0.0, "end": 3.95}, {"id": "E05Z-02", "group": "edge_tie", "title": "先选上部实体的底面作为主面", "start": 3.95, "end": 6.35}, {"id": "E05Z-03", "group": "edge_tie", "title": "再选下部实体的顶面作为从面", "start": 6.35, "end": 8.95}, {"id": "E05Z-04", "group": "edge_tie", "title": "交换主从面，让较粗的一阶面作主面", "start": 8.95, "end": 11.35}, {"id": "E05Z-05", "group": "edge_tie", "title": "面到面要求沿单元边界，改选节点到面", "start": 11.35, "end": 13.75}, {"id": "E05Z-06", "group": "edge_tie", "title": "默认容差内两个外伸节点投到角点", "start": 13.75, "end": 16.75}, {"id": "E05Z-07", "group": "edge_tie", "title": "指定略小于边缘距离的容差，八个节点绑定", "start": 16.75, "end": 19.65}, {"id": "E05Z-08", "group": "edge_tie", "title": "恰好等于边缘距离，十个节点绑定", "start": 19.65, "end": 22.05}, {"id": "E05Z-09", "group": "edge_tie", "title": "取消初始调整，保留两个节点的偏移", "start": 22.05, "end": 24.8}, {"id": "E05Z-10", "group": "edge_tie", "title": "绿色显示十个绑定节点", "start": 24.8, "end": 27.2}, {"id": "E05Z-11", "group": "edge_tie", "title": "黄色显示三个未绑定节点", "start": 27.2, "end": 32.7}, {"id": "E05Z-12", "group": "edge_tie", "title": "在二阶实体曲面上创建压力", "start": 32.7, "end": 36.3}, {"id": "E05Z-13", "group": "edge_tie", "title": "选择顶部受压面 Roof", "start": 36.3, "end": 38.7}, {"id": "E05Z-14", "group": "edge_tie", "title": "总力设为一百牛，按初始面积换算", "start": 38.7, "end": 42.8}, {"id": "E05Z-15", "group": "edge_tie", "title": "保存重开，检查绑定与载荷", "start": 42.8, "end": 46.0}, {"id": "E05Z-16", "group": "edge_tie", "title": "复查主面与从面，取消临时交换", "start": 46.0, "end": 48.4}, {"id": "E05Z-17", "group": "edge_tie", "title": "开启初始调整，只移动两个节点", "start": 48.4, "end": 53.95}, {"id": "E05Z-18", "group": "edge_tie", "title": "创建完整分析作业，指定求解程序", "start": 53.95, "end": 56.35}, {"id": "E05Z-19", "group": "edge_tie", "title": "复核节点到面、编号检查与求解设置", "start": 56.35, "end": 58.75}, {"id": "E05Z-20", "group": "edge_tie", "title": "提交混阶作业，监控两秒加载过程", "start": 58.75, "end": 62.05}, {"id": "E05Z-21", "group": "edge_tie", "title": "查看初始帧和两个加载增量", "start": 62.05, "end": 68.05}, {"id": "E05Z-22", "group": "edge_tie", "title": "下部支座反力约七十九牛", "start": 68.05, "end": 70.45}, {"id": "E05Z-23", "group": "edge_tie", "title": "检查横向合力接近零", "start": 70.45, "end": 72.85}, {"id": "E05Z-24", "group": "edge_tie", "title": "回到竖向反力，核对半载和满载", "start": 72.85, "end": 76.9}, {"id": "E05Z-25", "group": "edge_tie", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 76.9, "end": 81.4}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "b398b91afca68f1c1d264ed01ae9fc79633cdbea3e8a1b1712dd0c44b69a272f", "cues": [[0.1, 1.51, "新建绑定约束"], [4.05, 5.47, "先选上部底面"], [6.45, 7.79, "再选下部顶面"], [9.05, 10.26, "交换主从面"], [11.45, 12.96, "切换到节点到面"], [13.85, 15.27, "两点投到角点"], [16.85, 18.96, "缩小容差，只绑定八点"], [19.75, 21.79, "达到临界值，绑定十点"], [22.15, 24.17, "取消调整，保留偏移"], [24.9, 26.49, "绿色为绑定节点"], [27.3, 28.99, "黄色为未绑定节点"], [32.8, 33.9, "新建压力"], [36.4, 37.76, "选择顶部曲面"], [38.8, 40.95, "输入一百牛，按面积换算"], [42.9, 44.0, "保存重开"], [46.1, 48.11, "检查绑定，取消交换"], [48.5, 50.18, "调整两个外伸节点"], [54.05, 55.77, "创建完整分析作业"], [56.45, 57.8, "确认绑定数量"], [58.85, 60.81, "提交作业，监控求解"], [62.15, 63.56, "查看三帧结果"], [68.15, 69.95, "支座反力约七十九牛"], [70.55, 72.17, "横向合力接近零"], [72.95, 74.84, "核对半载和满载反力"], [77.0, 79.24, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"edge_tie": "<h1 id=\"e05z--节点到面边缘投影与初始调整\">E05Z · 节点到面边缘投影与初始调整<\/h1>\n<p>主面 Lower 宽 0.71875 m，从面 Upper 宽 1 m。网格标签 25 和 28 的横坐标都是 0.75 m，距主面最近的两个角点各 0.03125 m。两组工况使用同一份<a href=\"bar.msh\">网格<\/a>。材料、分析步、支座与幅值已预设。<\/p>\n<h2 id=\"对照实录\">对照实录<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作与预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05Z-01\">01～05<\/a><\/td>\n<td>相互作用 → 创建约束 → 绑定。选择 Upper、Lower，再交换为 Lower 主面、Upper 从面。主面轮廓跨过从面单元，选择节点到面。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-06\">06～08<\/a><\/td>\n<td>默认容差包含两个外伸节点。指定 0.0312499 m 时绑定 8 个、未绑定 5 个。改为 0.03125 m，恰好包含这两个节点，绑定 10 个、未绑定 3 个。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-09\">09～11<\/a><\/td>\n<td>关闭初始调整，检查绿色绑定节点 1、2、3、4、9、10、12、14、25、28 和黄色未绑定节点 21、22、26。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-12\">12～16<\/a><\/td>\n<td>在 Roof 上以 Ramp 施加总力 100 N，保存重开。编辑 Bond，临时交换主从面后取消。保留原位输入供独立复测。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-17\">17～20<\/a><\/td>\n<td>重新启用初始调整，保存重开，核对作业摘要，提交并等待完成。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-21\">21～24<\/a><\/td>\n<td>查看初始、半载、满载三帧。顶面为曲面，压力按实际面积折算，竖向合力按投影面积计算，满载支座竖向反力约 78.95 N。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05Z-25\">25<\/a><\/td>\n<td>独立进程执行 MCP 只读自测。另用桌面接口读回约束、载荷及作业。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"实算复核\">实算复核<\/h2>\n<p>根据 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm\">Abaqus 绑定约束手册<\/a>，节点到面按最近点计算距离，包含等于容差的节点。主面内按形函数插值，主面外取最近的边或端点，法向间隙也计入距离。等距且投影位置不同会阻止生成输入。开启调整时检查调整后的单元雅可比行列式。原始网格文件不变。<\/p>\n<table>\n<thead>\n<tr>\n<th>工况<\/th>\n<th>求解输入<\/th>\n<th>三帧结果<\/th>\n<th>支座反力<\/th>\n<th>求解摘要<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>调整两个从节点<\/td>\n<td><a href=\"model.i\">model.i<\/a><\/td>\n<td><a href=\"field.e\">field.e<\/a><\/td>\n<td><a href=\"history.csv\">history.csv<\/a><\/td>\n<td><a href=\"solver.txt\">solver.txt<\/a><\/td>\n<\/tr>\n<tr>\n<td>保留初始偏移<\/td>\n<td><a href=\"keep/model.i\">keep/model.i<\/a><\/td>\n<td><a href=\"keep/field.e\">keep/field.e<\/a><\/td>\n<td><a href=\"keep/history.csv\">keep/history.csv<\/a><\/td>\n<td><a href=\"keep/solver.txt\">keep/solver.txt<\/a><\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>在各自目录里使用配套 bar.msh 运行 <code>hc_moose-opt -i model.i<\/code>，需支持 PJFNK、SMP 和 MUMPS。录像展示启用调整的提交，保留偏移工况另用命令行执行。两组均通过 SSH 在 138 上单进程运行，未走 LIMS。原始求解输出 model_field_exodus.e 和 model_history_csv.csv 分别按表内文件名归档。<\/p>\n<p>在仓库或验收包根目录，使用安装了 numpy、netCDF4 的 Python 运行 <code>python3 -B tests/verify_edge_tie.py<\/code>。脚本复核 14 个节点编号、30 条位移约束、两组内部节点集和三个时刻的场值。比较两份结果应仅有两个节点横坐标改变 −0.03125 m。检查位移差、界面传力、自由端残力及支座平衡。保留偏移时计入偏移向量与界面节点力形成的力矩。位移容限 10⁻¹⁵ m，力和力矩容限分别为 10⁻⁶ N、10⁻⁶ N·m。详见<a href=\"checks.txt\">检查记录<\/a>。<\/p>\n<p>两组实算的满载竖向反力均为 78.94811514 N。保留偏移时，界面力相对投影点产生的 Y 向力矩为 −0.90254137 N·m，调整后为零。另以加长主边的预检样件检查边中点的两端插值权重各为 0.5，并检查过大调整造成无效单元时能否拦截。<\/p>\n<p>本轮验证单对平行平面、小应变混阶实体和两处角点投影。任意曲面、多对绑定、非线性和 Windows 与 Abaqus 双端操作一致性仍待验证。MCP 读取工程定义，节点场和传力由独立脚本检查。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>
