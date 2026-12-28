@@ -1411,6 +1411,30 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
     }
   }
   if (!tie.isEmpty()) {
+    // Build the result sets from the solved sidesets. Exodus renumbers
+    // points, so the original MSH tags cannot be used as result row IDs.
+    for (auto name : {"gmp_tied", "gmp_untied"})
+      if (layout.sides.contains(name) ||
+          input.mesh_snapshot.group_names(0).contains(name))
+        return "绑定内部节点集名称冲突 " + QString(name);
+    mesh += QString("  [gmp_trace]\n    type = NodeSetsFromSideSetsGenerator\n"
+                    "    input = %1\n  []\n")
+                .arg(previous);
+    previous = "gmp_trace";
+    auto nodeSet = [&](const QString &name, const QString &included,
+                       const QString &excluded) {
+      mesh += QString("  [%1]\n    type = ParsedGenerateNodeset\n"
+                      "    input = %2\n    new_nodeset_name = %1\n"
+                      "    included_nodesets = %3\n")
+                  .arg(name, previous, quote(included));
+      if (!excluded.isEmpty())
+        mesh += "    excluded_nodesets = " + quote(excluded) + "\n";
+      mesh += "    expression = 1\n    enable_jit = false\n  []\n";
+      previous = name;
+    };
+    nodeSet("gmp_tied", selected.last(), {});
+    if (!layout.tie_free.isEmpty())
+      nodeSet("gmp_untied", tie.last(), selected.last());
     const QStringList lower{"gmp_main", "gmp_secondary"};
     for (int i = 0; i < 2; ++i) {
       mesh += QString("  [%1]\n    type = LowerDBlockFromSidesetGenerator\n"

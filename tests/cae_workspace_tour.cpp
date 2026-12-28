@@ -182,7 +182,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "mixed_balance",
                               "tied_balance",
                               "gap_balance",
-                              "partial_balance"}[scenario],
+                              "partial_balance",
+                              "tie_sets"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -214,7 +215,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 113   ? "E05V"
+      qInfo().noquote() << (scenario == 114   ? "E05W"
+                            : scenario == 113 ? "E05V"
                             : scenario == 112 ? "E05U"
                             : scenario == 111 ? "E05T"
                             : scenario == 110 ? "E05S"
@@ -378,7 +380,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
   const bool gapped = scenario == 112;
-  const bool partialTie = scenario == 113;
+  const bool tieSets = scenario == 114;
+  const bool partialTie = scenario == 113 || tieSets;
   const bool tied = scenario == 111 || gapped || partialTie;
   const bool mixed = scenario == 110 || tied;
   if (partialTie) {
@@ -19883,11 +19886,12 @@ $EndElements
     };
     if (scenario == 108 || mixed) {
       const auto solver =
-          qEnvironmentVariable(partialTie ? "GMP_E05_PARTIAL_SOLVER"
-                               : gapped   ? "GMP_E05_GAP_SOLVER"
-                               : tied     ? "GMP_E05_TIE_SOLVER"
-                               : mixed    ? "GMP_E05_MIXED_SOLVER"
-                                          : "GMP_E05_SOLVER");
+          qEnvironmentVariable(tieSets      ? "GMP_E05_TIE_SETS_SOLVER"
+                               : partialTie ? "GMP_E05_PARTIAL_SOLVER"
+                               : gapped     ? "GMP_E05_GAP_SOLVER"
+                               : tied       ? "GMP_E05_TIE_SOLVER"
+                               : mixed      ? "GMP_E05_MIXED_SOLVER"
+                                            : "GMP_E05_SOLVER");
       check(QFileInfo(solver).isExecutable(), "missing test solver");
       set_active_app_profile("hc_moose-opt", false);
       const auto project = dir + "/Balance.gmp.yaml";
@@ -20315,9 +20319,10 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                partialTie ? "E05V"
-                : gapped   ? "E05U"
-                           : "E05T");
+                tieSets      ? "E05W"
+                : partialTie ? "E05V"
+                : gapped     ? "E05U"
+                             : "E05T");
         }
         auto plot = [&](QString title, QString name) {
           mark(title);
@@ -20335,8 +20340,128 @@ $EndElements
           plot("一阶平面竖向反力也约四十四牛", "support_z_f");
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
         }
-        button("caeBack");
-        button("caeClose");
+        if (tieSets) {
+          auto chooseList = [&](QString id, QString name) {
+            auto list = qobject_cast<QListWidget *>(get(id));
+            auto values = list->findItems(name, Qt::MatchExactly);
+            check(values.size() == 1 && !values.first()->isHidden(),
+                  id + " " + name);
+            list->scrollToItem(values.first());
+            click(list->viewport(),
+                  list->visualItemRect(values.first()).center());
+          };
+          auto kind = [&](QString name) {
+            chooseList("resultGroupKind", name);
+          };
+          auto pick = [&](QString name) {
+            chooseList("resultGroupItems", name);
+          };
+          QFile trace(dir + "/sets.csv");
+          check(trace.open(QIODevice::WriteOnly), "trace open");
+          QTextStream csv(&trace);
+          csv.setRealNumberPrecision(17);
+          csv << "selection,frame,x,y,z,ux,uy,uz\n";
+          auto sample = [&](QString name, int expected) {
+            wait(650);
+            viewer_->geom_->Update();
+            auto grid = viewer_->geom_->GetOutput();
+            auto disp = grid->GetPointData()->GetArray("disp");
+            check(grid->GetNumberOfPoints() == expected &&
+                      grid->GetNumberOfVerts() == expected &&
+                      grid->GetNumberOfCells() == expected && disp &&
+                      disp->GetNumberOfComponents() == 3,
+                  name + QString(" points %1 verts %2 disp %3")
+                             .arg(grid->GetNumberOfPoints())
+                             .arg(grid->GetNumberOfVerts())
+                             .arg(bool(disp)));
+            for (int i = 0; i < expected; ++i) {
+              double x[3];
+              grid->GetPoint(i, x);
+              check(std::abs(x[2]) < 1e-10 &&
+                        (expected == 13 || (x[0] > .5) == (expected == 5)),
+                    name + " coordinates");
+              csv << name << ',' << viewer_->current_time_step_index();
+              for (double v : x)
+                csv << ',' << v;
+              for (int j = 0; j < 3; ++j)
+                csv << ',' << disp->GetComponent(i, j);
+              csv << '\n';
+            }
+            csv.flush();
+          };
+          mark("工具，显示组，创建，选择节点");
+          auto create = findChild<QAction *>("actionCreateDisplayGroup");
+          check(create && create->isEnabled(), "create display group");
+          create->trigger();
+          wait();
+          kind("节点");
+          mark("内部集，打开视口高亮");
+          chooseList("resultGroupMethod", "内部集");
+          auto highlight = [&](int count) {
+            auto actors = viewer_->renderer_->GetActors();
+            actors->InitTraversal();
+            int found = 0;
+            while (auto actor = actors->GetNextActor()) {
+              auto color = actor->GetProperty()->GetColor();
+              if (std::abs(color[1] - .18) > .001 ||
+                  std::abs(color[2] - .55) > .001 || actor->GetPickable())
+                continue;
+              auto mesh = vtkPolyData::SafeDownCast(
+                  actor->GetMapper()->GetInputDataObject(0, 0));
+              check(mesh && mesh->GetNumberOfVerts() == count &&
+                        mesh->GetNumberOfCells() == count,
+                    "internal preview geometry");
+              ++found;
+            }
+            check(found == int(count > 0),
+                  "internal preview count " + QString::number(found));
+          };
+          auto high = get("resultGroupHighlight");
+          click(high, {9, high->height() / 2});
+          pick("gmp_tied");
+          wait(1200);
+          highlight(8);
+          mark("替换为八个绑定节点");
+          button("resultGroupOp0");
+          sample("bound", 8);
+          mark("高亮外伸端，替换为五个未绑定节点");
+          pick("gmp_untied");
+          wait(1000);
+          highlight(5);
+          click(high, {9, high->height() / 2});
+          wait(450);
+          highlight(0);
+          button("resultGroupOp0");
+          sample("free", 5);
+          mark("另存为显示组 FreeEnd");
+          button("resultGroupSave");
+          input("resultGroupName", "FreeEnd");
+          button("groupNameOK");
+          mark("添加绑定组，合并为十三个节点");
+          pick("gmp_tied");
+          button("resultGroupOp1");
+          sample("both", 13);
+          mark("切换到半载，重新调用 FreeEnd");
+          viewer_->time_slider_->setValue(1);
+          wait(800);
+          kind("显示组");
+          pick("FreeEnd");
+          button("resultGroupOp0");
+          sample("saved", 5);
+          mark("恢复全部，核对完整结果");
+          kind("全部");
+          button("resultGroupOp0");
+          wait(800);
+          check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
+                "restore all");
+          button("resultGroupDismiss");
+          qInfo("E05W PASS highlight 8/5/clear, result node sets 8+5, union, "
+                "half load saved set "
+                "and restore");
+        } else {
+          button("caeBack");
+          button("caeClose");
+        }
         module(10);
         bridge();
         auto request = scope();
@@ -20359,6 +20484,11 @@ $EndElements
                 "MCP tie data");
           if (partialTie) {
             check(!bond.contains("tolerance"), "MCP default tolerance");
+            if (tieSets) {
+              qInfo("E05W PASS original MCP faces Upper / Lower and load");
+              qInfo("cae_ui_e05_tie_sets PASS");
+              return;
+            }
             qInfo("E05V PASS matched subset, GUI node lists, reload and MCP "
                   "original boundary");
             qInfo("cae_ui_e05_partial_balance PASS");

@@ -22516,6 +22516,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_moving_groups", [this, dir] { run_cae_contract(dir, 88); }, this});
   steps.append({"cae_ui_e06_cell_vectors", [this, dir] { run_cae_contract(dir, 89); }, this});
   steps.append({"cae_ui_e06_shell_probe", [this, dir] { run_cae_contract(dir, 96); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_TIE_SETS_SOLVER"))
+    steps.append({"cae_ui_e05_tie_sets", [this, dir] { run_cae_contract(dir, 114); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_PARTIAL_SOLVER"))
     steps.append({"cae_ui_e05_partial_balance", [this, dir] { run_cae_contract(dir, 113); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_GAP_SOLVER"))

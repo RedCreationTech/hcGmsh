@@ -958,8 +958,20 @@ int main(int argc, char** argv) {
                 partial.text.count("secondary_boundary = gmp_covered") == 3 &&
                 partial.text.contains("included_boundaries = Upper") &&
                 partial.text.contains("sidesets = gmp_covered"));
-          CHECK(!InputWorkflow::preview(tied, partial.text, {})
-                     .text.contains("gmp_covered"));
+          CHECK(partial.text.count("type = NodeSetsFromSideSetsGenerator") ==
+                    1 &&
+                partial.text.count("type = ParsedGenerateNodeset") == 2 &&
+                partial.text.contains("included_nodesets = gmp_covered") &&
+                partial.text.contains("included_nodesets = Upper") &&
+                partial.text.contains("excluded_nodesets = gmp_covered"));
+          auto complete = InputWorkflow::preview(tied, partial.text, {});
+          CHECK(complete.errors.isEmpty() &&
+                !complete.text.contains("gmp_covered") &&
+                !complete.text.contains("gmp_untied") &&
+                complete.text.contains("new_nodeset_name = gmp_tied"));
+          layout.sides["gmp_tied"] = {2};
+          CHECK(!InputWorkflow::preview(subset, {}, {}).errors.empty());
+          layout.sides.remove("gmp_tied");
           auto &fields = subset.entries.last().params;
           fields["tolerance"] = ".25";
           CHECK(InputWorkflow::preview(subset, {}, {})
@@ -989,6 +1001,8 @@ int main(int argc, char** argv) {
         CHECK(untied.errors.empty() &&
               !untied.text.contains("EqualValueConstraint") &&
               !untied.text.contains("gmp_lm_") &&
+              !untied.text.contains("gmp_tied") &&
+              !untied.text.contains("gmp_trace") &&
               !untied.text.contains("LowerDBlockFromSidesetGenerator"));
         tied.entries.last().params["tie_method"] = "node";
         CHECK(InputWorkflow::preview(tied, {}, {})

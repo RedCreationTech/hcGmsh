@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05V · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05W · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -467,6 +467,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 先用 cae_session_get 确认工程，再用 cae_model_read 分别检查 Constraints、Loads 和 Jobs。核对 Bond 使用面到面、主面 Lower、从面 Upper，位置容差使用计算默认值。只读报告作业及版本。若能访问本次生成的 model.i，检查三个分量是否均使用覆盖区域 gmp_covered。
 
 [外伸样件](p0-e05v/verification.md) 的原从面有 13 个节点，覆盖区 8 个，外伸区 5 个。MCP 读取的是原始面定义。仅凭 Upper 这个名称无法判断全部节点是否受约束。两组编号可在[区域检查](p0-e05v/index.html#E05V-09)核对，传力应按独立脚本复核。
+
+**核对结果中的绑定内部集（E05W）**
+
+> 请用 cae_session_get 和 cae_model_read 确认当前会话、绑定的主从面、载荷与作业。若有本次求解的场文件访问权限，核对 gmp_tied 和 gmp_untied 两个节点集是否互斥、合并后是否等于 Upper。用坐标对照原网格，不要沿用原网格编号。没有结果文件时请注明只能核对定义。
+
+[查看结果显示组](p0-e05w/index.html#E05W-23) · [独立核验](p0-e05w/verification.md)。本轮保留 54 个 MCP 工具，内部集的坐标与位移由独立脚本读取，模型读回接口不返回场文件的节点集。
+
 
 
 

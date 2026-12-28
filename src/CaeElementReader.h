@@ -133,6 +133,15 @@ private:
     for (unsigned i = 0; blocks && i < blocks->GetNumberOfBlocks(); ++i)
       if (auto grid = vtkUnstructuredGrid::SafeDownCast(blocks->GetBlock(i)))
         mixedDisplacement(grid);
+    // Native vertex sets need the same merged vector as the solid blocks.
+    // The solver emits disp_* and disp_*_f separately even for node sets.
+    if (!GetGenerateImplicitNodeIdArray() && GetNumberOfNodeSetArrays())
+      for (unsigned i = 1; i < data->GetNumberOfBlocks(); ++i) {
+        auto sets = vtkMultiBlockDataSet::SafeDownCast(data->GetBlock(i));
+        for (unsigned j = 0; sets && j < sets->GetNumberOfBlocks(); ++j)
+          if (auto grid = vtkUnstructuredGrid::SafeDownCast(sets->GetBlock(j)))
+            mixedDisplacement(grid);
+      }
     if (!sections && rows.empty() && nodes.empty() && !GetGenerateImplicitNodeIdArray())
       return ok;
     if (sections) {

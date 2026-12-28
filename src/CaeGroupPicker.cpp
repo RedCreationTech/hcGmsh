@@ -1,4 +1,5 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeElementReader.h"
 #include "CaeNodePick.h"
 #include "CaeViewports.h"
 #include <cmath>
@@ -13,6 +14,7 @@
 #include <vtkPointPicker.h>
 #include <vtkPolyData.h>
 #include <vtkPolyDataMapper.h>
+#include <vtkWarpVector.h>
 
 namespace gmp {
 namespace {
@@ -349,6 +351,59 @@ void CaeViewports::previewGroup(VtkViewer *v, const Members &items) {
     auto fields = output ? output->GetFieldData() : nullptr;
     auto nodes = fields ? fields->GetArray("__gmp_pick_node") : nullptr;
     auto cells = fields ? fields->GetArray("__gmp_pick_cell") : nullptr;
+    if (!odb && v->reader_ &&
+        (items.contains("T:gmp_tied") || items.contains("T:gmp_untied"))) {
+      // Preview may include nodes outside the current display group. Read
+      // only the selected vertex sets, without disturbing the live reader.
+      vtkNew<CaeElementReader> preview;
+      preview->SetFileName(v->reader_->GetFileName());
+      preview->ApplyDisplacementsOff();
+      preview->UpdateInformation();
+      for (int i = 0; i < preview->GetNumberOfElementBlockArrays(); ++i)
+        preview->SetObjectStatus(vtkExodusIIReader::ELEM_BLOCK, i, 0);
+      for (int i = 0; i < preview->GetNumberOfNodeSetArrays(); ++i)
+        preview->SetObjectStatus(
+            vtkExodusIIReader::NODE_SET, i,
+            items.contains("T:" +
+                           QString::fromUtf8(preview->GetNodeSetArrayName(i))));
+      const bool warp = v->deform_enable_ && v->deform_enable_->isChecked() &&
+                        v->deform_vector_;
+      if (warp) {
+        preview->SetTimeStep(v->current_time_step_index());
+        preview->SetAllArrayStatus(vtkExodusIIReader::NODAL, 1);
+      }
+      vtkNew<vtkCompositeDataGeometryFilter> geometry;
+      geometry->SetInputConnection(preview->GetOutputPort());
+      geometry->Update();
+      auto subset = geometry->GetOutput();
+      vtkNew<vtkWarpVector> deformed;
+      if (warp) {
+        auto key = v->deform_vector_->currentData().toString().toUtf8();
+        auto array = subset->GetPointData()->GetArray(key.constData());
+        if (array && array->GetNumberOfComponents() == 3) {
+          deformed->SetInputData(subset);
+          deformed->SetScaleFactor(v->deform_scale_->value());
+          deformed->SetInputArrayToProcess(
+              0, 0, 0, vtkDataObject::FIELD_ASSOCIATION_POINTS,
+              key.constData());
+          deformed->Update();
+          subset = vtkPolyData::SafeDownCast(deformed->GetOutput());
+        }
+      }
+      if (subset && subset->GetNumberOfPoints() > 0) {
+        vtkNew<vtkPolyDataMapper> mapper;
+        mapper->SetInputData(subset);
+        mapper->ScalarVisibilityOff();
+        groupPreview = vtkSmartPointer<vtkActor>::New();
+        groupPreview->SetMapper(mapper);
+        groupPreview->PickableOff();
+        groupPreview->GetProperty()->SetPointSize(15);
+        groupPreview->GetProperty()->SetColor(1., .18, .55);
+        groupPreview->SetUserMatrix(v->actor_->GetMatrix());
+        v->renderer_->AddActor(groupPreview);
+        redraw = true;
+      }
+    }
     if (odb && grid && nodes && cells && cells->GetNumberOfComponents() == 2 &&
         grid->GetNumberOfPoints() == nodes->GetNumberOfTuples() &&
         grid->GetNumberOfCells() == cells->GetNumberOfTuples()) {

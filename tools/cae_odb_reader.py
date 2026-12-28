@@ -161,7 +161,11 @@ def mesh(odb):
 
 def display_nodes(assembly, nodes):
     # Preserve file order, including nodes not referenced by any element.
-    owners, labels, sets = [], [], {}
+    owners, labels, sets, internal = [], [], {}, {}
+
+    def catalog(group):
+        return internal if getattr(group, "isInternal", False) else sets
+
     for owner, part in assembly.instances.items():
         check_cancel()
         owners.append(owner)
@@ -169,7 +173,7 @@ def display_nodes(assembly, nodes):
         for name, group in getattr(part, "nodeSets", {}).items():
             values = [n.label for n in group.nodes if (owner, n.label) in nodes]
             if values:
-                sets[owner + "." + name] = {owner: values}
+                catalog(group)[owner + "." + name] = {owner: values}
     for name, group in getattr(assembly, "nodeSets", {}).items():
         check_cancel()
         names, arrays = group.instanceNames, group.nodes
@@ -185,8 +189,10 @@ def display_nodes(assembly, nodes):
             if values:
                 selected.setdefault(owner, []).extend(values)
         if selected:
-            sets[name if name not in sets else "ASSEMBLY." + name] = selected
-    return dict(node_owners=owners, node_labels=labels, node_sets=sets)
+            target = catalog(group)
+            target[name if name not in target else "ASSEMBLY." + name] = selected
+    return dict(node_owners=owners, node_labels=labels, node_sets=sets,
+                internal_node_sets=internal)
 
 
 def display_elements(odb, blocks, cells, types):
