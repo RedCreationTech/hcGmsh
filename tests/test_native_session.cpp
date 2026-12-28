@@ -193,6 +193,7 @@ int main(int argc, char** argv) {
       if (QString(tool) == "cae_sketch_edit") {
         CHECK(fields.contains("sketch_id") && !fields.contains("depth"));
         const auto props = item.toObject()["inputSchema"].toObject()["properties"].toObject();
+        CHECK(props["regenerate"].toObject()["type"] == "boolean" && !fields.contains("regenerate"));
         CHECK(props.contains("dry_run") && props["operations"].toObject()["maxItems"] == 64);
       }
       found = true;

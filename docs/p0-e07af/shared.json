@@ -1,0 +1,240 @@
+{
+  "draw": {
+    "name": "Shared",
+    "entities": [
+      {
+        "type": "rectangle",
+        "points": [
+          [
+            -50,
+            -25
+          ],
+          [
+            50,
+            25
+          ]
+        ]
+      }
+    ]
+  },
+  "parts": [
+    {
+      "name": "Upper",
+      "depth": 5
+    },
+    {
+      "name": "Lower",
+      "depth": -3
+    }
+  ],
+  "widen": [
+    {
+      "op": "replace",
+      "entity_id": 1,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            -60,
+            -25
+          ],
+          [
+            60,
+            -25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 2,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            60,
+            -25
+          ],
+          [
+            60,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 3,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            60,
+            25
+          ],
+          [
+            -60,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 4,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            -60,
+            25
+          ],
+          [
+            -60,
+            -25
+          ]
+        ]
+      }
+    }
+  ],
+  "miss": [
+    {
+      "op": "replace",
+      "entity_id": 1,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            10,
+            -25
+          ],
+          [
+            130,
+            -25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 2,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            130,
+            -25
+          ],
+          [
+            130,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 3,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            130,
+            25
+          ],
+          [
+            10,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 4,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            10,
+            25
+          ],
+          [
+            10,
+            -25
+          ]
+        ]
+      }
+    }
+  ],
+  "recover": [
+    {
+      "op": "replace",
+      "entity_id": 1,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            -55,
+            -25
+          ],
+          [
+            55,
+            -25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 2,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            55,
+            -25
+          ],
+          [
+            55,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 3,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            55,
+            25
+          ],
+          [
+            -55,
+            25
+          ]
+        ]
+      }
+    },
+    {
+      "op": "replace",
+      "entity_id": 4,
+      "geometry": {
+        "type": "line",
+        "points": [
+          [
+            -55,
+            25
+          ],
+          [
+            -55,
+            -25
+          ]
+        ]
+      }
+    }
+  ]
+}

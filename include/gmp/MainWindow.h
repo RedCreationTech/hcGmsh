@@ -142,6 +142,7 @@ class MainWindow : public QMainWindow {
   void open_instance_command(QTreeWidgetItem* item);
   std::function<void(QTreeWidgetItem*)> instance_command_;
   std::function<bool(QTreeWidgetItem*, const SketchDocument&, double)> regenerate_part_;
+  std::function<QJsonObject(QTreeWidgetItem*, const SketchDocument&, bool)> regenerate_sketch_;
   void setup_part_operations(QVBoxLayout* center, QVBoxLayout* tools);
   std::function<bool(bool)> face_sketch_exit_;
   void run_part_ui_contract(bool beam, const QString& dir, int batchB = 0);
@@ -152,7 +153,7 @@ class MainWindow : public QMainWindow {
   QString sketch_before_edit_;
   QAction* create_part_action_ = nullptr;
   void run_native_model_session_contract();
-  enum class NativeTour { Prism, Sketch, SketchEdit };
+  enum class NativeTour { Prism, Sketch, SketchEdit, SketchRebuild };
   void run_native_prism_contract(NativeTour mode);
   ModelChange create_thermal_prism();
   InputWorkflow::Preview preview_input() const;

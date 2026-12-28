@@ -305,8 +305,9 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [E07AA](p0-e07aa/verification.md) 两模型三作业的公共历史变量筛选、场输出联动及列表扩展。归档文件复算通过，跨单位同步见 E07AB，原生 ODB 与双端仍待核。
 - [E07AB](p0-e07ab/verification.md) 归档时间换算、场图与 XY 双向同步、窄视口返回和 MCP 通过。分钟和小时仅有 CTest，原生 ODB 与双端取点待核。
 - [E07AC](p0-e07ac/verification.md) 侧栏图标及顶部快捷操作，空白工程创建和另存。macOS 定向通过，Windows 高缩放复核见 E01 第 133 项。
-- [E07AD](p0-e07ad/verification.md) 原生草图、续画与拉伸。定向核对 49 项工具、桌面编辑权、闭环、BREP 体积及保存重开。MCP 约束与既有图元替换见 E07AE，待 Windows 复核与特征重建。
-- [E07AE](p0-e07ae/verification.md) 50 项工具，新增按编号编辑草图，已核对双孔板九项约束、参考尺寸联动与手工接手。Windows 与 Abaqus 待 E01 第 150 项复核。关联特征重建、面上加工、样条相切与参数方程待补。
+- [E07AD](p0-e07ad/verification.md) 原生草图、续画与拉伸。定向核对 49 项工具、桌面编辑权、闭环、BREP 体积及保存重开。MCP 约束与既有图元替换见 E07AE，共享草图重建见 E07AF，待 Windows 复核。
+- [E07AE](p0-e07ae/verification.md) 50 项工具，新增按编号编辑草图，已核对双孔板九项约束、参考尺寸联动与手工接手。Windows 与 Abaqus 待 E01 第 150 项复核。共享草图重建见 E07AF。面上加工、样条相切与参数方程待补。
+- [E07AF](p0-e07af/verification.md) 已验共享草图、正反向拉伸与后继切分，单版本更新、预演、失败撤销及重开通过。双端复核见 E01 第 151 项。复杂历史、多体域重绑与失败保留待补。
 - 待验客户多实例装配、非毫米源文件、INP 重复指派的双端差异、复合截面与完整分析定义、混合宏撤销和更多交互命令、独立多服务和云端实投、Windows 与同版 Abaqus 的菜单、焦点、提示及错误恢复对照。
 
 ## 三、对标判据与验收边界
@@ -357,6 +358,10 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E07AE / TASK-025 | 联动半径、冲突回滚、交换驱动与保存重开 | 待录 | [00:14.15～00:28.35](p0-e07ae/index.html#E07AE-05) | [复测](p0-e07ae/verification.md) | 通过 | 待核 | 待签 |
 | E07AE / TASK-025 | 桌面修改尺寸、参考与驱动模式和撤销 | 待录 | [00:28.35～00:38.45](p0-e07ae/index.html#E07AE-09) | [复测](p0-e07ae/verification.md) | 通过 | 待核 | 待签 |
 | E07AE / TASK-025 | 拉伸体积和已关联草图保护 | 待录 | [00:38.45～00:43.00](p0-e07ae/index.html#E07AE-12) | [复测](p0-e07ae/verification.md) | 通过 | 待核 | 待签 |
+| E07AF / TASK-025 | 共享矩形、两次拉伸与中面切分 | 待录 | [00:00.00～00:16.05](p0-e07af/index.html#E07AF-01) | [复测](p0-e07af/verification.md) | 通过 | 待核 | 待签 |
+| E07AF / TASK-025 | 默认保护、预演及在进度框取消 | 待录 | [00:16.05～00:27.45](p0-e07af/index.html#E07AF-05) | [复测](p0-e07af/verification.md) | 通过 | 待核 | 待签 |
+| E07AF / TASK-025 | 一次提交、切分失败、两板撤销与回读 | 待录 | [00:27.45～00:38.85](p0-e07af/index.html#E07AF-08) | [复测](p0-e07af/verification.md) | 通过 | 待核 | 待签 |
+| E07AF / TASK-025 | 修正后重建和保存重开 | 待录 | [00:38.85～00:46.90](p0-e07af/index.html#E07AF-11) | [复测](p0-e07af/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 三向扰动百万六面体，选部件并确认 | 待录 | [00:00.00～00:28.15](p0-e04ae/index.html#E04AE-01) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 核对长宽比及最短边超限编号 | 待录 | [00:28.15～00:38.20](p0-e04ae/index.html#E04AE-04) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |
 | E04AE / TASK-014 | 复核内部变形单元及雅可比行列式 | 待录 | [00:38.20～00:46.10](p0-e04ae/index.html#E04AE-07) | [复测](p0-e04ae/verification.md) | 通过 | 待核 | 待签 |

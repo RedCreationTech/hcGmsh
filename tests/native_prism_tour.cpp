@@ -95,7 +95,7 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
   allow_model_writes_->setChecked(true);
   const bool filming = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   const QString clip = qEnvironmentVariable("GMP_SCREENSHOT_DIR") +
-                       (mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
+                       (mode == NativeTour::SketchRebuild ? "/rebuild" : mode == NativeTour::SketchEdit ? "/edit" : sketch ? "/sketch" : "/native");
   QTimer recorder;
   QPoint pointer(-30, -30);
   QElapsedTimer clock;
@@ -143,6 +143,204 @@ void MainWindow::run_native_prism_contract(NativeTour mode) {
         if (tool.toObject()["name"] == name)
           found = true;
       check(found, "missing MCP tool " + name);
+    }
+    if (mode == NativeTour::SketchRebuild) {
+      const QString edit = "cae_sketch_edit";
+      QFile input(":/examples/mcp/shared.json");
+      check(input.open(QIODevice::ReadOnly), "missing shared example");
+      const auto data = QJsonDocument::fromJson(input.readAll()).object();
+      const auto id = write(draw, data["draw"].toObject())["sketch_id"].toString();
+      auto readObject = [&](QString key) {
+        auto args = scope;
+        args["object_id"] = key;
+        auto objects = call("cae_model_read", args)["objects"].toArray();
+        check(!key.isEmpty() && objects.size() == 1 &&
+                  objects.first().toObject()["object_id"] == key, "MCP object " + key);
+        return objects.first().toObject();
+      };
+      auto request = [&](QString key) {
+        return QJsonObject{{"sketch_id", id}, {"operations", data[key]},
+                           {"regenerate", true}};
+      };
+      write(edit, request("widen"), "SKETCH_NOT_LINKED");
+      step("画一百乘五十毫米的矩形，核对四条边和草图编号");
+      QStringList parts, features;
+      for (auto input : data["parts"].toArray()) {
+        auto args = input.toObject();
+        args["sketch_id"] = id;
+        auto result = write(extrude, args);
+        parts << result["part_id"].toString();
+        features << result["feature_id"].toString();
+        check(readObject(features.last())["params"].toObject()["sketch"] == "Shared",
+              "unlinked extrusion");
+      }
+      check(parts.size() == 2 && parts[0] != parts[1], "missing shared parts");
+      step("共用一张草图，向上拉伸五毫米，向下拉伸三毫米");
+      auto click = [&](QWidget *widget, QPoint p) {
+        const auto global = widget->mapToGlobal(p);
+        pointer = mapFromGlobal(global);
+        for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+          QMouseEvent e(type, p, global, Qt::LeftButton,
+                        type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton,
+                        Qt::NoModifier);
+          QApplication::sendEvent(widget, &e);
+        }
+        flush();
+      };
+      auto button = [&](QString name) {
+        for (auto btn : findChildren<QAbstractButton *>(name))
+          if (btn->isVisible() && btn->isEnabled()) {
+            click(btn, btn->rect().center());
+            return;
+          }
+        check(false, "missing " + name);
+      };
+      button("cellPartition");
+      auto list = findChild<QListWidget *>("partitionMethods");
+      check(list && list->isVisible() && list->item(0), "partition dialog");
+      hold(700);
+      click(list->viewport(), list->visualItemRect(list->item(0)).center());
+      button("suggestPlane");
+      step("选择下板，按最长方向推荐中面，预览切分位置");
+      button("createPartition");
+      auto last = find_root_item("Features")->child(2);
+      check(last, "missing partition");
+      features << model_tree_adapter_->id_for_item(last).toString();
+      auto params = [&](QString key) { return readObject(key)["params"].toObject(); };
+      auto cells = params(parts.last())["cell_groups"].toString();
+      check(params(features.last())["type"] == "Partition" &&
+                cells.split(' ', Qt::SkipEmptyParts).size() == 2,
+            "lower plate split");
+      step("确认切分，记录两个体域名称和三个特征编号");
+      auto revision = [&]() { return call("cae_session_get", {}).value("model_revision").toInteger(); };
+      auto snapshot = [&]() {
+        QJsonArray objects;
+        for (const auto &key : QStringList{id} + parts + features)
+          objects.append(readObject(key));
+        return QJsonObject{{"revision", revision()}, {"objects", objects},
+                           {"dirty", project_dirty_},
+                           {"mesh", viewer_->current_file()},
+                           {"files", QJsonArray::fromStringList(
+                                QDir(QFileInfo(project_path_).dir().filePath("features"))
+                                    .entryList(QDir::Files))}};
+      };
+      check(save_project(project_path_), "save pre-edit state");
+      const auto baseline = snapshot();
+      auto args = request("widen");
+      args.remove("regenerate");
+      write(edit, args, "SKETCH_IN_USE");
+      args["regenerate"] = "true";
+      write(edit, args, "INVALID_FIELD");
+      auto open = request("widen");
+      open["operations"] = QJsonArray{data["widen"].toArray().first()};
+      auto broken = write(edit, open, "REGENERATION_FAILED");
+      check(broken["failed_feature_id"] == features.first() &&
+                broken["error"].toString().contains("未闭合"), "open base");
+      check(snapshot() == baseline, "default guard");
+      qInfo("E07AF PASS explicit opt-in, open profile rejected, no orphan files");
+      step("未明确允许重建时拒绝写入，保留当前草图和部件");
+      auto validate = [&](QJsonObject reply, int width) {
+        auto results = reply["regeneration"].toArray();
+        check(results.size() == 2, "missing histories");
+        for (int i = 0; i < 2; ++i) {
+          auto row = results[i].toObject();
+          QJsonArray chain{features[i]};
+          if (i)
+            chain.append(features.last());
+          check(row["part_id"] == parts[i] && row["feature_ids"].toArray() == chain &&
+                    row["cells"] == i + 1 && (!i || row["shared_interfaces"].toInt() > 0) &&
+                    std::abs(row["volume"].toDouble() - width * 50 * (i ? 3 : 5)) < 1e-5,
+                "unexpected replay " + QString::fromUtf8(QJsonDocument(row).toJson()));
+        }
+      };
+      auto preview = request("widen");
+      preview["dry_run"] = true;
+      validate(write(edit, preview), 120);
+      check(snapshot() == baseline, "preview changed source or left temporary files");
+      step("预演宽度一百二十毫米，核对两条历史和体积，工程保持原状");
+      bool cancelled = false;
+      QTimer cancel;
+      connect(&cancel, &QTimer::timeout, this, [&] {
+        auto btn = findChild<QPushButton *>("cancelRegeneration");
+        if (btn && btn->isVisible() && btn->isEnabled()) {
+          cancel.stop();
+          btn->click();
+          cancelled = true;
+        }
+      });
+      cancel.start(5);
+      write(edit, request("widen"), "REGENERATION_CANCELLED");
+      cancel.stop();
+      check(cancelled && snapshot() == baseline, "cancelled replay leaked");
+      step("取消重新生成，原草图、部件和预览网格均保持不变");
+      auto send = request("widen");
+      for (const auto &key : scope.keys())
+        send[key] = scope.value(key);
+      const auto prior = revision();
+      send["request_id"] = "shared-width";
+      send["expected_revision"] = prior;
+      auto changed = call(edit, send);
+      validate(changed, 120);
+      check(project_dirty_ && revision() == prior + 1 &&
+                call(edit, send)["replayed"].toBool() &&
+                revision() == prior + 1, "not one revision");
+      auto verify = [&](int width) {
+        auto entities = readObject(id)["sketch"].toObject()["entities"].toArray();
+        check(entities.size() == 4 &&
+                  entities[0].toObject()["points"].toArray()[1].toArray()[0] == width / 2,
+              "sketch width");
+        for (int i = 0; i < 2; ++i) {
+          auto part = params(parts[i]);
+          const auto path = part["brep"].toString();
+          check(QFileInfo::exists(part["mesh"].toString()) &&
+                    params(features[i ? 2 : 0])["brep"] == path, "feature path");
+#ifdef GMP_ENABLE_GMSH_GUI
+          BRep_Builder builder;
+          TopoDS_Shape solid;
+          check(BRepTools::Read(solid, path.toUtf8().constData(), builder), "reread body");
+          GProp_GProps props;
+          BRepGProp::VolumeProperties(solid, props);
+          check(std::abs(props.Mass() - width * 50 * (i ? 3 : 5)) < 1e-5, "body volume");
+          qInfo("E07AF PASS width %d part %d BREP %.6f mm3", width, i, props.Mass());
+#endif
+        }
+        auto current = params(parts.last())["cell_groups"].toString().split(' ');
+        auto original = cells.split(' ');
+        current.sort();
+        original.sort();
+        check(current == original && params(features.last())["shared_interfaces"].toInt() > 0,
+              "unstable cells or disconnected mesh");
+      };
+      verify(120);
+      step("一次提交更新上下两板，实体体积分别为三万和一万八千立方毫米");
+      const auto stable = snapshot();
+      send["request_id"] = "stale-width";
+      call(edit, send, "REVISION_CONFLICT");
+      auto failed = write(edit, request("miss"), "REGENERATION_FAILED");
+      check(failed["failed_feature_id"] == features.last() &&
+                snapshot() == stable, "failed partition did not roll back " + failed["error"].toString());
+      qInfo().noquote() << "E07AF PASS rollback" << failed["failed_feature"] << failed["error"];
+      step("将轮廓移出切面，定位下板切分失败，两个部件一并回滚");
+      verify(120);
+      step("读回原实体、体域编号和共节点界面，核对无临时文件残留");
+      validate(write(edit, request("recover")), 110);
+      verify(110);
+      step("恢复居中并改宽为一百一十毫米，两条特征历史重建成功");
+      check(save_project(project_path_) && load_project(project_path_), "reopen");
+      auto reopened = call("cae_session_get", {});
+      scope["session_id"] = reopened["session_id"];
+      scope["project_uuid"] = reopened["project_uuid"];
+      verify(110);
+      model_tree_->setCurrentItem(model_tree_adapter_->item_for_id(core::ObjectId(parts.last())));
+      module_tabs_->setCurrentIndex(1);
+      flush();
+      step("保存重开，核对原编号、两块实体和切分结果");
+      allow_model_writes_->setChecked(false);
+      server.closeWriteChannel();
+      check(server.waitForFinished(), "MCP process exit");
+      qInfo("E07AF PASS MCP linked sketch, two parts, three features, dry run, cancel, one revision, replay, stale request, rollback, recovery, shared interface, reopen");
+      qInfo("native_sketch_rebuild_contract PASS");
+      return;
     }
     if (mode == NativeTour::SketchEdit) {
       const QString edit = "cae_sketch_edit";

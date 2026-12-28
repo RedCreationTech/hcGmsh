@@ -1,0 +1,18 @@
+native_sketch_rebuild_contract
+E07AF PASS explicit opt-in, open profile rejected, no orphan files
+E07AF PASS width 120 part 0 BREP 30000.000000 mm3
+E07AF PASS width 120 part 1 BREP 18000.000000 mm3
+E07AF PASS rollback QJsonValue(string, Partition cell-1) QJsonValue(string, 切分拓扑改变，请复核原体域)
+E07AF PASS width 120 part 0 BREP 30000.000000 mm3
+E07AF PASS width 120 part 1 BREP 18000.000000 mm3
+E07AF PASS width 110 part 0 BREP 27500.000000 mm3
+E07AF PASS width 110 part 1 BREP 16500.000000 mm3
+E07AF PASS width 110 part 0 BREP 27500.000000 mm3
+E07AF PASS width 110 part 1 BREP 16500.000000 mm3
+E07AF PASS MCP linked sketch, two parts, three features, dry run, cancel, one revision, replay, stale request, rollback, recovery, shared interface, reopen
+native_sketch_rebuild_contract PASS
+100% tests passed out of 1
+E07AF PASS stdio 2025-03-26 50 tools
+cae_sketch_draw ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'entities'] GUI_REQUIRED
+cae_part_extrude ['depth', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_sketch_edit ['expected_revision', 'project_uuid', 'request_id', 'session_id', 'sketch_id', 'operations'] GUI_REQUIRED

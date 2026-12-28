@@ -18,7 +18,7 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07ae/E07AE.mp4">E07AE　MCP 草图约束与桌面尺寸编辑</a><small><a href="p0-e07ae/index.html" aria-label="E07AE 分章播放">分章播放</a></small></span><span><a href="p0-e04af/E04AF.mp4">E04AF　分析检查与高亮筛选</a><small><a href="p0-e04af/index.html" aria-label="E04AF 分章播放">分章播放</a></small></span><span><a href="p0-e07ad/E07AD.mp4">E07AD　MCP 草图与拉伸</a><small><a href="p0-e07ad/index.html" aria-label="E07AD 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e07af/E07AF.mp4">E07AF　共享草图与特征重建</a><small><a href="p0-e07af/index.html" aria-label="E07AF 分章播放">分章播放</a></small></span><span><a href="p0-e07ae/E07AE.mp4">E07AE　MCP 草图约束与桌面尺寸编辑</a><small><a href="p0-e07ae/index.html" aria-label="E07AE 分章播放">分章播放</a></small></span><span><a href="p0-e04af/E04AF.mp4">E04AF　分析检查与高亮筛选</a><small><a href="p0-e04af/index.html" aria-label="E04AF 分章播放">分章播放</a></small></span></nav>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -34,7 +34,7 @@ Get-ChildItem -LiteralPath $bin -Filter &#39;gmp*.exe&#39;
 py -3 .\tools\e01_package_check.py &quot;$bin&quot; | Tee-Object -FilePath .\E01-mcp.txt
 if ($LASTEXITCODE -ne 0) { throw &#39;请保留完整错误输出和构建编号&#39; }
 Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory $bin</code></pre>
-<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 50 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit、基本拉伸 cae_part_extrude、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 <a href="MCP跨AI会话使用手册.md">MCP 手册</a> 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
+<p>应列出 gmp_ise.exe、gmp_mcp.exe，记录两者 SHA-256。当前基线 50 个唯一工具，含原生绘制 cae_sketch_draw、编辑 cae_sketch_edit（需含可选布尔参数 regenerate）、基本拉伸 cae_part_extrude、空白工程创建 cae_project_create 与桌面另存 cae_project_save_as。工具清单与 <a href="MCP跨AI会话使用手册.md">MCP 手册</a> 第 5 节对照。进入桌面打开副本，执行“交换… → MCP 只读自测”。核对模型名、对象数、版本。切换模型再测，关闭桥接后外部读取应失败。启动失败先记下缺失的 DLL 或 Qt 插件原文、事件查看器中的应用程序错误，勿从其他安装拷贝 DLL。若独立握手通过而 GUI 失败，记录桥接地址、状态与 UI 日志，去除令牌。</p>
 <h2 id="可选复核-138-计算节点和三个历史作业">可选复核　138 计算节点和三个历史作业</h2>
 <p>在能访问 LIMS 的机器解压完整验收包，进入含 docs、tools 和 tests 的根目录，用 Python 3 执行<a href="../tools/e01_verify_runs.py">只读复核脚本</a>。将 LIMS 根地址换成实际服务地址。开发机本次使用 8200 端口，另一台机器的 127.0.0.1 指向它自己。只有能直连计算节点时才加最后的 <code>--agent</code> 参数。</p>
 <pre class="powershell"><code>python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.168.0.138:8357</code></pre>
@@ -801,6 +801,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>用 <a href="p0-e07ae/verification.md">E07AE 双孔板</a> 在 Windows 运行 MCP 示例，在 Abaqus 手工建立等效草图。按 <a href="p0-e07ae/index.html#E07AE-01">00:00.00～00:43.00</a> 修改尺寸、应用、取消冲突、撤销再拉伸。</td>
 <td>记录等半径联动、参考标注、冲突显示、连续选择和中键退出差异。两圆心间距 40 mm，最终 R8，实体体积约 22989.381 mm³。MCP 只在 GMP-ISE 端验证。</td>
 </tr>
+<tr>
+<td>151</td>
+<td>用 <a href="p0-e07af/verification.md">E07AF 共享矩形</a> 在 Windows 执行两次拉伸、下板切分、加宽、移出切面与恢复。在 Abaqus 手工复建等效下板，用 X = 0 固定基准面切分。参见 <a href="p0-e07af/index.html#E07AF-01">00:00.00～00:46.90</a>。</td>
+<td>Windows 检查 regenerate 布尔参数和预演不落盘，切分失败后体积保持 30000、18000 mm³，修复重开为 27500、16500 mm³。Abaqus 记录 Regenerate、Undo Changes 和 Keep Changes 行为差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -817,7 +822,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～150 逐行复制</td>
+<td>01～151 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1304,7 +1309,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e04af/E04AF.mp4">整片播放</a>　<a href="p0-e04af/timeline.json">时间索引</a></small></article><article><span>E07AE</span><h2>MCP 草图约束与桌面尺寸编辑</h2>
         <small>1 章　·　12 段　·　约 00:43</small>
         <p>绘制双孔板，联动两孔半径。核对预演、冲突、人工改尺寸、撤销和拉伸体积。</p><a href="p0-e07ae/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e07ae/E07AE.mp4">整片播放</a>　<a href="p0-e07ae/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e07ae/E07AE.mp4">整片播放</a>　<a href="p0-e07ae/timeline.json">时间索引</a></small></article><article><span>E07AF</span><h2>共享草图与特征重建</h2>
+        <small>1 章　·　12 段　·　约 00:47</small>
+        <p>两块板共用一张草图。预演尺寸变化，检查下板切分失败后的撤销和修正。</p><a href="p0-e07af/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e07af/E07AF.mp4">整片播放</a>　<a href="p0-e07af/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -2207,6 +2215,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e07ae/index.html">E07AE 实录</a> · <a href="p0-e07ae/verification.md">复测</a> · <a href="p0-e07ae/plate.json">双孔板参数</a></td>
 <td>50 项工具。按编号替换图元、增删约束、改驱动与参考尺寸。已验预演、冲突回滚、重开、桌面改尺寸、撤销和拉伸。</td>
 </tr>
+<tr>
+<td>E07</td>
+<td><a href="p0-e07af/index.html">E07AF 实录</a> · <a href="p0-e07af/verification.md">复测</a> · <a href="p0-e07af/shared.json">共享草图</a></td>
+<td>显式重建两板三特征。核对预演、取消、切分失败回滚、修正重开及共节点界面。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -2280,7 +2293,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E07</td>
-<td>MCP 关联草图与历史特征重建、面上加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
+<td>MCP 复杂历史与多体域重绑、失败后保留更改和抑制、面上加工、样条相切与尺寸参数方程，INP 同集重复指派的双端差异、壳及复合截面、金属塑性求解映射、完整模型关键字编辑、隐藏网格数据相邻块的冲突、其他关键字的分页与合并、循环硬化分速率曲线的双端编辑验证、超过 256 个场变量的需求确认、材料表格的双端剪贴与多行操作、XY 数据双端重启与固定表格差异、跨模型失效结果重绑、模态、频率、Riks 与基态的自动归档及实算对照、多视口谐波动画及符号图的双端核对、比例因子单元场与符号图双端对照、非时间横轴在非采样时刻的标记对照、复数张量的多块共享节点及随动坐标投影、路径与结果选项持久化、平滑边界、线性化与滤波预充及默认参数的双端核验、原生 ODB 历史位置与截面点的公共列表、场变量扩展的双端对照、原生 ODB 的单位来源、跨单位动画与等距取样的双端对照、大量视口资源上限、浮动布局重开、双端最大化按钮迁移与窗口布局、多轴、轴位置、对数分段与双端样式复核、图例外置分区与字体的双端对照、多图表及曲线符号和配色的双端复核、损伤和其他非线性材料、其他分析过程、局部方向、求解相关幅值、响应谱与功率谱密度等其余幅值、转角、前序自由位移衔接、整批释放及接触、云端资源与任务生命周期</td>
 <td>客户脱敏文件、获授权的两条独立队列及云端编号、终态、结果文件</td>
 </tr>
 </tbody>
@@ -2746,6 +2759,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-skeeditdimensions.htm">修改尺寸</a></td>
 <td>选标注、切换参考、应用、冲突提示、继续选取和中键退出。</td>
 <td><a href="p0-e07ae/verification.md">E07AE</a> 本机双孔板已验，参数管理器、方程和双端复核待补</td>
+</tr>
+<tr>
+<td>A76</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm">重新生成部件</a></td>
+<td>按历史重建，后继失败时撤销更改并保留原实体。</td>
+<td><a href="p0-e07af/verification.md">E07AF</a> 本机共享草图和切分失败回滚通过。MCP 保留更改与双端复核待补</td>
 </tr>
 </tbody>
 </table>

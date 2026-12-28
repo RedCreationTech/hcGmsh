@@ -882,9 +882,10 @@ QJsonObject McpServer::handle_tools_list() {
 
   target.remove("depth");
   target.remove("name");
-  target.insert("sketch_id", prop_str("未关联部件的独立 XY 草图 ID"));
+  target.insert("sketch_id", prop_str("XY 草图 ID。已有特征引用时需显式允许重建"));
   const auto requiredEdit = target.keys() + QStringList{"operations"};
   target.insert("dry_run", prop_bool("仅预演求解，不写回草图"));
+  target.insert("regenerate", prop_bool("已关联草图须显式传 true，按历史重建全部引用部件。配合 dry_run 预验影响范围、体积和后继特征，失败不提交。"));
   const QJsonObject editStep{
       {"type", "object"}, {"additionalProperties", false}, {"required", QJsonArray{"op"}},
       {"properties", QJsonObject{
@@ -904,7 +905,7 @@ QJsonObject McpServer::handle_tools_list() {
   target.insert("operations", QJsonObject{{"type", "array"}, {"items", editStep}, {"minItems", 1}, {"maxItems", 64}});
   tools.append(make_tool_def("cae_sketch_edit",
       "按 object_id 用 cae_model_read 读 sketch 中的编号。对同一草图按顺序替换无约束的同类单个图元、添加或移除约束、修改驱动尺寸、切换参考尺寸。"
-      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，失败整批回滚。需桌面写权限，返回求解后的 sketch。",
+      "replace 仅接受 line、circle、arc 或 spline。最后统一求解，失败整批回滚。需桌面写权限，返回求解后的 sketch。已关联时须传 regenerate=true，检查 regeneration 中的部件和特征。",
       target, requiredEdit));
 
   QJsonObject res;
@@ -1097,7 +1098,10 @@ QJsonObject McpServer::call_tool(const QString& name, const QJsonObject& args,
       name == "cae_thermal_prism" || name == "cae_mesh_generate" || name == "cae_input") {
     QJsonObject result;
     QString error;
-    if (!call_gui_bridge(name, args, &result, &error, (projectFile || name == "cae_mesh_generate" || name == "cae_part_extrude") ? 120000 : 10000)) {
+    const bool rebuild = name == "cae_sketch_edit" && args["regenerate"].toBool();
+    if (!call_gui_bridge(name, args, &result, &error,
+                         (projectFile || name == "cae_mesh_generate" ||
+                          name == "cae_part_extrude" || rebuild) ? 120000 : 10000)) {
       result = {{"ok", false}, {"code", "GUI_REQUIRED"}, {"error", error}};
     }
     if (projectFile && result["ok"].toBool())

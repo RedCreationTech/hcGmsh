@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07AE · 50 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AF · 50 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -253,7 +253,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | arc | center、radius、start_deg、end_deg，正 X 为 0°，逆时针。整圆用 circle |
 | spline | points 为 3n+1 个三次贝塞尔控制点 |
 
-坐标为 XY 平面的 `[x,y]`。每次请求至少一项，每张草图通过本接口最多绘制 512 个展开后的图元。支持新建和向未关联的独立草图追加。已有图元替换与约束求解见下文。任意面草图和切削仍需桌面操作。已关联草图的修改走桌面特征编辑与重建。遇到 `READ_ONLY`、`EDITOR_BUSY` 或 `REVISION_CONFLICT` 先核对当前会话，勿强行重试。`INVALID_ENTITY` 的 field 指出从零开始的错误位置。`EXTRUSION_FAILED` 时保留已提交的草图，可修复后重试。`SKETCH_IN_USE` 表示继续追加可能破坏已有特征。
+坐标为 XY 平面的 `[x,y]`。每次请求至少一项，每张草图通过本接口最多绘制 512 个展开后的图元。支持新建和向未关联的独立草图追加。已有图元替换与约束求解见下文。任意面草图和切削仍需桌面操作。已关联草图使用下文的显式重建流程。遇到 `READ_ONLY`、`EDITOR_BUSY` 或 `REVISION_CONFLICT` 先核对当前会话，勿强行重试。`INVALID_ENTITY` 的 field 指出从零开始的错误位置。`EXTRUSION_FAILED` 时保留已提交的草图，可修复后重试。`SKETCH_IN_USE` 表示继续追加可能破坏已有特征。
 
 ### 在同一张草图上改孔位、加约束和改尺寸
 
@@ -265,7 +265,7 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 
 1. 用 `cae_session_get` 核对工程、编辑权和能力。执行 `cae_sketch_draw` 后，给 `cae_model_read` 传会话、工程标识和 `object_id=sketch_id`。按 `objects[0].sketch.entities` 和 `constraints` 中的 `entity_id`、`constraint_id` 定位，勿把数组下标当编号。矩形展开的四条边共享 `shape_id`。
 2. 调 `cae_sketch_edit`。把示例的 `align`、`constrain`、`resize` 数组依次用作不同请求的 `operations`。每次填写最新的四个公共字段及 `sketch_id`。先用 `dry_run=true` 检查返回的 `sketch`、`closed_loops`、`open_or_branch_points`。确认版本未变，再用新请求号去掉预演标志提交，读回核对。版本变化时重新读取并确认操作。正式编辑只修改内存中的当前工程。
-3. 每批 1～64 项，按序执行，最后统一求解。每张独立 XY 草图最多 512 个图元、512 项约束。长度单位为毫米，角度为度。以下编号仅适用于示例。举例把左孔驱动半径改到 8 mm 时，合并公共字段后提交以下参数。
+3. 每批 1～64 项，按序执行，最后统一求解。每张 XY 草图最多 512 个图元、512 项约束。长度单位为毫米，角度为度。以下编号仅适用于示例。举例把左孔驱动半径改到 8 mm 时，合并公共字段后提交以下参数。
 
 ```json
 {"sketch_id":"换成实际草图编号","dry_run":true,
@@ -281,6 +281,37 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 | `remove_constraint` | 仅指定要移除的 `constraint_id`，之后按实际编号重新读取。 |
 
 `INVALID_SKETCH_EDIT` 的 `field` 指到从零起算的错误操作。`SKETCH_SOLVE_FAILED` 表示求解冲突或结果无效，检查 `conflicting_entities` 和具体提示。两者均不写入半成品。样例中的 `conflict` 专用于验证回滚，不属于正常建模步骤。桌面编辑中会返回 `EDITOR_BUSY`。先完成草图修改再拉伸，已关联特征的草图受 `SKETCH_IN_USE` 保护。
+
+### 修改已经拉伸的草图，并重建引用它的部件
+
+E07AF 保持 50 项工具。先在 `tools/list` 中确认 `cae_sketch_edit.inputSchema.properties.regenerate` 是布尔字段。只看工具数量无法区分 E07AE 和 E07AF。请同时升级桌面和 MCP 程序。
+
+**给 AI 的指令示例**
+
+> 在当前工程读取 Shared 草图。先确认它是 100 × 50 mm 的居中矩形，上板和下板都引用它，下板沿 X = 0 切分。保留相同编号，将宽度改到 120 mm，高度和中心不动。先预演重建，检查受影响的两个部件、三项特征和需要重新检查的对象。若范围与预期不同就停止。确认通过后一次提交，再读回体积、体域和版本。不另建部件，不提交求解。
+
+1. 通过 `cae_session_get` 确认模型、可写状态和版本。按对象编号读回草图，核对图元的起终点、走向和约束。用 `cae_model_read` 查询 `Features` 与 `Parts`，检查 `params.sketch`、`path_sketch`、`part` 和父特征。先处理桌面的未完成编辑与待重建特征。
+2. 取[示例数据](p0-e07af/shared.json)的 `widen` 数组作为 `operations`，将下列字段与四个公共字段合并。仅适用于样例实际编号与走向。下面四项在同一请求内更新全部边，拆开会造成轮廓未闭合。
+
+```json
+{
+  "sketch_id": "替换成实际草图编号",
+  "regenerate": true,
+  "dry_run": true,
+  "operations": [
+    {"op":"replace","entity_id":1,"geometry":{"type":"line","points":[[-60,-25],[60,-25]]}},
+    {"op":"replace","entity_id":2,"geometry":{"type":"line","points":[[60,-25],[60,25]]}},
+    {"op":"replace","entity_id":3,"geometry":{"type":"line","points":[[60,25],[-60,25]]}},
+    {"op":"replace","entity_id":4,"geometry":{"type":"line","points":[[-60,25],[-60,-25]]}}
+  ]
+}
+```
+
+3. 检查 `regeneration` 数组每项中的 `part_id`、`name`、按重建顺序排列的 `feature_ids`、`volume`（mm³）、`cells` 和 `shared_interfaces`。本例 Upper 一项特征、体积 30000，Lower 两项特征、体积 18000，两个体域之间有共节点界面。检查 `invalidated` 中需要重新检查的对象。预演会临时构造几何和网格，完成后清理，模型版本保持不变。
+4. 如果预演后的项目、版本和影响范围都符合预期，保留 `regenerate:true`，令 `dry_run:false`，换新请求号并使用原先核对的版本提交。所有关联部件合并为一次修改。按原编号读回，并按需保存。超时只可用相同参数及请求号核对重放，勿直接用新号再次提交。
+5. `SKETCH_IN_USE` 表示未显式同意重建，`SKETCH_NOT_LINKED` 表示选中的草图没有关联部件。`REGENERATION_FAILED` 应检查 `failed_feature_id`、`failed_feature` 及 `error`。失败或收到 `REGENERATION_CANCELLED` 时保留原模型。若体域无法唯一匹配、存在待处理历史或直接引用特征被抑制，先在桌面核对。MCP 未开放失败后保留更改并抑制后继的选项。
+
+[12 步实录](p0-e07af/index.html) · [复测和边界](p0-e07af/verification.md) · [自测回执](p0-e07af/checks.txt)。已验证共享矩形、两次实体拉伸与中面切分。通过 `cae_sketch_draw` 向关联草图追加图元仍受保护。
 
 **为什么此前会要求 Gmsh**
 

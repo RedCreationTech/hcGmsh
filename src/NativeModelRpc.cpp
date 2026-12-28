@@ -125,6 +125,9 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
   const auto revision = params.value("expected_revision");
   const auto operations = params.value("operations").toArray();
   const bool editSketch = method == "cae_sketch_edit";
+  const bool regenerate = editSketch && params["regenerate"].toBool();
+  if (editSketch && params.contains("regenerate") && !params["regenerate"].isBool())
+    return failure("INVALID_FIELD", "regenerate 须为布尔值", "regenerate");
   if (request.isEmpty() || request.size() > 128 || !revision.isDouble() ||
       revision.toInteger(-1) < 0 ||
       ((method == "cae_model_apply" || editSketch) && operations.isEmpty()) ||
@@ -140,7 +143,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
             QStringList{"name", "sketch_id", "entities", "dry_run"}.contains(
                 key)) &&
           !(editSketch &&
-            QStringList{"sketch_id", "operations", "dry_run"}.contains(key)) &&
+            QStringList{"sketch_id", "operations", "dry_run", "regenerate"}.contains(key)) &&
           !(method == "cae_part_extrude" &&
             QStringList{"name", "sketch_id", "depth"}.contains(key)) &&
           !(method == "cae_input" && key == "action") &&
@@ -227,6 +230,7 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         if (child_name_exists(root, name))
           return failure("DUPLICATE_NAME", name, "name");
       }
+      QTreeWidgetItem *linked = nullptr;
       SketchDocument draft;
       if (!sketchId.isEmpty()) {
         auto item = model_tree_adapter_->item_for_id(core::ObjectId(sketchId));
@@ -252,13 +256,19 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
         for (const auto &entry : collect_model_entries())
           if ((entry.kind == "Features" || entry.kind == "Parts") &&
               (entry.params.value("sketch") == name ||
-               entry.params.value("path_sketch") == name))
-            return failure("SKETCH_IN_USE",
-                           "已关联部件，请在桌面编辑特征草图或新建独立草图");
+               entry.params.value("path_sketch") == name)) {
+            if (!regenerate)
+              return failure("SKETCH_IN_USE",
+                             "已关联部件，请用 cae_sketch_edit 并显式允许 regenerate 重建");
+            linked = item;
+            break;
+          }
+        if (regenerate && !linked)
+          return failure("SKETCH_NOT_LINKED", "该草图未关联部件，请核对草图编号");
         const auto data = item->data(0, PropertyEditor::kParamsRole).toMap();
         if (data.value("plane", "XY") != "XY" ||
             !draft.from_yaml_string(data.value("data").toString()))
-          return failure("INVALID_SKETCH", "仅支持独立 XY 草图");
+          return failure("INVALID_SKETCH", "仅支持 XY 草图");
       }
       if (editSketch) {
         if (draft.entity_count() > mcp_sketch::limit ||
@@ -306,6 +316,19 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
       if (editSketch) {
         result["sketch_id"] = sketchId;
         result["sketch"] = mcp_sketch::describe(draft);
+      }
+      if (linked) {
+        if (!regenerate_sketch_)
+          return failure("GUI_REQUIRED");
+        const bool preview = params["dry_run"].toBool();
+        const auto rebuilt = regenerate_sketch_(linked, draft, preview);
+        if (!rebuilt["ok"].toBool())
+          return rebuilt;
+        result["regeneration"] = rebuilt["regeneration"];
+        result["invalidated"] = rebuilt["invalidated"];
+        if (!preview)
+          push_context_to_moose_panel();
+        return finish(result);
       }
       if (params.value("dry_run").toBool())
         return finish(result);

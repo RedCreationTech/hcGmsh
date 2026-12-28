@@ -363,7 +363,7 @@ class PartOperations final : public QWidget {
     phaseTo(Idle);
   }
   bool load(bool forReplay = false, Row *explicitPart = nullptr,
-            bool meshProperty = false) {
+            bool meshProperty = false, bool present = true) {
     orphan = false;
     auto active = explicitPart ? explicitPart : w->active_part_item();
     auto parts = rows(root("Parts"));
@@ -442,6 +442,8 @@ class PartOperations final : public QWidget {
     span = box.CornerMin().Distance(box.CornerMax());
     groups =
         tokens(d[regionDim == 3 ? "cell_groups" : "region_groups"].toString());
+    if (!present)
+      return true;
     if (v->current_file() != mesh)
       v->set_mesh_file(mesh);
     v->set_part_presentation(true);
@@ -972,6 +974,12 @@ class PartOperations final : public QWidget {
   struct Replay {
     Row *target = nullptr, *last = nullptr, *profileOwner = nullptr;
     const SketchDocument *edited = nullptr;
+    Row *linkedSketch = nullptr;
+    const SketchDocument *linkedDraft = nullptr;
+    QJsonArray parts, featureIds;
+    int featureCount = 0;
+    QStringList invalidated;
+    bool stageOnly = false, preview = false, validated = false;
     QString parentPreview;
     // Keep the whole uncommitted branch across successive reference repairs.
     QHash<QString, QVariantMap> repairs;
@@ -1415,6 +1423,9 @@ class PartOperations final : public QWidget {
       else if (replay && (baseFeature || cut)) {
         auto existing =
             tokens(dataOf(replay->target)["cell_groups"].toString());
+        if (replay->linkedSketch)
+          require(existing.size() == 1 && map.Extent() == 1,
+                  "不能唯一匹配重建前后的实体区域，请在桌面核对体域");
         if (existing.size() == 1 && map.Extent() == 1)
           name = existing.first();
       } else if (partitioning) {
@@ -1552,6 +1563,10 @@ class PartOperations final : public QWidget {
         {"shared_interfaces", interfaces}};
     QList<ModelEdit> edits;
     if (replay) {
+      if (replay->linkedSketch) {
+        replay->featureIds.append(keyOf(replay->target));
+        ++replay->featureCount;
+      }
       name = replay->target->text(0);
       if (cut)
         replay->edits << patch(replay->target, extrusionParams());
@@ -1628,6 +1643,16 @@ class PartOperations final : public QWidget {
     geo["feature"] = name;
     geo.remove("distance");
     edits << patch(r, geo);
+    if (replay && replay->linkedSketch) {
+      replay->parts.append(QJsonObject{
+          {"part_id", keyOf(r)}, {"name", r->text(0)},
+          {"feature_ids", replay->featureIds}, {"volume", after},
+          {"cells", map.Extent()}, {"shared_interfaces", interfaces}});
+      if (replay->stageOnly) {
+        replay->edits = edits;
+        return;
+      }
+    }
     Creation entry;
     if (!replay) {
       if (!canUndo())
@@ -1639,8 +1664,15 @@ class PartOperations final : public QWidget {
         if (edit.action == ModelEdit::Create)
           edit.alias = edit.kind;
     }
-    auto change = w->apply_model_edits(edits, ModelSession::Draft);
+    const bool preview = replay && replay->preview;
+    auto change = w->apply_model_edits(edits, ModelSession::Draft, preview);
     require(change.ok, change.error);
+    if (replay)
+      replay->invalidated = change.invalidated;
+    if (preview) {
+      replay->validated = true;
+      return;
+    }
     persisted = true;
     restoreMesh.clear();
     scope.keep = true;
@@ -2340,7 +2372,9 @@ class PartOperations final : public QWidget {
     }
     auto sketch = byName("Sketches", d["sketch"].toString());
     require(sketch, "加工草图已丢失");
-    if (replay->profileOwner == replay->target && replay->edited) {
+    if (replay->linkedSketch == sketch)
+      profile = *replay->linkedDraft;
+    else if (replay->profileOwner == replay->target && replay->edited) {
       profile = *replay->edited;
       replay->edits << patch(sketch, {{"data", profile.to_yaml_string()}});
     } else if (replay->repairedSketches.contains(keyOf(replay->target))) {
@@ -2395,8 +2429,10 @@ class PartOperations final : public QWidget {
     require(QStringList{"Extrude", "Revolve", "Sweep"}.contains(operation) &&
                 dataOf(r).value("base_shape", "Solid") == "Solid",
             "重新生成需要三维实体基体");
-    w->model_tree_->setCurrentItem(r);
-    require(load(true) && part() == r, "无法读取上一次保存的部件");
+    if (!plan.linkedSketch)
+      w->model_tree_->setCurrentItem(r);
+    require(load(true, r, false, !plan.linkedSketch) && part() == r,
+            "无法读取上一次保存的部件");
     if (action == "delete") {
       require(!plan.affected.contains(base),
               "请从部件菜单删除包含基本特征的整个部件");
@@ -2471,12 +2507,25 @@ class PartOperations final : public QWidget {
                           w->draft_definition_["editing_path"].toBool();
     if (operation == "Sweep") {
       auto route = byName("Sketches", dataOf(base)["path_sketch"].toString());
-      require(route && path.from_yaml_string(
-                           pathEdit ? w->active_sketch_doc_->to_yaml_string()
-                                    : dataOf(route)["data"].toString()),
-              "找不到扫掠路径");
+      if (route && route == plan.linkedSketch)
+        path = *plan.linkedDraft;
+      else
+        require(route && path.from_yaml_string(
+                             pathEdit ? w->active_sketch_doc_->to_yaml_string()
+                                      : dataOf(route)["data"].toString()),
+                "找不到扫掠路径");
       if (pathEdit)
         plan.edits << patch(route, {{"data", path.to_yaml_string()}});
+    }
+    if (sketch == plan.linkedSketch) {
+      source = plan.linkedDraft;
+      QSet<int> closed;
+      for (const auto &loop : source->closed_loops())
+        for (int edge : loop)
+          closed.insert(edge);
+      require(!closed.empty() && closed.size() == source->entity_count() &&
+                  sketch_junctions(*source).empty(),
+              "实体轮廓未闭合或含分支，请检查端点");
     }
     if (!source) {
       require(original.from_yaml_string(dataOf(sketch)["data"].toString()),
@@ -2543,6 +2592,107 @@ class PartOperations final : public QWidget {
       }
     }
   }
+  // A shared sketch is one edit. Stage every dependent history and publish
+  // only once, with the final part's kernel model still current. The same
+  // path validates a preview, including the model transaction and mesh.
+  QJsonObject regenerateLinked(Row *sketch, const SketchDocument &draft,
+                               bool preview) {
+    if (phase != Idle || replay || failed || failureDialog->isVisible() ||
+        showingRelations || dialog)
+      return {{"ok", false}, {"code", "EDITOR_BUSY"},
+              {"error", "请先完成部件操作或处理上一次重建失败"}};
+    Replay plan;
+    plan.session = w->model_session_.session_id();
+    plan.revision = w->model_session_.revision();
+    plan.linkedSketch = sketch;
+    plan.linkedDraft = &draft;
+    plan.preview = preview;
+    plan.edits << patch(sketch, {{"data", draft.to_yaml_string()}});
+    ReplayProgress progress(w);
+    plan.progress = &progress;
+    QScopedValueRollback<Replay *> guard(replay, &plan);
+    const auto previous = part();
+    auto restore = qScopeGuard([&] {
+      if (plan.committed)
+        return;
+      selected.clear();
+      bool restored = false;
+      if (previous && plan.session == w->model_session_.session_id() &&
+          plan.revision == w->model_session_.revision())
+        safe([&] { restored = load(true, previous, false, false); });
+      if (!restored) {
+        owner.clear();
+        shape.Nullify();
+        solids.Clear();
+        regions.Clear();
+      }
+    });
+    safe([&] {
+      const auto name = sketch->text(0);
+      auto uses = [&](Row *item) {
+        const auto d = dataOf(item);
+        return d["sketch"] == name || d["path_sketch"] == name;
+      };
+      QList<Row *> parts;
+      for (auto f : rows(root("Features"))) {
+        if (!uses(f))
+          continue;
+        plan.target = f;
+        auto r = byName("Parts", dataOf(f)["part"].toString());
+        require(r, "引用草图的特征缺少对应部件");
+        if (!parts.contains(r))
+          parts << r;
+        require(!dataOf(f)["suppressed"].toBool(), "请先恢复直接引用该草图的特征");
+      }
+      for (auto r : rows(root("Parts")))
+        require(!uses(r) || parts.contains(r), "部件引用草图但没有对应的特征");
+      require(!parts.empty(), "没有可重建的关联部件");
+      progress.show();
+      for (auto r : parts) {
+        auto chain = history(r);
+        require(!chain.empty(), "部件没有特征历史");
+        for (auto f : chain) {
+          plan.target = f;
+          auto data = dataOf(f);
+          require(!data["pending"].toBool() && !data["regeneration_failed"].toBool(),
+                  "请先在桌面处理待更新或失败的特征");
+          if (uses(f)) {
+            const bool base = f == chain.first() &&
+                              (data["sketch"] == name ||
+                               (data["type"] == "Sweep" && data["path_sketch"] == name));
+            require(base || (machiningType(data["type"].toString()) &&
+                             data["sketch"] == name),
+                    "该关联特征不支持草图重建");
+          }
+        }
+        plan.parentGroups.clear();
+        plan.stageOnly = r != parts.last();
+        plan.featureIds = {};
+        plan.target = chain.first();
+        regenerate(chain.first(), "edit", {}, nullptr, plan);
+      }
+    });
+    if (plan.committed || plan.validated) {
+      const auto summary = QString("%1 %2 个关联部件，%3 个特征")
+                               .arg(preview ? "已预演重建" : "已重新生成")
+                               .arg(plan.parts.size()).arg(plan.featureCount);
+      say(summary);
+      return {{"ok", true}, {"regeneration", plan.parts},
+              {"invalidated", QJsonArray::fromStringList(plan.invalidated)}};
+    }
+    QJsonObject error{{"ok", false},
+                      {"code", plan.cancelled ? "REGENERATION_CANCELLED"
+                                              : "REGENERATION_FAILED"},
+                      {"error", hint->text()}};
+    if (plan.session == w->model_session_.session_id() &&
+        plan.revision == w->model_session_.revision() && plan.target) {
+      error["failed_feature_id"] = keyOf(plan.target);
+      error["failed_feature"] = plan.target->text(0);
+      say(QString("已撤销更改 · %1 · %2").arg(plan.target->text(0), hint->text()));
+    }
+    return error;
+  }
+
   QLabel *rebuildLabel;
   QPushButton *keepChanges;
   QDialog *failureDialog;
@@ -6389,6 +6539,9 @@ public:
         w->feature_action_(f, "edit");
     });
     notice->hide();
+    w->regenerate_sketch_ = [this](Row *sketch, const SketchDocument &doc, bool preview) {
+      return regenerateLinked(sketch, doc, preview);
+    };
     w->regenerate_part_ = [this](Row *f, const SketchDocument &doc,
                                  double distance) {
       if (machiningType(dataOf(f)["type"].toString()))
