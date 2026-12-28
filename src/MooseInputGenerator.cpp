@@ -1464,11 +1464,8 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
       for (auto tag : layout.tie_weights.keys()) {
         const auto &weights = layout.tie_weights.value(tag);
         const bool common = layout.tie_shared.contains(tag);
-        if (common) {
-          if (weights.size() != 1 || weights.value(tag) != 1.)
-            return "共享节点必须按同一编号传递位移";
-        } else if (!layout.tie_bound.contains(tag) ||
-                   (weights.size() != 3 && weights.size() != 4))
+        if (!common && (!layout.tie_bound.contains(tag) ||
+                        (weights.size() != 3 && weights.size() != 4)))
           return "节点到面缺少有效投影";
         QStringList primary, values;
         double sum = 0;

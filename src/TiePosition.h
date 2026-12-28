@@ -50,6 +50,28 @@ struct TiePosition {
         error = "共享节点与绑定投影范围冲突";
         return;
       }
+      for (auto id : layout.tie_shared) {
+        auto it = layout.tie_weights.constFind(id);
+        if (it == layout.tie_weights.cend() || it->size() != 1 ||
+            it->value(id) != 1.) {
+          error = "共享节点必须按同一编号传递位移";
+          return;
+        }
+      }
+      if (!layout.tie_nodes) {
+        if (layout.tie_shared_selector != "1" || layout.tie_edge_nodes) {
+          error = "全部共享时不能筛除共享节点或进行边缘投影";
+          return;
+        }
+        summary =
+            QString("节点到面 · %1 个节点全部共享（角点 %2，边中点 %3）"
+                    " · 无需投影和初始调整 · 位置容差 %4")
+                .arg(layout.tie_shared.size())
+                .arg(layout.tie_shared.size() - layout.tie_shared_mids.size())
+                .arg(layout.tie_shared_mids.size())
+                .arg(limit);
+        return;
+      }
       summary +=
           QString(" · 共享角点 %1")
               .arg(layout.tie_shared.size() - layout.tie_shared_mids.size());

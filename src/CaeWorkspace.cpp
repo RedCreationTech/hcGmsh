@@ -3150,9 +3150,10 @@ class CaeWorkspace : public QObject {
       auto sorted = ids.values();
       std::sort(sorted.begin(),sorted.end());
       QStringList labels;
-      for (auto tag : sorted.mid(0, 12))
+      constexpr int visibleTags = 16;
+      for (auto tag : sorted.mid(0, visibleTags))
         labels << QString::number(tag);
-      if (ids.size()>12)
+      if (ids.size() > visibleTags)
         labels << "…";
       for (vtkIdType i=0; i<mesh->GetNumberOfPoints(); ++i)
         if (ids.contains(quint64(tags->GetTuple1(i))))

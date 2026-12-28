@@ -1061,6 +1061,25 @@ int main(int argc, char** argv) {
                 onlyShared.text.count("[Constraints/gmp_continuity_") == 3 &&
                 !onlyShared.text.contains("[Constraints/gmp_tie_") &&
                 onlyShared.text.contains("new_nodeset_name = gmp_shared"));
+          CHECK(onlyShared.generated.generation_report.contains("1 个节点全部共享") &&
+                onlyShared.generated.generation_report.contains("无需投影和初始调整"));
+          auto back = InputWorkflow::preview(connected, onlyShared.text, {});
+          CHECK(back.errors.empty() &&
+                back.text.count("[Constraints/gmp_continuity_") == 3 &&
+                back.text.count("[Constraints/gmp_tie_") == 3 &&
+                back.text.count("new_nodeset_name = gmp_tied") == 1);
+          common.tie_shared_selector = "x<0.1";
+          CHECK(InputWorkflow::preview(conforming, {}, {})
+                    .errors.join("")
+                    .contains("全部共享"));
+          common.tie_shared_selector = "1";
+          common.tie_weights.remove(3);
+          common.tie_weights[7] = {{7, 1.}};
+          CHECK(InputWorkflow::preview(conforming, {}, {})
+                    .errors.join("")
+                    .contains("同一编号"));
+          common.tie_weights.remove(7);
+          common.tie_weights[3] = {{3, 1.}};
           common.tie_shared_mids.insert(7);
           CHECK(InputWorkflow::preview(conforming, {}, {})
                     .errors.join("")

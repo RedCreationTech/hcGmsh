@@ -1,4 +1,4 @@
-"""E05AA/E05AB verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AC verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,11 +8,12 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False):
-    label = "E05AB" if split else "E05AA"
-    fixture = "midside-pressure.msh" if split else "shared-pressure.msh"
+def check(folder, split=False, full=False):
+    label = "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("full-shared-pressure.msh" if full else
+               "midside-pressure.msh" if split else "shared-pressure.msh")
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
-           label=label, shared=True, split=split)
+           label=label, shared=True, split=split, full=full)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -20,21 +21,28 @@ def check(folder, split=False):
         ids = db["node_num_map"][:] - 1
         top = db["connect1"][:] - 1
         bottom = db["connect2"][:] - 1
-        faces = bottom[:, 4:8]
+        faces = bottom[:, :4] if full else bottom[:, 4:8]
         main = np.unique(faces)
         secondary = set(top[:, [0, 1, 2, 3, 8, 9, 10, 11]].flatten())
         common = set(main) & secondary
         projected = secondary - common
-        reused = set(bottom[:, 8:].flatten()) & secondary
+        reused = set(bottom[:, (4 if full else 8):].flatten()) & secondary
+        if full:
+            if len(common & set(top[:, 8:12].flatten())) != 7:
+                raise ValueError("Missing shared midside nodes")
+            if any(token in deck for token in ("gmp_tied", "gmp_untied", "gmp_adjust")):
+                raise ValueError("Unexpected tie or adjustment on a shared interface")
         if split:
             mid = common & set(top[:, 8:12].flatten())
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
-        if (len(common), len(projected), len(reused)) != ((6, 7, 0) if split else (4, 9, 2)):
+        counts = (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2)
+        if (len(common), len(projected), len(reused)) != counts:
             raise ValueError("Unexpected original and promoted shared nodes")
         sets = {name: set(db[f"node_ns{i}"][:] - 1)
                 for i, name in enumerate(chartostring(db["ns_names"][:]), 1)}
         if (sets["Upper"] != secondary or sets["gmp_shared"] != common or
-                sets["gmp_tied"] != projected or sets.get("gmp_untied")):
+                sets.get("gmp_tied", set()) != projected or sets.get("gmp_untied") or
+                (full and ("gmp_tied" in sets or "gmp_untied" in sets))):
             raise ValueError("Internal sets duplicate or omit nodes")
         for i in secondary:
             idx = int(ids[i])
@@ -81,6 +89,8 @@ def check(folder, split=False):
         q = np.stack([field("disp_"+k) for k in "xyz"], axis=2)
         expected = {"bound": (2, projected), "shared": (2, common),
                     "both": (2, secondary), "saved": (1, common)}
+        if full:
+            expected = {"shared": (2, common), "saved": (1, common)}
         with (folder / "sets.csv").open() as stream:
             samples = list(csv.DictReader(stream))
         if set(r["selection"] for r in samples) != set(expected):

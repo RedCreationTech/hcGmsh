@@ -188,7 +188,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "nodal_tie",
                               "edge_tie",
                               "shared_tie",
-                              "midside_tie"}[scenario],
+                              "midside_tie",
+                              "full_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -220,7 +221,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 119   ? "E05AB"
+      qInfo().noquote() << (scenario == 120   ? "E05AC"
+                            : scenario == 119 ? "E05AB"
                             : scenario == 118 ? "E05AA"
                             : scenario == 117 ? "E05Z"
                             : scenario == 116 ? "E05Y"
@@ -393,8 +395,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tieSets = scenario == 114;
   const bool edgeTie = scenario == 117;
   const bool midsideTie = scenario == 119;
-  const bool sharedTie = scenario == 118 || midsideTie;
-  const int sharedCount = midsideTie ? 6 : 4;
+  const bool fullTie = scenario == 120;
+  const bool sharedTie = scenario == 118 || midsideTie || fullTie;
+  const int sharedCount = fullTie ? 13 : midsideTie ? 6 : 4;
   const int projectionCount = 13 - sharedCount;
   const bool nodeTie = scenario == 116 || edgeTie || sharedTie;
   const bool partialTie = scenario == 113 || tieSets || (nodeTie && !sharedTie);
@@ -402,8 +405,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   if (sharedTie) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (midsideTie ? "midside-pressure.msh"
-                                        : "shared-pressure.msh"),
+    check(QFile::copy(src + (fullTie      ? "full-shared-pressure.msh"
+                             : midsideTie ? "midside-pressure.msh"
+                                          : "shared-pressure.msh"),
                       mesh),
           "shared fixture");
     PhysicalGroupManifest probe;
@@ -417,21 +421,29 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
           "mortar warning " + surface.error);
     auto mapped = mixedOrderMesh(probe, {"Lower", "Upper"}, true);
     const QSet<quint64> midpointTags =
-        midsideTie ? QSet<quint64>{10, 26} : QSet<quint64>{};
+        fullTie      ? QSet<quint64>{9, 10, 12, 14, 25, 26, 28}
+        : midsideTie ? QSet<quint64>{10, 26}
+                     : QSet<quint64>{};
     check(mapped.error.isEmpty() &&
-              mapped.tie_shared ==
-                  (QSet<quint64>{1, 4, 21, 22} | midpointTags) &&
+              mapped.tie_shared == ((fullTie ? QSet<quint64>{1, 2, 3, 4, 21, 22}
+                                             : QSet<quint64>{1, 4, 21, 22}) |
+                                    midpointTags) &&
               mapped.tie_shared_mids == midpointTags &&
               mapped.tie_bound ==
-                  (QSet<quint64>{2, 3, 9, 10, 12, 14, 25, 26, 28} -
-                   midpointTags) &&
+                  (fullTie ? QSet<quint64>{}
+                           : QSet<quint64>{2, 3, 9, 10, 12, 14, 25, 26, 28} -
+                                 midpointTags) &&
               mapped.tie_free.isEmpty() && mapped.tie_shared_selector.size() &&
               mapped.tie_nodes == projectionCount &&
               mapped.tie_weights.size() == 13,
           "shared projection " + mapped.error);
     check(!mixedOrderMesh(probe, {"Fixed", "Upper"}, true).error.isEmpty(),
           "outside shared nodes");
-    if (midsideTie) {
+    if (fullTie) {
+      check(mapped.tie_shared_selector == "1" && !mapped.tie_edge_nodes,
+            "complete shared set");
+      qInfo("E05AC PASS six corners and seven midsides shared, no projections");
+    } else if (midsideTie) {
       const auto center = mapped.tie_weights.value(12);
       check(center.value(10) == .5 && center.value(26) == .5 &&
                 mapped.tie_weights.value(10).size() == 1 &&
@@ -20332,7 +20344,8 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark("交换主从面，让较粗的一阶面作主面");
+          mark(fullTie ? "交换主从面，让下部四面体表面作主面"
+                       : "交换主从面，让较粗的一阶面作主面");
           button("caeSwap");
           check(sharedTie    ? message().contains("共享节点")
                 : nodeTie    ? message().contains("轮廓")
@@ -20343,16 +20356,43 @@ $EndElements
                              : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
-          mark(midsideTie  ? "选择节点到面，排除所有共享节点"
-               : sharedTie ? "选择节点到面，排除共享角点"
-               : nodeTie   ? "面到面要求沿单元边界，改选节点到面"
-                           : "节点到面，按主面特征对角线的百分之五检查");
+          mark(fullTie      ? "选择节点到面，检查全共享界面"
+               : midsideTie ? "选择节点到面，排除所有共享节点"
+               : sharedTie  ? "选择节点到面，排除共享角点"
+               : nodeTie    ? "面到面要求沿单元边界，改选节点到面"
+                            : "节点到面，按主面特征对角线的百分之五检查");
           select("caeTieMethod", 1);
           check(message().contains("节点到面") &&
-                    message().contains("投影节点"),
+                    message().contains(fullTie ? "无需投影和初始调整"
+                                               : "投影节点"),
                 "node mapping " + message());
           wait(1300);
-          if (sharedTie) {
+          if (fullTie) {
+            mark("六个角点和七个边中点全部共享，无需投影");
+            check(message().contains("13 个节点全部共享（角点 6，边中点 7）"),
+                  message());
+            wait(1600);
+            auto tab =
+                qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
+            click(tab, tab->tabRect(1).center());
+            auto info = qobject_cast<QLabel *>(get("caeGap"));
+            mark("蓝色检查十三个共享节点，空组禁用");
+            button("caeSharedNodes");
+            check(info->text().contains(
+                      "1、2、3、4、9、10、12、14、21、22、25、26、28") &&
+                      !get("caeTiedNodes")->isEnabled() &&
+                      !get("caeUntiedNodes")->isEnabled(),
+                  info->text());
+            wait(1900);
+            mark("橙色单独查看七个共享边中点");
+            button("caeSharedMids");
+            check(info->text().contains(
+                      "共享边中点（橙色） 7 个 · 9、10、12、14、25、26、28"),
+                  info->text());
+            wait(1800);
+            click(tab, tab->tabRect(0).center());
+            check(info->text().isEmpty(), "clear full preview");
+          } else if (sharedTie) {
             mark(midsideTie ? "七个投影节点，四个共享角点和两个共享边中点"
                             : "检查九个投影节点，四个共享角点");
             check(message().contains(
@@ -20576,7 +20616,11 @@ $EndElements
                         3 * projectionCount &&
                     deck.text.count("type = NearestNodeNumberUO") == 13 &&
                     deck.text.count("type = Terminator") == 13 &&
-                    deck.text.contains("excluded_nodesets = gmp_shared") &&
+                    (fullTie
+                         ? (!deck.text.contains("gmp_tied") &&
+                            deck.text.contains("new_nodeset_name = gmp_shared"))
+                         : deck.text.contains(
+                               "excluded_nodesets = gmp_shared")) &&
                     !deck.text.contains("gmp_untied") &&
                     !deck.text.contains("gmp_adjust"),
                 "shared deck " + deck.errors.join(","));
@@ -20729,7 +20773,9 @@ $EndElements
         if (sharedTie)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
-                    .contains(midsideTie ? "共享边中点 2" : "共享角点 4"),
+                    .contains(fullTie      ? "13 个节点全部共享"
+                              : midsideTie ? "共享边中点 2"
+                                           : "共享角点 4"),
                 "job shared summary");
         if (partialTie)
           check(
@@ -20799,13 +20845,15 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = midsideTie   ? 3.14512566527e-9
+            const double qRef = fullTie      ? 3.20526546592e-9
+                                : midsideTie ? 3.14512566527e-9
                                 : sharedTie  ? 3.05926303993e-9
                                 : edgeTie    ? 6.07074243957e-9
                                 : nodeTie    ? 9.64530468782e-9
                                 : partialTie ? 1.48289341523e-8
                                              : 3.059263e-9;
-            const double fRef = midsideTie   ? 1.34113163721e-9
+            const double fRef = fullTie      ? 1.36077280143e-9
+                                : midsideTie ? 1.34113163721e-9
                                 : sharedTie  ? 1.26494552039e-9
                                 : edgeTie    ? 2.89748575031e-9
                                 : nodeTie    ? 3.75342565890e-9
@@ -20820,7 +20868,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                midsideTie   ? "E05AB"
+                fullTie      ? "E05AC"
+                : midsideTie ? "E05AB"
                 : sharedTie  ? "E05AA"
                 : edgeTie    ? "E05Z"
                 : nodeTie    ? "E05Y"
@@ -20927,15 +20976,26 @@ $EndElements
           };
           auto high = get("resultGroupHighlight");
           click(high, {9, high->height() / 2});
-          pick("gmp_tied");
-          wait(1200);
+          if (fullTie) {
+            auto list = qobject_cast<QListWidget *>(get("resultGroupItems"));
+            for (auto name : {"gmp_tied", "gmp_untied"})
+              check(list->findItems(name, Qt::MatchExactly).isEmpty(),
+                    "unexpected empty result set");
+          } else {
+            pick("gmp_tied");
+            wait(1200);
+          }
           if (sharedTie) {
-            highlight(projectionCount);
-            mark(midsideTie ? "替换为七个投影节点" : "替换为九个绑定节点");
-            button("resultGroupOp0");
-            sample("bound", projectionCount);
-            mark(midsideTie ? "只看六个共享节点，核对位移"
-                            : "只看四个共享角点，核对位移");
+            if (fullTie)
+              mark("只显示十三个共享节点，核对满载位移");
+            else {
+              highlight(projectionCount);
+              mark(midsideTie ? "替换为七个投影节点" : "替换为九个绑定节点");
+              button("resultGroupOp0");
+              sample("bound", projectionCount);
+              mark(midsideTie ? "只看六个共享节点，核对位移"
+                              : "只看四个共享角点，核对位移");
+            }
             pick("gmp_shared");
             wait(1000);
             highlight(sharedCount);
@@ -20964,13 +21024,23 @@ $EndElements
           button("resultGroupSave");
           input("resultGroupName", savedName);
           button("groupNameOK");
-          mark("添加绑定组，合并为十三个节点");
-          pick("gmp_tied");
-          button("resultGroupOp1");
-          sample("both", 13);
-          mark(midsideTie  ? "切到半载，重新调用六个共享节点"
-               : sharedTie ? "切到半载，重新调用共享角点"
-                           : "切换到半载，重新调用 FreeEnd");
+          if (fullTie) {
+            mark("切回全部单元，检查模型外形");
+            kind("全部");
+            button("resultGroupOp0");
+            wait(1000);
+            check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
+                  "full load geometry");
+          } else {
+            mark("添加绑定组，合并为十三个节点");
+            pick("gmp_tied");
+            button("resultGroupOp1");
+            sample("both", 13);
+          }
+          mark(fullTie      ? "切到半载，重新调用十三个共享节点"
+               : midsideTie ? "切到半载，重新调用六个共享节点"
+               : sharedTie  ? "切到半载，重新调用共享角点"
+                            : "切换到半载，重新调用 FreeEnd");
           viewer_->time_slider_->setValue(1);
           wait(800);
           kind("显示组");
@@ -20984,7 +21054,10 @@ $EndElements
           check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
                 "restore all");
           button("resultGroupDismiss");
-          if (midsideTie)
+          if (fullTie)
+            qInfo("E05AC PASS only shared, 13 full and half load vertices and "
+                  "restore");
+          else if (midsideTie)
             qInfo("E05AB PASS display sets 7+6, half load shared nodes and "
                   "restore");
           else if (sharedTie)
@@ -21021,6 +21094,12 @@ $EndElements
                 "MCP tie data");
           if (sharedTie) {
             check(!bond.contains("tolerance"), "shared MCP default");
+            if (fullTie) {
+              qInfo("E05AC PASS 0 tied 13 shared 0 free, 39 continuity "
+                    "equations, 13 guards, reopen and MCP");
+              qInfo("cae_ui_e05_full_tie PASS");
+              return;
+            }
             if (midsideTie) {
               qInfo("E05AB PASS 7 tied 6 shared 0 free, 21 tie and 18 "
                     "continuity equations, 13 guards, reopen and MCP");

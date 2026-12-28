@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
-           edge=False, keep=False, shared=False, split=False):
+           edge=False, keep=False, shared=False, split=False, full=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
-        common_count = 6 if split else 4
+        common_count = 13 if full else 6 if split else 4
         if (deck.count("type = LinearNodalConstraint") != 39 or
                 deck.count("formulation = kinematic") != 39 or
                 deck.count("[Constraints/gmp_continuity_") != 3*common_count or
@@ -47,7 +47,23 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         secondary = np.unique(upper[:, [0, 1, 2, 3, 8, 9, 10, 11]])
         primary = lower[4:8]
         base = lower[:4]
-        if split:
+        if full:
+            corners = ds["connect2"][:, :4] - 1
+            lower_nodes = np.unique(corners)
+            primary = lower_nodes[xyz[lower_nodes, 2] == 0]
+            base = lower_nodes[xyz[lower_nodes, 2] == -1]
+            np.testing.assert_array_equal(primary, secondary)
+            if corners.shape != (36, 4) or len(lower_nodes) != 26 or len(base) != 13:
+                raise ValueError("Expected a fully supported tetrahedral block")
+            # Reconstruct the linear shape gradients on the original TET4
+            # vertices. Higher order geometry points carry no additional DOF.
+            affine = np.concatenate([np.ones((36, 4, 1)), xyz[corners]], axis=2)
+            volumes = np.linalg.det(affine)/6
+            if np.any(volumes <= 0):
+                raise ValueError("Inverted tetrahedron")
+            np.testing.assert_allclose(volumes.sum(), 1., rtol=0, atol=1.e-12)
+            gradients = np.linalg.inv(affine)[:, 1:, :]
+        elif split:
             cells = ds["connect2"][:] - 1
             primary = np.unique(cells[:, 4:8])
             base = np.unique(cells[:, :4])
@@ -79,7 +95,9 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
         if partial:
             x = np.minimum(x, width) / width
         weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
-        if split:
+        if full:
+            weights = np.eye(len(primary))
+        elif split:
             # Tensor product of linear nodal bases on x=[0,1], y=[0,.5,1].
             # Use all six nodes so the check is independent of face ordering.
             xm, ym = xyz[primary, :2].T
@@ -104,6 +122,18 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                 np.testing.assert_allclose([upper_r, lower_r], 0, atol=1e-6)
             p = pressure*frame/2
             np.testing.assert_allclose(lower_u[base], 0, atol=1e-15)
+            if full:
+                grad = gradients @ lower_u[corners]
+                strain = (grad + grad.transpose(0, 2, 1)) / 2
+                young, nu = 3.e10, .2
+                dilatation = np.trace(strain, axis1=1, axis2=2)
+                stress = young/(1+nu) * (strain + np.eye(3) *
+                          (nu/(1-2*nu)*dilatation[:, None, None]))
+                nodal = (gradients.transpose(0, 2, 1) @ stress) * volumes[:, None, None]
+                assembled = np.zeros_like(xyz)
+                np.add.at(assembled, corners, nodal)
+                np.testing.assert_allclose(assembled[lower_nodes], lower_r[lower_nodes],
+                                           rtol=0, atol=1.e-6)
             if partial:
                 np.testing.assert_allclose(upper_r[free], 0., atol=1e-6)
                 max_free_force = max(max_free_force, abs(upper_r[free]).max())
@@ -136,13 +166,15 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             np.testing.assert_allclose(moment + couple, 0, atol=1e-6)
             if edge and keep and frame and abs(couple[1]) < 1.e-5:
                 raise ValueError("Missing moment from retained offset")
+        if full:
+            print(f"{label} PASS 36 positive tetrahedra, unit volume, 26 nodal forces in 3 frames")
         if edge:
             print(f"{label} PASS offset couple {couple[1]:.10g} N m")
     if partial:
         print(f"{label} PASS {len(free)} free nodes, max free force {max_free_force:.5g} N, "
               f"min full-load departure from extension {min(separation):.5g} m")
     print(f"{label} PASS 3 frames, {len(primary)} to {len(secondary)} nodes, max displacement jump {max_gap:.5g} m, "
-          f"projected interface forces and moments, Rz {reaction[2]:.12g} N")
+          f"interface forces and moments, Rz {reaction[2]:.12g} N")
 
 
 if __name__ == "__main__":
