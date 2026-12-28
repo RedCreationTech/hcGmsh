@@ -274,7 +274,8 @@ inline QList<ProjectModelEntry>
 projectSingle(const QList<ProjectModelEntry> &entries,
               QStringList *issues = nullptr,
               QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
-              const PhysicalGroupManifest *mesh = nullptr) {
+              const PhysicalGroupManifest *mesh = nullptr,
+              const QStringList &verifiedTie = {}) {
   QStringList steps{"Initial"}, active;
   bool managed = false;
   QMap<QString, QVariantMap> functions, periods;
@@ -529,6 +530,20 @@ projectSingle(const QList<ProjectModelEntry> &entries,
                             "有限滑移。";
       continue;
     }
+    if (e.kind == "Constraints" && p.value("type") == "Tie" &&
+        p.value("tie_method") == "node") {
+      if (issues)
+        *issues << e.name + " · 节点到面绑定仅保存定义，请改选面到面或抑制后提交。";
+      continue;
+    }
+    if (e.kind == "Constraints" && p.value("type") == "Tie" &&
+        verifiedTie == QStringList{p.value("primary").toString(),
+                                   p.value("secondary").toString()} &&
+        QStringList{"default", "surface"}.contains(
+            p.value("tie_method", "default").toString())) {
+      result << e;
+      continue;
+    }
     if (e.kind == "Constraints" ||
         (e.kind == "Interactions" && p.value("type") != "Contact")) {
       if (issues)
@@ -728,7 +743,8 @@ inline QList<ProjectModelEntry>
 project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
         QString *controls = nullptr,
-        const PhysicalGroupManifest *mesh = nullptr) {
+        const PhysicalGroupManifest *mesh = nullptr,
+        const QStringList &verifiedTie = {}) {
   if (controls)
     controls->clear();
   QStringList all{"Initial"}, live;
@@ -991,7 +1007,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
              e.params.value("_cae_updates").toString().contains("_cf_unload")))
           *issues << e.name +
                          " · 多步集中力或力矩斜坡需要开启连续求解与按步切换";
-    return projectSingle(prepared, issues, sources, mesh);
+    return projectSingle(prepared, issues, sources, mesh, verifiedTie);
   }
   for (auto e : prepared) {
     if ((e.kind != "Loads" && e.kind != "BC") ||
@@ -1054,7 +1070,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       i = j;
     }
   }
-  auto result = projectSingle(expanded, issues, sources, mesh);
+  auto result = projectSingle(expanded, issues, sources, mesh, verifiedTie);
   if (controls && (!issues || issues->empty())) {
     int index = 0;
     QMap<QString, int> names;

@@ -1191,7 +1191,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
   if (!layout.error.isEmpty())
     return layout.error;
   if (layout.blocks.isEmpty())
-    return {};
+    return layout.tie.isEmpty() ? QString() : QString("绑定缺少混阶体组");
   auto entries = [&](QString kind) { return entries_of(input.entries, kind); };
   const auto physics = entries("Physics");
   const auto axes = QStringList{"x", "y", "z"};
@@ -1200,7 +1200,7 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
       input.displacements.simplified() != vars.join(' ') ||
       !out.interactions.isEmpty() || !controls.isEmpty() ||
       !out.variables.isEmpty() || !out.vector_postprocessors.isEmpty())
-    return "混阶实体仅支持独立三维小应变静力分析，不能混用接触、步切换或自定义"
+    return "混阶实体仅支持三维小应变静力分析，不能混用接触、步切换或自定义"
            "变量";
   const auto p = physics.first()->params;
   auto blocks = layout.blocks.value(1) + layout.blocks.value(2);
@@ -1231,6 +1231,53 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
     return "混阶实体请使用默认场输出和至多一个支座反力请求";
   if (histories && layout.sides.value(support).isEmpty())
     return "混阶实体缺少有效反力边界";
+  const auto &tie = layout.tie;
+  if (!tie.isEmpty()) {
+    const auto constraints = entries("Constraints");
+    if (tie.size() != 2 || constraints.size() != 1 ||
+        tie.first() == tie.last() ||
+        input.application_profile_id != "hc_moose-opt" ||
+        layout.sides.value(tie.first()) != QSet<int>{1} ||
+        layout.sides.value(tie.last()) != QSet<int>{2})
+      return "混阶绑定需要一对已验证的一阶主面和二阶从面";
+    const auto &fields = constraints.first()->params;
+    if (fields.contains("tolerance")) {
+      bool ok = false;
+      const auto distance = fields.value("tolerance").toDouble(&ok);
+      if (!ok || !std::isfinite(distance) || distance < 0)
+        return "绑定位置容差必须是非负有限数";
+    }
+    for (auto *e : entries("BC") + entries("Loads"))
+      if (tie.contains(e->params.value("boundary").toString()))
+        return e->name + " · 绑定面不能同时作为混阶位移或压力边界";
+    if (histories && tie.contains(support))
+      return "请在绑定面以外的支座提取反力";
+    for (auto name : {"gmp_main", "gmp_secondary"})
+      if (blocks.contains(name))
+        return "绑定体组名称冲突 " + QString(name);
+    // The multiplier system has a zero diagonal. A diagonal-only
+    // preconditioner or unpivoted LU breaks the coupling.
+    auto steps = entries("Steps");
+    if (steps.size() != 1)
+      return "混阶绑定需要一个活动分析步";
+    auto step = *steps.first();
+    auto &s = step.params;
+    const auto names = s.value("petsc_options_iname").toString().simplified();
+    const auto values = s.value("petsc_options_value").toString().simplified();
+    if (!((names.isEmpty() && values.isEmpty()) ||
+          (names == "-pc_type" && values == "lu") ||
+          (names == "-pc_type -pc_factor_mat_solver_type" &&
+           values == "lu mumps")) ||
+        s.value("preconditioning_type", "SMP") != "SMP" ||
+        !s.value("preconditioning_full", true).toBool())
+      return "混阶绑定需要完整 SMP 和 MUMPS 直接求解，当前预处理设置冲突";
+    s["petsc_options_iname"] = "-pc_type -pc_factor_mat_solver_type";
+    s["petsc_options_value"] = "lu mumps";
+    s["preconditioning_type"] = "SMP";
+    s["preconditioning_full"] = true;
+    out.executioner =
+        build_executioner_block({&step}, input.chinese_ui, nullptr, nullptr);
+  }
   const bool residual = histories || physics_save_in_resid(physics);
   const auto quote = MooseInputGenerator::quote_moose_value_if_needed;
   QString mesh = out.mesh.isEmpty()
@@ -1336,6 +1383,30 @@ QString splitSolidOrders(const MooseInputGenerator::Input &input,
         return "混阶边界名称冲突 " + e.name;
       names.insert(e.name);
       copies << e;
+    }
+  }
+  if (!tie.isEmpty()) {
+    const QStringList lower{"gmp_main", "gmp_secondary"};
+    for (int i = 0; i < 2; ++i) {
+      mesh += QString("  [%1]\n    type = LowerDBlockFromSidesetGenerator\n"
+                      "    input = %2\n    new_block_name = %1\n    sidesets = "
+                      "%3\n  []\n")
+                  .arg(lower[i], previous, quote(tie[i]));
+      previous = lower[i];
+    }
+    for (auto axis : axes) {
+      variables += QString("  [gmp_lm_%1]\n    block = gmp_secondary\n"
+                           "    order = SECOND\n  []\n")
+                       .arg(axis);
+      out.tie_constraints +=
+          QString("[Constraints/gmp_tie_%1]\n  type = EqualValueConstraint\n"
+                  "  primary_boundary = %2\n  secondary_boundary = %3\n"
+                  "  primary_subdomain = gmp_main\n  secondary_subdomain = "
+                  "gmp_secondary\n"
+                  "  variable = gmp_lm_%1\n  secondary_variable = disp_%1\n"
+                  "  primary_variable = disp_%1_f\n  use_displaced_mesh = "
+                  "false\n[]\n")
+              .arg(axis, quote(tie.first()), quote(tie.last()));
     }
   }
   for (auto it = partials.cbegin(); it != partials.cend(); ++it)
@@ -1575,7 +1646,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Input input = source;
   QString controls;
   input.entries = step_view::project(source.entries, &out.errors, nullptr,
-                                     &controls, &source.mesh_snapshot);
+                                     &controls, &source.mesh_snapshot, source.mixed_order.tie);
   // Check projected definitions too, including step overrides and inherited
   // surfaces.
   const auto beforeSideChecks = out.errors.size();
@@ -1594,6 +1665,10 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
           out.errors << e.name + " · 当前" + role + "映射不能保留表面选侧 · " +
                             boundary;
     };
+    if (e.kind == "Constraints") {
+      checkSide("primary", "绑定");
+      checkSide("secondary", "绑定");
+    }
     if (e.kind == "Interactions") {
       checkSide("primary", "接触");
       checkSide("secondary", "接触");
@@ -1831,6 +1906,9 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   out.generation_report = build_generation_report(input);
   if (split)
     out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
+  if (!out.tie_constraints.isEmpty())
+    out.generation_report += QString("绑定 %1 → %2 · 面到面，三方向拉格朗日乘子，完整 SMP 与 MUMPS。\n")
+        .arg(input.mixed_order.tie.first(), input.mixed_order.tie.last());
   if (!provenance.isEmpty()) out.generation_report += "\n" + provenance.join("\n") + "\n";
   return out;
 }

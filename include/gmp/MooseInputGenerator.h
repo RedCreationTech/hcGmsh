@@ -38,6 +38,8 @@ class MooseInputGenerator {
       QMap<int, QStringList> blocks;
       QMap<QString, QSet<int>> sides;
       QMap<QString, QStringList> linear_corners;
+      // Main, secondary. Populated only for verified coincident MSH faces.
+      QStringList tie;
       QString error;
     } mixed_order;
     QSet<QString> oriented_surfaces;
@@ -57,6 +59,7 @@ class MooseInputGenerator {
     QStringList physics_headers;  // 与 physics_blocks 对齐
     QStringList physics_blocks;
     QString interactions;  // [Contact]
+    QString tie_constraints;  // Generated [Constraints/gmp_tie_*] blocks
     QString aux_variables;
     QString aux_kernels;
     QString postprocessors;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "MortarSurface.h"
 #include "ScopedGmshFileModel.h"
 #include "gmp/MooseInputGenerator.h"
 #include "gmp/MooseSnapshot.h"
@@ -7,10 +8,10 @@
 #include <set>
 
 namespace gmp {
-// Only split independent bodies. Shared degrees of freedom would require a
-// constraint between the two approximation spaces, even at coincident nodes.
+// Keep displacement spaces separate. A coincident interface requires an
+// explicit, geometrically verified surface-to-surface tie.
 inline MooseInputGenerator::Input::MixedOrder
-mixedOrderMesh(const PhysicalGroupManifest &mesh) {
+mixedOrderMesh(const PhysicalGroupManifest &mesh, const QStringList &tie = {}) {
   MooseInputGenerator::Input::MixedOrder layout;
   auto reject = [&](QString error) {
     layout.error = "混阶实体 · " + error;
@@ -21,6 +22,17 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh) {
     bool ok = false;
     if (sha256_file_hex(mesh.mesh_path, &ok) != mesh.mesh_sha256 || !ok)
       return reject("无法确认网格版本，请重新导入");
+    double area = 0;
+    if (!tie.isEmpty()) {
+      if (tie.size() != 2 || tie.first() == tie.last())
+        return reject("请选择两个不同的绑定面");
+      const auto areas =
+          pressure::exteriorAreas(mesh, {tie.first(), tie.last()});
+      area = areas.value(tie.first());
+      if (!(area > 0.) ||
+          std::abs(areas.value(tie.last()) - area) > area * 1e-10)
+        return reject("绑定面必须为等面积的完整实体外表面");
+    }
     ScopedGmshFileModel file(mesh.mesh_path);
     std::vector<int> types;
     m::getElementTypes(types, 3);
@@ -40,7 +52,7 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh) {
       return {};
     for (int type : types)
       if (type != 4 && type != 5 && type != 11 && type != 17)
-        return reject("仅支持独立的 TET4、TET10、HEX8 和 HEX20 区域");
+        return reject("仅支持 TET4、TET10、HEX8 和 HEX20 区域");
     gmsh::vectorpair volumes;
     gmsh::model::getEntities(volumes, 3);
     std::map<size_t, int> owner;
@@ -89,11 +101,12 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh) {
         bool apart = false;
         for (int i = 0; i < 3; ++i)
           apart |= a[i] > other.hi[i] || b[i] < other.lo[i];
-        if (!apart)
-          return reject("不同阶次的包围盒相交，无法确认实体独立，请统一阶次");
+        if (!apart && tie.isEmpty())
+          return reject("不同阶次的包围盒相交，请为重合界面创建绑定或统一阶次");
       }
       boxes.push_back(box);
     }
+    QMap<QString, int> tags;
     gmsh::vectorpair sides;
     gmsh::model::getPhysicalGroups(sides, 2);
     for (auto [dim, tag] : sides) {
@@ -106,6 +119,7 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh) {
         return reject("请更换保留的边界前缀 gmp_side_");
       if (layout.sides.contains(name))
         return reject("重复边界名称 " + name);
+      tags[name] = tag;
       std::vector<size_t> nodes;
       std::vector<double> xyz;
       m::getNodesForPhysicalGroup(dim, tag, nodes, xyz);
@@ -121,6 +135,15 @@ mixedOrderMesh(const PhysicalGroupManifest &mesh) {
                           QString::number(xyz.at(3 * i + 1), 'g', 17),
                           QString::number(xyz.at(3 * i + 2), 'g', 17));
       }
+    }
+    if (!tie.isEmpty()) {
+      if (layout.sides.value(tie.first()) != QSet<int>{1} ||
+          layout.sides.value(tie.last()) != QSet<int>{2})
+        return reject("请选择一阶主面和二阶从面，可点交换更正顺序");
+      if (!mortar::coincident(tags.value(tie.first()), tags.value(tie.last()),
+                              area, owner))
+        return reject("绑定需两侧实体分离，平面轮廓完全重合且边中点居中");
+      layout.tie = tie;
     }
     return layout;
   } catch (...) {

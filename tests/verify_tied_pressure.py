@@ -1,0 +1,78 @@
+"""E05T nonlinear system and interface checks, independent of the GUI."""
+import csv
+from math import asinh, hypot
+from pathlib import Path
+import re
+
+import numpy as np
+from netCDF4 import Dataset, chartostring
+from verify_curved_pressure import quad8_forces
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "docs/p0-e05t"
+
+
+def main():
+    if (DOC / "bar.msh").read_bytes() != (ROOT / "tests/fixtures/cae/tied-pressure.msh").read_bytes():
+        raise ValueError("Unexpected source mesh")
+    deck = (DOC / "model.i").read_text(encoding="utf-8")
+    pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
+    if deck.count("type = EqualValueConstraint") != 3 or "lu mumps" not in deck:
+        raise ValueError("Missing interface equations or direct solver")
+    factors = [float(f) for f in re.findall(r"^\s*factor\s*=\s*(\S+)", deck, re.M)]
+    np.testing.assert_allclose(factors, [pressure], atol=1e-9, rtol=0)
+    with (DOC / "history.csv").open(encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    np.testing.assert_array_equal([float(r["time"]) for r in rows], [0, 1, 2])
+    with Dataset(DOC / "field.e") as ds:
+        ds.set_auto_mask(False)
+        np.testing.assert_array_equal(ds["time_whole"][:], [0, 1, 2])
+        names = list(chartostring(ds["name_nod_var"][:]))
+        xyz = np.column_stack([ds["coord"+k][:] for k in "xyz"])
+        upper, lower = ds["connect1"][:]-1, ds["connect2"][0]-1
+        roof = upper[:, [4, 5, 6, 7, 16, 17, 18, 19]]
+        secondary = np.unique(upper[:, [0, 1, 2, 3, 8, 9, 10, 11]])
+        primary = lower[4:8]
+        base = lower[:4]
+        if len(secondary) != 13 or np.intersect1d(primary, secondary).size:
+            raise ValueError("Expected separate 4 and 13 node traces")
+        # Bilinear weights of the main face at every secondary corner and
+        # midside node, including the internal edge between the two HEX20s.
+        x, y, z = xyz[secondary].T
+        weights = np.column_stack([(1-x)*(1-y), x*(1-y), x*y, (1-x)*y])
+        np.testing.assert_allclose(weights @ xyz[primary], xyz[secondary], atol=1e-12)
+        max_gap = 0.
+        for frame, row in enumerate(rows):
+            def vector(prefix, suffix=""):
+                keys = [names.index(prefix+k+suffix)+1 for k in "xyz"]
+                return np.column_stack([ds[f"vals_nod_var{i}"][frame] for i in keys])
+
+            upper_u, lower_u = vector("disp_"), vector("disp_", "_f")
+            upper_r, lower_r = vector("resid_"), vector("resid_", "_f")
+            p = pressure*frame/2
+            np.testing.assert_allclose(lower_u[base], 0, atol=1e-15)
+            gap = upper_u[secondary] - weights @ lower_u[primary]
+            max_gap = max(max_gap, abs(gap).max())
+            np.testing.assert_allclose(gap, 0, atol=1e-15)
+            if frame and not upper_u[secondary, 2].mean() < -1e-10:
+                raise ValueError("No transmission to the lower body")
+            external = np.zeros_like(xyz)
+            for face in roof:
+                external[face] += quad8_forces(xyz[face], -p)
+            loaded = np.unique(roof)
+            np.testing.assert_allclose(upper_r[loaded], external[loaded], atol=1e-6, rtol=0)
+            # Virtual work requires a transposed interpolation operator on forces.
+            np.testing.assert_allclose(lower_r[primary] + weights.T @ upper_r[secondary], 0, atol=1e-6)
+            reaction = [float(row["Fixed_reaction_"+k]) for k in "xyz"]
+            np.testing.assert_allclose(reaction, [0, 0, p], atol=1e-6, rtol=0)
+            np.testing.assert_allclose(lower_r[base].sum(axis=0), reaction, atol=1e-6, rtol=0)
+            np.testing.assert_allclose(external.sum(axis=0) + reaction, 0, atol=1e-6)
+            moment = (np.cross(xyz, external).sum(axis=0) +
+                      np.cross(xyz[base], lower_r[base]).sum(axis=0))
+            np.testing.assert_allclose(moment, 0, atol=1e-6)
+    print(f"E05T PASS 3 frames, 4 to 13 nodes, max displacement jump {max_gap:.5g} m, "
+          f"projected interface forces and moments, Rz {reaction[2]:.12g} N")
+
+
+if __name__ == "__main__":
+    main()

@@ -417,7 +417,7 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
   QStringList step_issues;
   QMap<qsizetype, ProjectModelEntry> step_sources;
   const auto entries =
-      step_view::project(source, &step_issues, &step_sources, nullptr, &mesh);
+      step_view::project(source, &step_issues, &step_sources, nullptr, &mesh, verified_tie);
   const auto fields_context = field_context(entries);
   QMap<QString, QList<ProjectModelEntry>> entries_by_kind;
   for (const ProjectModelEntry& entry : entries) {

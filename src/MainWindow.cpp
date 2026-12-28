@@ -8162,13 +8162,16 @@ void MainWindow::refresh_workflow_status() {
 }
 
 ModelValidator MainWindow::model_validator() const {
-  return {application_profile_.value("id").toString(), mesh_snapshot_,
+  ModelValidator validator{application_profile_.value("id").toString(), mesh_snapshot_,
           mapping_registry_,
           moose_panel_ ? moose_panel_->moose_settings().value("mesh_path").toString()
                        : QString(),
           resolve_displacements(), active_profile_supports_block("BCs"),
           active_profile_supports_block("Contact"), collect_material_file_sources(),
           material_type_options(), physics_action_options(), model_session_.native()};
+  if (child_count("Constraints") && mesh_snapshot_.has_second_order_elements)
+    validator.verified_tie = generator_input().mixed_order.tie;
+  return validator;
 }
 
 QVariantList MainWindow::collect_workflow_issues() const {
@@ -10405,7 +10408,7 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
                               .toString()
                         : QString();
   input.mesh_snapshot = mesh_snapshot_;
-  if (child_count("Interactions") || child_count("Loads")) {
+  if (child_count("Interactions") || child_count("Loads") || child_count("Constraints")) {
     QVariantList groups;
     assembly_instance_specs(&groups);
     for (const auto& group : groups) {
@@ -10434,8 +10437,16 @@ MooseInputGenerator::Input MainWindow::generator_input() const {
     input.pressure_areas = pressure::exteriorAreas(mesh_snapshot_, requested);
   if (mesh_snapshot_.mesh_dim == 3 && mesh_snapshot_.has_second_order_elements &&
       child_count("Physics") && QFileInfo(input.mesh_path) == QFileInfo(mesh_snapshot_.mesh_path) &&
-      QFileInfo(input.mesh_path).suffix().toLower() == "msh")
-    input.mixed_order = mixedOrderMesh(mesh_snapshot_);
+      QFileInfo(input.mesh_path).suffix().toLower() == "msh") {
+    QStringList tie;
+    for (const auto& e : input.entries) {
+      if (input.application_profile_id != "hc_moose-opt" || e.kind != "Constraints" ||
+          e.params.value("_cae_disabled").toBool() || e.params.value("type") != "Tie")
+        continue;
+      tie << e.params.value("primary").toString() << e.params.value("secondary").toString();
+    }
+    input.mixed_order = mixedOrderMesh(mesh_snapshot_, tie);
+  }
 #endif
   input.chinese_ui = l10n::current_language() == l10n::Language::Chinese;
   return input;
@@ -22497,6 +22508,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e06_moving_groups", [this, dir] { run_cae_contract(dir, 88); }, this});
   steps.append({"cae_ui_e06_cell_vectors", [this, dir] { run_cae_contract(dir, 89); }, this});
   steps.append({"cae_ui_e06_shell_probe", [this, dir] { run_cae_contract(dir, 96); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_TIE_SOLVER"))
+    steps.append({"cae_ui_e05_tied_balance", [this, dir] { run_cae_contract(dir, 111); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_MIXED_SOLVER"))
     steps.append({"cae_ui_e05_mixed_balance", [this, dir] { run_cae_contract(dir, 110); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER"))

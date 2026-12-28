@@ -192,6 +192,15 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   for (const auto& header : MooseInputGenerator::generated_headers_with_prefix(input, "Preconditioning/"))
     input = MooseInputGenerator::upsert_generated_block(input, header, {});
   if (!model.mesh_path.isEmpty()) input = inject_mesh_block(input, model.mesh_path);
+  // Suppressing or reselecting the tie must not leave any old multipliers.
+  // Keep manual constraints outside the reserved generated namespace.
+  for (const auto& header :
+       Generator::generated_headers_with_prefix(input, "Constraints/gmp_tie_"))
+    if (QStringList{"Constraints/gmp_tie_x", "Constraints/gmp_tie_y",
+                    "Constraints/gmp_tie_z"}.contains(header))
+      input = Generator::upsert_generated_block(input, header, {});
+  if (!generated.tie_constraints.isEmpty())
+    input += "\n" + generated.tie_constraints;
   input = upsert_block(input, "Functions", functions);
   input = upsert_block(input, "Variables", variables);
   input = upsert_block(input, "Materials", materials);

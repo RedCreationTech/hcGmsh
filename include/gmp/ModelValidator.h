@@ -30,6 +30,7 @@ struct ModelValidator {
   QStringList material_types;
   QStringList physics_actions;
   bool native = true;
+  QStringList verified_tie;
 
   FieldContext field_context(const QList<ProjectModelEntry>& entries) const;
   QVariantList validate(const QList<ProjectModelEntry>& entries) const;

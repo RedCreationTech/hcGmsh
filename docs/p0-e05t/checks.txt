@@ -1,0 +1,45 @@
+cae_ui_e05_tied_balance
+E05T PASS no tie, partial overlap, equal area offset plane and unequal areas blocked
+E05T PASS displacement from both blocks at all three frames, multiplier excluded
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05T PASS nonmatching interface, constraints, loads and job, MCP
+cae_ui_e05_tied_balance PASS
+E05T PASS stdio 2025-03-26 54 tools
+E05T PASS axis on draw, edit and revolve
+E05T PASS construction_line on draw and axis_entity_id on revolve
+E05T PASS keep_changes_for advertises failure details and exact IDs
+E05T PASS machining parent IDs advertised
+E05T PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05T PASS pitch, flip_pitch, normal_to_path optional
+E05T PASS optional shape Solid/Shell
+E05T PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05T PASS mixed face groups and shell area advertised
+E05T PASS optional allow_shell_split and shell_face_count
+E05T PASS stdio face identity, effective section and change map advertised
+E05T PASS stdio regeneration shell region list and migration map advertised
+E05T PASS shell conflict rule advertised
+E05T PASS reference axis, additional rotation and linked feature advertised
+E05T PASS pure shell query, normal and projected directions advertised
+E05T PASS curved shell reference samples, local axes and material_error advertised
+E05T PASS cell orientation, datum, rotation and material diagnostics advertised
+E05T PASS three datum system types and defining axes advertised
+E05T PASS optional material_probe accepts 1 to 32 triples on read only
+E05T PASS shell datum link, system and varying reference axes advertised
+E05T PASS face-level polar contacts and segment endpoints advertised
+E05T PASS effective shell normal and original geometry advertised
+E05T PASS orphan shell metadata advertised
+E05T PASS M3D membrane metadata advertised
+E05T PASS mixed surfaces and solids metadata advertised
+E05T PASS section fields and source units advertised
+E05T PASS composite shell metadata advertised
+E05T PASS preintegration metadata advertised
+E05T PASS nodal thickness metadata advertised
+E05T PASS element thickness metadata advertised
+E05T PASS ply-specific thickness metadata advertised
+E05T PASS ply rotation metadata advertised
+E05T PASS named orientation metadata advertised
+E05T PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    0.58 sec
+E05T PASS 3 frames, 4 to 13 nodes, max displacement jump 8.2718e-25 m, projected interface forces and moments, Rz 78.9481151397 N

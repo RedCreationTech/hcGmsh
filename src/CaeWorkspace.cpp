@@ -11,6 +11,7 @@
 #include "JobCheckpoint.h"
 #include "PlasticKeywordEditor.h"
 #include "PressureArea.h"
+#include "MixedOrderMesh.h"
 #include "StepView.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
@@ -969,6 +970,8 @@ class CaeWorkspace : public QObject {
           {"FunctionDirichletBC", "幅值边界"},
           {"Encastre", "固支"}};
       values[1] = titles.value(values[1], values[1]);
+      if (k == "Constraints" && p["type"] == "Tie" && p["tie_method"] == "node")
+        values[1] = "节点到面 · 仅定义";
       if (k == "Functions" && p.contains("_cae_interval"))
         values[1] = "等间隔";
       if (k == "Functions" && p.value("_cae_smooth_step").toBool())
@@ -3044,6 +3047,10 @@ class CaeWorkspace : public QObject {
     definition->setObjectName("caeDefinition");
     definition->setChecked(slide->currentIndex());
     options->addRow(definition);
+    const QStringList methods{"default", "node", "surface"};
+    auto method = choice(options, "离散化方法", "caeTieMethod",
+                         {"分析默认值", "节点到面", "面到面"});
+    method->setCurrentIndex(methods.indexOf(p.value("tie_method", "default").toString()));
     auto tolMode = choice(options, "位置容差", "caeToleranceMode",
                           {"使用计算默认值", "指定距离"});
     tolMode->setCurrentIndex(p.contains("tolerance"));
@@ -3092,11 +3099,33 @@ class CaeWorkspace : public QObject {
       options->setRowVisible(tolMode, constraint);
       options->setRowVisible(
           tolerance, !general() && (!constraint || tolMode->currentIndex()));
+      options->setRowVisible(method, constraint && !embedded());
       options->setRowVisible(adjust, constraint && !embedded());
       detect->setText(embedded() ? "检查内嵌节点与宿主" : "查找邻近从面");
     };
     for (auto c : {law, mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
+    auto tieHint = [=] {
+      if (!constraint || embedded() || !tabs->isVisible() || a->currentText()==b->currentText())
+        return;
+      if (method->currentIndex()!=0 && method->currentIndex()!=2) {
+        notice("节点到面绑定仅保存定义。求解前请改选面到面或抑制。");
+        return;
+      }
+      if (!w->mesh_snapshot_.has_second_order_elements ||
+          w->application_profile_.value("id")!="hc_moose-opt") {
+        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及完全重合平面。");
+        return;
+      }
+      auto pair = mixedOrderMesh(w->mesh_snapshot_, {a->currentText(), b->currentText()});
+      if (!pair.error.isEmpty())
+        notice(pair.error);
+      else if (pair.tie.isEmpty())
+        notice("当前求解映射需要一阶主面和二阶从面。");
+      else
+        notice("重合面已匹配 · 面到面绑定三个平移分量，无需调整初始位置。");
+    };
+    connect(method, &QComboBox::currentIndexChanged, box, tieHint);
     auto paint = [=] {
       if (embedded() && !report->text().isEmpty())
         notice("区域已更新，请重新检查内嵌节点与宿主。");
@@ -3104,6 +3133,7 @@ class CaeWorkspace : public QObject {
       auto main = a->isHidden() ? QString() : a->currentText();
       auto other = b->isHidden() ? QString() : b->currentText();
       colorRegions(main, other, embedded(), embedded(), true);
+      tieHint();
     };
     for (auto c : {a, b})
       connect(c, &QComboBox::currentIndexChanged, box, paint);
@@ -3299,8 +3329,14 @@ class CaeWorkspace : public QObject {
         patch["type"] = embedded() ? "Embedded" : "Tie";
         if (tolMode->currentIndex())
           patch["tolerance"] = tolerance->text();
-        if (!embedded())
+        if (!embedded()) {
+          if (method->currentIndex()<0) {
+            notice("请选择支持的离散化方法");
+            return;
+          }
+          patch["tie_method"] = methods[method->currentIndex()];
           patch["adjust"] = adjust->isChecked();
+        }
         patch["_cae_disabled"] = p.value("_cae_disabled", false);
         if (save(k, old, n, patch))
           manager(k, n);
@@ -3358,7 +3394,7 @@ class CaeWorkspace : public QObject {
       if (i == 0) {
         picking = nullptr;
         clearActors();
-        notice(constraint ? "选择约束类型。仅支持定义的约束会阻止提交。"
+        notice(constraint ? "选择约束类型。绑定可选面到面或节点到面。"
                           : "选择分析步和相互作用类型。");
       } else {
         if ((i == 1 && a->property("last").toString() != kind->currentText()) ||
@@ -3383,8 +3419,8 @@ class CaeWorkspace : public QObject {
           picking = nullptr;
           notice(general() ? "通用接触仅保存定义，当前求解映射不支持，提交前请"
                              "抑制或删除。"
-                 : constraint
-                     ? "约束仅保存定义。当前求解器不支持，提交前需抑制或删除。"
+                 : embedded()
+                     ? "内嵌区域仅保存定义。当前求解器不支持，提交前需抑制或删除。"
                      : "主面为红色，从面为品红色。提交前按应用档案校验。");
         } else {
           picking = (i == 1) != embedded() ? a : b;
@@ -3397,6 +3433,8 @@ class CaeWorkspace : public QObject {
       box->findChild<QLabel *>()->setText((i == 3 ? "编辑" : "创建") +
                                           label(k));
       show();
+      if (i == 3)
+        tieHint();
     };
     auto advance = [=] {
       if (general()) {
@@ -3500,7 +3538,10 @@ class CaeWorkspace : public QObject {
       const auto layout = w->generator_input().mixed_order;
       if (!layout.blocks.isEmpty() || !layout.error.isEmpty()) {
         auto info = new QLabel(layout.error.isEmpty()
-          ? "独立实体按原阶次求解位移与反力。仅求解几何补边中点，压力作用于初始面。"
+          ? (layout.tie.isEmpty()
+               ? "独立实体按原阶次求解位移与反力。仅求解几何补边中点，压力作用于初始面。"
+               : QString("面到面绑定 %1 → %2 · 保留原阶次，三向平移采用拉格朗日乘子，需 MUMPS。")
+                     .arg(layout.tie.first(),layout.tie.last()))
           : layout.error);
         info->setObjectName("caeMixedOrder");
         info->setWordWrap(true);

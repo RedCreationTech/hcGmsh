@@ -138,6 +138,7 @@
 | A132 | P1 [载荷的步间状态](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-intstepchangestatus.htm) | 创建总力压力，停用、激活，再停用并换为变幅集中力和力矩。 | [E05Q](p0-e05q/verification.md) 七帧实算通过，双端操作与大变形对算待验 |
 | A133 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 切换到总力分布，换选曲面并检查总力与压力，验证反向加载。 | [E05R](p0-e05r/verification.md) 混合曲面面积与单件 HEX20 通过，双端和混阶整件实算待验 |
 | A134 | P1 [总力与表面压力](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-lbiloadeditorspressure.htm) | 两个独立实体共用压力和固定面，提交后检查各区与合计反力。 | [E05S](p0-e05s/verification.md) 独立 HEX20 与 HEX8 合并实算通过，相连实体与双端待验 |
+| A135 | P1 [绑定约束](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelptied.htm) | 创建绑定，依次选主从面，交换并切换离散化方法。检查位置容差与调整，重开验证。 | [E05T](p0-e05t/verification.md) 非共节点重合平面传力通过，节点到面、间隙调整与双端待验 |
 
 ## 后续核验范围
 

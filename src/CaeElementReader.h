@@ -8,6 +8,7 @@
 #include <vector>
 #include <vtkCellData.h>
 #include <vtkExodusIIReader.h>
+#include <vtkDoubleArray.h>
 #include <vtkExtractCells.h>
 #include <vtkIdTypeArray.h>
 #include <vtkInformation.h>
@@ -84,14 +85,56 @@ private:
     }
     grid->GetCellData()->AddArray(cells);
   }
+  // Exodus interleaves disp_x and disp_x_f, so VTK cannot group the
+  // components. The two block-restricted fields have disjoint node support
+  // and are zero outside their own domains. Keep the original scalars.
+  static void mixedDisplacement(vtkUnstructuredGrid *grid) {
+    auto pd = grid->GetPointData();
+    if (pd->HasArray("disp") || !pd->HasArray("disp_x_f") ||
+        (!pd->HasArray("gmp_lm_") && !pd->HasArray("resid_x_f")))
+      return;
+    vtkDataArray *components[6];
+    int next = 0;
+    for (const auto *key : {"disp_x", "disp_y", "disp_z", "disp_x_f",
+                            "disp_y_f", "disp_z_f"}) {
+      auto array = pd->GetArray(key);
+      if (!array || array->GetNumberOfComponents() != 1 ||
+          array->GetNumberOfTuples() != grid->GetNumberOfPoints())
+        return;
+      components[next++] = array;
+    }
+    vtkNew<vtkDoubleArray> u;
+    u->SetName("disp");
+    u->SetNumberOfComponents(3);
+    u->SetNumberOfTuples(grid->GetNumberOfPoints());
+    for (vtkIdType j = 0; j < grid->GetNumberOfPoints(); ++j) {
+      double value[3];
+      bool linear = false, quadratic = false;
+      for (int k = 0; k < 3; ++k) {
+        auto q = components[k]->GetTuple1(j);
+        auto f = components[k + 3]->GetTuple1(j);
+        linear |= f != 0;
+        quadratic |= q != 0;
+        value[k] = q + f;
+      }
+      if (linear && quadratic)
+        return;
+      u->SetTypedTuple(j, value);
+    }
+    pd->AddArray(u);
+  }
   int RequestData(vtkInformation *info, vtkInformationVector **input,
                   vtkInformationVector *output) override {
     const int ok = Superclass::RequestData(info, input, output);
-    if (!ok || (!sections && rows.empty() && nodes.empty() &&
-                !GetGenerateImplicitNodeIdArray()))
+    if (!ok)
       return ok;
     auto data = vtkMultiBlockDataSet::GetData(output, 0);
     auto blocks = vtkMultiBlockDataSet::SafeDownCast(data->GetBlock(0));
+    for (unsigned i = 0; blocks && i < blocks->GetNumberOfBlocks(); ++i)
+      if (auto grid = vtkUnstructuredGrid::SafeDownCast(blocks->GetBlock(i)))
+        mixedDisplacement(grid);
+    if (!sections && rows.empty() && nodes.empty() && !GetGenerateImplicitNodeIdArray())
+      return ok;
     if (sections) {
       auto time = vtkStreamingDemandDrivenPipeline::UPDATE_TIME_STEP();
       auto metadata = output->GetInformationObject(0);

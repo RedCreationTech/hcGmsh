@@ -245,6 +245,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 207 | [E05Q 复测](p0-e05q/verification.md) · [平衡表](p0-e05q/balance.txt) · [00:00.00～01:21.45](p0-e05q/index.html#E05Q-01) | 在两端操作三个分析步，核对压力停用后的空白格、激活位置、变幅力及力矩。按相同力臂用等效节点力偶对算。检查水平反力变号、末步归零，另记手势与差异。 |
 | 208 | [E05R 复测](p0-e05r/verification.md) · [混阶样件](../tests/fixtures/cae/curved-pressure.msh) · [00:00.00～00:46.60](p0-e05r/index.html#E05R-01) | 两端各用等价外表面定义总力，核对四面总面积、换面保值和反号。另在 GMP 侧测试交界面、错配节点的提示和原值保护。用独立 HEX20 核对投影反力，记录各端选面方式和差异。 |
 | 209 | [E05S 复测](p0-e05s/verification.md) · [独立双实体](../tests/fixtures/cae/mixed-pressure.msh) · [00:00.00～00:36.85](p0-e05s/index.html#E05S-01) | 双端各建独立二阶曲体和一阶方体，禁用几何非线性，固定两个底面。两个顶面共用总力 100 N。核对半载和满载支座合力约 44.11788、88.23576 N。记录选面、增量、反力提取方式和偏差。 |
+| 210 | [E05T 复测](p0-e05t/verification.md) · [非共节点样件](../tests/fixtures/cae/tied-pressure.msh) · [00:00.00～01:00.20](p0-e05t/index.html#E05T-01) | 两端各建一个一阶下体与两个二阶单元的上体，保留独立节点。依次选 Upper、Lower，再交换。用面到面绑定，固定底面，在顶面施加总力 100 N。记录菜单、颜色、取消和主从方向，核对末帧竖向支座反力约 78.9481 N。另记节点到面与初始间隙处理的差异。 |
 
 ## 3　交付记录
 
@@ -252,4 +253,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～209 逐行复制 | | | | 待验 |
+| 01～210 逐行复制 | | | | 待验 |

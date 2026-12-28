@@ -894,6 +894,52 @@ int main(int argc, char** argv) {
             split.text.count("type = ExtraNodesetGenerator") == 1 &&
             split.text.contains("disp_z_f") &&
             split.text.count("factor = -78.94811513") == 2);
+      {
+        auto tied = pair;
+        tied.application_profile_id = "hc_moose-opt";
+        auto &m = tied.mixed_order;
+        m.sides["Lower"] = {1};
+        m.sides["Upper"] = {2};
+        tied.entries << ProjectModelEntry{"bondid",
+                                          {},
+                                          "Bond",
+                                          "Constraints",
+                                          {},
+                                          {{"type", "Tie"},
+                                           {"primary", "Lower"},
+                                           {"secondary", "Upper"},
+                                           {"tie_method", "surface"}}};
+        CHECK(!InputWorkflow::preview(tied, {}, {}).errors.empty());
+        m.tie = QStringList{"Lower", "Upper"};
+        auto run = InputWorkflow::preview(tied, {}, {});
+        if (!run.errors.empty())
+          qWarning() << run.errors;
+        CHECK(run.errors.empty());
+        CHECK(run.text.count("type = EqualValueConstraint") == 3 &&
+              run.text.contains("lu mumps"));
+        auto replay = InputWorkflow::preview(tied, run.text, {});
+        CHECK(replay.errors.empty() &&
+              replay.text.count("type = EqualValueConstraint") == 3 &&
+              replay.text.count("type = LowerDBlockFromSidesetGenerator") == 2);
+        auto untied = InputWorkflow::preview(
+            pair,
+            run.text +
+                "\n[Constraints/gmp_tie_manual]\n  type = Preserved\n[]\n",
+            {});
+        CHECK(untied.text.contains("gmp_tie_manual"));
+        CHECK(untied.errors.empty() &&
+              !untied.text.contains("EqualValueConstraint") &&
+              !untied.text.contains("gmp_lm_") &&
+              !untied.text.contains("LowerDBlockFromSidesetGenerator"));
+        tied.entries.last().params["tie_method"] = "node";
+        CHECK(InputWorkflow::preview(tied, {}, {})
+                  .errors.join("")
+                  .contains("节点到面"));
+        tied.entries.last().params["tie_method"] = "default";
+        CHECK(InputWorkflow::preview(tied, {}, {}).errors.empty());
+        tied.entries.last().params["secondary"] = "Missing";
+        CHECK(!InputWorkflow::preview(tied, {}, {}).errors.empty());
+      }
       for (auto &e : pair.entries)
         if (e.kind == "Physics")
           e.params["strain"] = "FINITE";

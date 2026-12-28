@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05S · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05T · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -449,6 +449,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 先用 cae_session_get 核对工程。只读调用 cae_model_read 分别查 Loads 和 Jobs，核对 Press 仍只有一条，受力区域 Roof，总力 100，幅值 Ramp。对照作业编号和结果路径，能读取时程时报告两组竖向反力及合计，否则明确缺少时程。不要改模型或再次提交。
 
 [实算例](p0-e05s/verification.md) 的两组求解压力共用一个压力系数。读回时不要把分区当成两个用户载荷。末帧 support_z 和 support_z_f 各约 44.11788 N，Fixed_reaction_z 是二者合计。MCP 工具与权限保持不变。
+
+**回读绑定方向和离散化方法（E05T）**
+
+> 先用 cae_session_get 确认当前工程。用 cae_model_read 按 kind 分别读 Constraints、Loads 和 Jobs。找到 Bond，报告 primary、secondary、tie_method、adjust、_cae_disabled 及 diagnostics。核对顶面压力和作业编号。有 history.csv 时核对 Fixed_reaction_z 最后一行。没有结果文件时只报告定义与状态，不改模型或提交。
+
+[绑定示例](p0-e05t/index.html#E05T-04) 中主面 Lower、从面 Upper，tie_method 为 surface，adjust 为 true，两个面几何上已经重合。default 为分析默认值，当前小应变映射按面到面处理，node 只能保存定义。不要仅根据绑定对象存在判断传力通过。独立证据见[三帧传力检查](p0-e05t/verification.md)。本次使用已有只读工具，没有开放约束写入。
+
 
 
 

@@ -1356,6 +1356,9 @@ void ResultViewport::update_vector_list() {
       continue;
     }
     const QString label = QString::fromUtf8(name);
+    // A surface multiplier is a traction, never a geometric displacement.
+    if (label == "gmp_lm_" || label == "gmp_lm")
+      continue;
     const int idx = host_->deform_vector_->count();
     host_->deform_vector_->addItem(label, label);
     const QString lower = label.toLower();

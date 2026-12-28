@@ -179,7 +179,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "mesh_checkpoint",
                               "load_balance",
                               "curved_pressure",
-                              "mixed_balance"}[scenario],
+                              "mixed_balance",
+                              "tied_balance"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -211,7 +212,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 110   ? "E05S"
+      qInfo().noquote() << (scenario == 111   ? "E05T"
+                            : scenario == 110 ? "E05S"
                             : scenario == 109 ? "E05R"
                             : scenario == 108 ? "E05Q"
                             : scenario == 107 ? "E06BE"
@@ -371,8 +373,43 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   QString src = QFileInfo(__FILE__).absolutePath() + "/fixtures/cae/";
   auto mesh = src + (scenario == 109 ? "curved-pressure.msh" : "bar.msh");
-  const bool mixed = scenario == 110;
-  if (mixed) {
+  const bool tied = scenario == 111;
+  const bool mixed = scenario == 110 || tied;
+  if (tied) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "tied-pressure.msh", mesh), "copy mortar mesh");
+    PhysicalGroupManifest probe;
+    check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &probe),
+          "read mortar fixture");
+    probe.mesh_path = mesh;
+    check(!mixedOrderMesh(probe).error.isEmpty(),
+          "cannot split unbound coincident bodies");
+    check(!mixedOrderMesh(probe, {"Fixed", "Upper"}).error.isEmpty(),
+          "equal area on offset plane");
+    check(!mixedOrderMesh(probe, {"Lower", "Roof"}).error.isEmpty(),
+          "unequal areas");
+    QFile original(mesh), shifted(dir + "/shifted.msh");
+    check(original.open(QIODevice::ReadOnly) &&
+              shifted.open(QIODevice::WriteOnly),
+          "shift fixture");
+    auto content = original.readAll();
+    // Translate only the lower block by half a metre along the common plane.
+    for (int node = 33; node <= 40; ++node) {
+      auto prefix = "\n" + QByteArray::number(node) + " ";
+      auto x =
+          (node == 34 || node == 35 || node == 38 || node == 39) ? "1" : "0";
+      content.replace(prefix + x + " ", prefix + x + ".5 ");
+    }
+    check(shifted.write(content) == content.size(), "write shifted fixture");
+    shifted.close();
+    check(SpecimenMeshBuilder::parse_msh2_manifest(shifted.fileName(), &probe),
+          "shifted manifest");
+    probe.mesh_path = shifted.fileName();
+    check(mixedOrderMesh(probe, {"Lower", "Upper"}).error.contains("轮廓"),
+          "refuse partial overlap");
+    qInfo("E05T PASS no tie, partial overlap, equal area offset plane and "
+          "unequal areas blocked");
+  } else if (mixed) {
     mesh = dir + "/bar.msh";
     check(QFile::copy(src + "mixed-pressure.msh", mesh), "copy mixed mesh");
     // Make the flat volume reuse node 2 on the curved volume. Silently
@@ -19769,8 +19806,9 @@ $EndElements
       button(key);
     };
     if (scenario == 108 || mixed) {
-      const auto solver = qEnvironmentVariable(mixed ? "GMP_E05_MIXED_SOLVER"
-                                                     : "GMP_E05_SOLVER");
+      const auto solver = qEnvironmentVariable(tied    ? "GMP_E05_TIE_SOLVER"
+                                               : mixed ? "GMP_E05_MIXED_SOLVER"
+                                                       : "GMP_E05_SOLVER");
       check(QFileInfo(solver).isExecutable(), "missing test solver");
       set_active_app_profile("hc_moose-opt", false);
       const auto project = dir + "/Balance.gmp.yaml";
@@ -19831,14 +19869,50 @@ $EndElements
       };
       module(6);
       if (mixed) {
-        mark("曲面二阶实体和平面一阶实体共用载荷");
+        if (tied) {
+          module(7);
+          auto message = [&] {
+            return qobject_cast<QLabel *>(get("caeMessage"))->text();
+          };
+          mark("相互作用模块，新建绑定约束 Bond");
+          button("caeConstraints");
+          button("caeNew");
+          input("caeName", "Bond");
+          select("caeKind", 0);
+          button("caeContinue");
+          mark("先选上部实体的底面作为主面");
+          choose("caePrimary", "Upper");
+          button("caeContinue");
+          mark("再选下部实体的顶面作为从面");
+          choose("caeSecondary", "Lower");
+          button("caeContinue");
+          check(message().contains("交换"), "wrong order " + message());
+          wait(1300);
+          mark("交换主从面，让较粗的一阶面作主面");
+          button("caeSwap");
+          check(message().contains("重合面已匹配"), "match " + message());
+          wait(1400);
+          mark("节点到面只能保存定义，求解前需改选");
+          select("caeTieMethod", 1);
+          check(message().contains("仅保存"), "node mapping");
+          wait(1300);
+          mark("改选面到面，保留默认位置容差");
+          select("caeTieMethod", 2);
+          wait(1250);
+          button("caeOK");
+          button("caeClose");
+          check(params("Constraints")["tie_method"] == "surface",
+                "tie method saved");
+          mark("在二阶实体曲面上创建压力");
+        } else
+          mark("曲面二阶实体和平面一阶实体共用载荷");
         module(8);
         button("caeLoads");
         button("caeNew");
         input("caeName", "Press");
         select("caeKind", 3);
         button("caeContinue");
-        mark("选择两个实体的上表面");
+        mark(tied ? "选择顶部受压面 Roof" : "选择两个实体的上表面");
         choose("caeRegion", "Roof");
         button("caeContinue");
         mark("总力设为一百牛，按初始面积换算");
@@ -19848,12 +19922,35 @@ $EndElements
         wait(1100);
         button("caeOK");
         button("caeClose");
-        mark("保存重开，核对分区位移和支座反力");
+        mark(tied ? "保存重开，检查绑定与载荷"
+                  : "保存重开，核对分区位移和支座反力");
         check(save_project(project) && load_project(project), "reload");
         wait(800);
         viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
         viewer_->apply_stage_view(4);
+        if (tied) {
+          module(7);
+          button("caeConstraints");
+          button("caeEdit");
+          mark("复查主面与从面，取消临时交换");
+          auto selected = [&](QString key) {
+            return qobject_cast<QComboBox *>(get(key))->currentText();
+          };
+          check(selected("caePrimary") == "Lower" &&
+                    selected("caeSecondary") == "Upper" &&
+                    selected("caeTieMethod") == "面到面",
+                "reloaded tie");
+          button("caeSwap");
+          button("caeCancel");
+          button("caeClose");
+        }
         auto deck = preview_input();
+        if (tied)
+          check(deck.text.count("type = EqualValueConstraint") == 3 &&
+                    deck.text.count("type = LowerDBlockFromSidesetGenerator") ==
+                        2 &&
+                    deck.text.contains("lu mumps"),
+                "tie deck " + deck.errors.join(",") + deck.text);
         check(deck.errors.empty() &&
                   deck.text.contains("SECOND_ORDER_NONFULL") &&
                   deck.text.contains("disp_z_f") &&
@@ -19962,7 +20059,8 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (mixed) {
-        mark("仅补几何中点，位移仍按原阶次求解");
+        mark(tied ? "确认面到面绑定和直接求解设置"
+                  : "仅补几何中点，位移仍按原阶次求解");
         check(get("caeMixedOrder")->isVisible(), "mixed order guidance");
         wait(1300);
       }
@@ -19992,6 +20090,39 @@ $EndElements
         wait(950);
         check(qobject_cast<QComboBox *>(get("caeFrame"))->count() == 3,
               "mixed frames");
+        if (tied) {
+          auto vectors = qobject_cast<QComboBox *>(get("caeVector"));
+          check(vectors->currentData() == "disp" &&
+                    vectors->findData("gmp_lm_") < 0,
+                "mixed displacement vector " + vectors->currentText());
+          for (int frame : {0, 1, 2}) {
+            select("caeFrame", frame);
+            wait(450);
+            viewer_->geom_->Update();
+            auto pd = viewer_->geom_->GetOutput()->GetPointData();
+            auto u = pd->GetArray("disp");
+            auto q = pd->GetArray("disp_z");
+            auto f = pd->GetArray("disp_z_f");
+            check(u && q && f && u->GetNumberOfComponents() == 3,
+                  "merged field");
+            double peakQ = 0, peakF = 0;
+            for (vtkIdType i = 0; i < u->GetNumberOfTuples(); ++i) {
+              double a = q->GetTuple1(i), b = f->GetTuple1(i);
+              peakQ = std::max(peakQ, std::abs(a));
+              peakF = std::max(peakF, std::abs(b));
+              check(std::abs(u->GetComponent(i, 2) - a - b) < 1e-15,
+                    "mixed Z displacement");
+            }
+            check(std::abs(peakQ - frame * 3.059263e-9) < 1e-14 &&
+                      std::abs(peakF - frame * 1.2649455e-9) < 1e-14,
+                  QString("mixed amplitude %1 %2 %3")
+                      .arg(frame)
+                      .arg(peakQ)
+                      .arg(peakF));
+          }
+          qInfo("E05T PASS displacement from both blocks at all three frames, "
+                "multiplier excluded");
+        }
         auto plot = [&](QString title, QString name) {
           mark(title);
           choose("caeCurve", name);
@@ -19999,9 +20130,15 @@ $EndElements
           check(get("caeHistoryCurve")->property("samples").toInt() == 3,
                 "mixed history " + name);
         };
-        plot("二阶曲面竖向反力约四十四牛", "support_z");
-        plot("一阶平面竖向反力也约四十四牛", "support_z_f");
-        plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
+        if (tied) {
+          plot("下部支座反力约七十九牛", "Fixed_reaction_z");
+          plot("检查横向合力接近零", "Fixed_reaction_x");
+          plot("回到竖向反力，核对半载和满载", "Fixed_reaction_z");
+        } else {
+          plot("二阶曲面竖向反力约四十四牛", "support_z");
+          plot("一阶平面竖向反力也约四十四牛", "support_z_f");
+          plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
+        }
         button("caeBack");
         button("caeClose");
         module(10);
@@ -20015,6 +20152,20 @@ $EndElements
                   p["function"] == "Ramp" &&
                   p["pressure_total_force"].toVariant().toDouble() == 100,
               "MCP original pressure");
+        if (tied) {
+          request["kind"] = "Constraints";
+          auto objects =
+              native_model_rpc("cae_model_read", request)["objects"].toArray();
+          check(objects.size() == 1, "MCP constraint count");
+          auto bond = objects.first().toObject()["params"].toObject();
+          check(bond["primary"] == "Lower" && bond["secondary"] == "Upper" &&
+                    bond["tie_method"] == "surface" && bond["adjust"].toBool(),
+                "MCP tie data");
+          qInfo("E05T PASS nonmatching interface, constraints, loads and job, "
+                "MCP");
+          qInfo("cae_ui_e05_tied_balance PASS");
+          return;
+        }
         qInfo("E05S PASS mixed pressure, 3 frames, support components, MCP");
         qInfo("cae_ui_e05_mixed_balance PASS");
         return;
