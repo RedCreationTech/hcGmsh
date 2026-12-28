@@ -1,0 +1,22 @@
+{
+  "case": "E10_carbonation_corrosion_cracking",
+  "passed": true,
+  "cases": {
+    "e10_carbonation_183d": {
+      "final_depth_mm": 18.5,
+      "min_pH": 8.3000000091705,
+      "initial_porosity": 0.15,
+      "final_min_porosity": 0.11040000000422,
+      "avg_caco3_frac": 0.85322762622686,
+      "induction_days": 95.16,
+      "fickian_sqrt_t_R2": 0.9925473111825521,
+      "fickian_k_mm_per_sqrt_day": 5.232232104117775
+    },
+    "e10_rust_expansion_pf": {
+      "max_d": 0.92980066812783,
+      "max_d_bottom_surface": 0.78167948515417,
+      "est_crack_length_mm": 82.38700287882101,
+      "peak_reaction_kN": 54.873607880921995
+    }
+  }
+}

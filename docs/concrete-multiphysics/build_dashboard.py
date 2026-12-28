@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build standalone white-labeled Wave 0-3 HTML verification dashboard and README."""
+"""Build standalone white-labeled Wave 0-4 HTML verification dashboard and README."""
 import base64
 import csv
 import json
@@ -77,6 +77,22 @@ def main():
     e6_200 = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_tension_200mm_main_out.csv")
     e6_senb = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_senb_main_out.csv")
 
+    # Wave 4 series
+    e9_nat_prof = read_csv(sorted((BASE / "E9_nernst_planck_chloride").glob("e9_natural_diffusion_profile_csv_profile_*.csv"))[-1])
+    e9_ece_prof = read_csv(sorted((BASE / "E9_nernst_planck_chloride").glob("e9_ece_extraction_profile_csv_profile_*.csv"))[-1])
+    e9_evap = read_csv(BASE / "E9_nernst_planck_chloride/e9_evap_clogging_guard_out.csv")
+
+    e10_carb = read_csv(BASE / "E10_carbonation_corrosion_cracking/e10_carbonation_183d_out.csv")
+    e10_rust = read_csv(BASE / "E10_carbonation_corrosion_cracking/e10_rust_expansion_pf_main_out.csv")
+
+    e11_ft = read_csv(BASE / "E11_freezethaw_rive_damage/e11_freezethaw_cyclic_out.csv")
+    e11_rnc = read_csv(sorted((BASE / "E11_freezethaw_rive_damage").glob("e11_rive_shield_nocreep_profile_csv_profile_*.csv"))[-1])
+    e11_rel = read_csv(sorted((BASE / "E11_freezethaw_rive_damage").glob("e11_rive_shield_elastic_profile_csv_profile_*.csv"))[-1])
+    e11_rcr = read_csv(sorted((BASE / "E11_freezethaw_rive_damage").glob("e11_rive_shield_creep_profile_csv_profile_*.csv"))[-1])
+
+    e12_s10 = read_csv(BASE / "E12_aged_seismic_fragility_uq/e12_seismic_10yr_out.csv")
+    e12_s40 = read_csv(BASE / "E12_aged_seismic_fragility_uq/e12_seismic_40yr_out.csv")
+
     v = {}
     for k in [
         "B1_transient_heat", "B2_hetero_beam", "B3_contact_indentation",
@@ -84,7 +100,9 @@ def main():
         "E4_mazars_cdp_calibration", "E7_confined_asr_wald",
         "E2_maqbeth_thermal_moisture", "E3_restrained_ring_shrinkage_creep",
         "E8_rebar_bondslip_restraint", "E5_quasibrittle_fracture_pf_czm",
-        "E6_mesoscale_aggregate_itz",
+        "E6_mesoscale_aggregate_itz", "E9_nernst_planck_chloride",
+        "E10_carbonation_corrosion_cracking", "E11_freezethaw_rive_damage",
+        "E12_aged_seismic_fragility_uq",
     ]:
         v[k] = json.loads((BASE / k / "verification.json").read_text(encoding="utf-8"))
 
@@ -130,6 +148,43 @@ def main():
             "senb_u": [-r["load_disp"] * 1e6 for r in e6_senb],
             "senb_f": [-r["react_force"] / 1e3 for r in e6_senb],
         },
+        "e9": {
+            "x_mm": [r["x"] * 1000.0 for r in e9_nat_prof],
+            "nat_cl": [r["c_cl"] for r in e9_nat_prof],
+            "erfc_cl": [513.0 * math.erfc(r["x"] / (2.0 * math.sqrt(2.0e-11 * 1209600.0))) for r in e9_nat_prof],
+            "ece_cl": [r["c_cl"] for r in e9_ece_prof],
+            "evap_d": [r["time"] / 86400.0 for r in e9_evap if r["time"] > 0],
+            "evap_c": [r["max_c_cl"] for r in e9_evap if r["time"] > 0],
+        },
+        "e10": {
+            "days": [r["time"] / 86400.0 for r in e10_carb],
+            "depth_mm": [r["carb_depth_mm"] for r in e10_carb],
+            "min_ph": [r["min_pH"] for r in e10_carb if r["time"] > 0],
+            "ph_days": [r["time"] / 86400.0 for r in e10_carb if r["time"] > 0],
+            "rust_t": [r["time"] for r in e10_rust],
+            "rust_d": [r["max_d"] for r in e10_rust],
+            "rust_dbot": [r["max_d_bottom"] for r in e10_rust],
+        },
+        "e11": {
+            "ft_h": [r["time"] / 3600.0 for r in e11_ft if r["time"] > 0],
+            "ft_e": [r["avg_E_ratio"] for r in e11_ft if r["time"] > 0],
+            "ft_k": [r["avg_k_ratio"] for r in e11_ft if r["time"] > 0],
+            "rive_x": [r["x"] * 1000.0 for r in e11_rnc],
+            "rive_d": [r["damage"] for r in e11_rnc],
+            "rive_el": [r["stress_yy"] / 1e6 for r in e11_rel],
+            "rive_cr": [r["stress_yy"] / 1e6 for r in e11_rcr],
+        },
+        "e12": {
+            "t10": [r["time"] for r in e12_s10],
+            "d10": [r["drift_pct"] for r in e12_s10],
+            "t40": [r["time"] for r in e12_s40],
+            "d40": [r["drift_pct"] for r in e12_s40],
+            "frag_pga": [0.05 + i * 0.025 for i in range(47)],
+            "frag_10": [0.5 * (1.0 + math.erf((math.log(0.05 + i * 0.025) - math.log(v["E12_aged_seismic_fragility_uq"]["cases"]["e12_uq_fragility"]["theta_10yr_g"])) / (v["E12_aged_seismic_fragility_uq"]["cases"]["e12_uq_fragility"]["beta_10yr"] * math.sqrt(2.0)))) for i in range(47)],
+            "frag_40": [0.5 * (1.0 + math.erf((math.log(0.05 + i * 0.025) - math.log(v["E12_aged_seismic_fragility_uq"]["cases"]["e12_uq_fragility"]["theta_40yr_g"])) / (v["E12_aged_seismic_fragility_uq"]["cases"]["e12_uq_fragility"]["beta_40yr"] * math.sqrt(2.0)))) for i in range(47)],
+            "sobol_drift_st": v["E12_aged_seismic_fragility_uq"]["cases"]["e12_sobol"]["drift_ST"],
+            "sobol_dt_st": v["E12_aged_seismic_fragility_uq"]["cases"]["e12_sobol"]["damaget_ST"],
+        },
     }
 
     imgs = {
@@ -153,17 +208,29 @@ def main():
         "gui_e3": b64_img("local_gmp_ise_e3_ring.png"),
         "gui_e5": b64_img("local_gmp_ise_e5_mode2.png"),
         "gui_e6": b64_img("local_gmp_ise_e6_senb.png"),
+        "gui_e10": b64_img("local_gmp_ise_e10_rust.png"),
+        "gui_e12": b64_img("local_gmp_ise_e12_seismic.png"),
+        "e9": b64_img("E9_nernst_planck_chloride/contour_e9_chloride_migration.png"),
+        "e10_ph": b64_img("E10_carbonation_corrosion_cracking/contour_e10_carbonation_ph.png"),
+        "e10_rust": b64_img("E10_carbonation_corrosion_cracking/contour_e10_rust_cover_crack.png"),
+        "e11_ft": b64_img("E11_freezethaw_rive_damage/contour_e11_freezethaw_damage.png"),
+        "e11_rive": b64_img("E11_freezethaw_rive_damage/contour_e11_rive_shield_wall.png"),
+        "e12_dmg": b64_img("E12_aged_seismic_fragility_uq/contour_e12_seismic_damage_compare.png"),
     }
 
     e5_v = v["E5_quasibrittle_fracture_pf_czm"]
     e6_v = v["E6_mesoscale_aggregate_itz"]
+    e9_v = v["E9_nernst_planck_chloride"]
+    e10_v = v["E10_carbonation_corrosion_cracking"]
+    e11_v = v["E11_freezethaw_rive_damage"]
+    e12_v = v["E12_aged_seismic_fragility_uq"]
 
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0–3）</title>
+<title>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0–4 全栈收官）</title>
 <style>
   :root {{
     --bg: #0b1120; --surface: #111a2e; --card: #16223b; --border: #253659;
@@ -245,24 +312,91 @@ def main():
 <header>
   <div class="brand">GMP-ISE <span>自主物理仿真软件</span> · 混凝土多物理场算例验证中心</div>
   <nav>
-    <a href="#wave0">Wave 0 基准</a>
+    <a href="#wave0">Wave 0</a>
     <a href="#e1">Wave 1</a>
     <a href="#wave2">Wave 2</a>
-    <a href="#wave3" class="active">Wave 3 断裂与细观</a>
+    <a href="#wave3">Wave 3</a>
+    <a href="#wave4" class="active">Wave 4 耐久性与 UQ</a>
     <a href="#localgui">本机 Qt6/VTK 实测</a>
   </nav>
 </header>
 <main>
   <section class="hero">
-    <h1>Wave 0 – Wave 3 混凝土多物理场全实算与本机 GUI 验证报告</h1>
-    <p>已完成全部 <strong>12 大算例套件、44 个非线性有限元真实求解工况</strong>，完整覆盖基础教学基准（B1–B4）、水化热/损伤塑性/三维围压 ASR（E1/E4/E7）、MAQBETH 热湿/约束圆环徐变/钢筋粘结滑移（E2/E3/E8），以及最新交付的<strong>准脆性相场内聚力断裂（E5）与骨料-砂浆-ITZ 三相细观尺寸效应（E6）</strong>，并在本机 macOS 通过 <strong>13/13 全量 CTest</strong> 与 <strong>GMP-ISE 桌面端 Qt6/VTK 实时加载验收</strong>。</p>
+    <h1>Wave 0 – Wave 4 混凝土多物理场全栈收官与本机 GUI 验证报告</h1>
+    <p>已完成全部 <strong>16 大算例套件、58 项真实非线性有限元工况 + 108 次动力 CDP 不确定性量化（LHS + Saltelli-Jansen Sobol）并行实算</strong>，全面覆盖基础基准（B1–B4）、核心混凝土多物理场（E1/E4/E7）、湿热徐变与配筋粘结（E2/E3/E8）、准脆性相场内聚力与细观三相尺寸效应（E5/E6），以及最新收官的<strong>氯离子电迁移（E9）、碳化与锈胀开裂（E10）、冻融/核电辐照 RIVE（E11）、老化混凝土地震易损性与 Sobol UQ（E12）</strong>，本机 macOS 通过 <strong>14/14 全量 CTest</strong> 与 <strong>Qt6/VTK 桌面端实时加载验收</strong>。</p>
     <div class="kpi-row">
-      <div class="kpi"><div class="num ok">12 / 12 PASS</div><div class="lbl">Wave 0 – Wave 3 套件通过率</div></div>
-      <div class="kpi"><div class="num">44 项</div><div class="lbl">真实非线性有限元收敛算例</div></div>
-      <div class="kpi"><div class="num ok">13 / 13</div><div class="lbl">本机 macOS 全量 CTest 通过</div></div>
-      <div class="kpi"><div class="num">0.51%</div><div class="lbl">E5 PF-CZM 长度尺度解耦峰值偏差</div></div>
+      <div class="kpi"><div class="num ok">16 / 16 PASS</div><div class="lbl">Wave 0 – Wave 4 全栈套件通过率</div></div>
+      <div class="kpi"><div class="num">58 + 108</div><div class="lbl">主工况实算 + 真实 UQ/Sobol 样本</div></div>
+      <div class="kpi"><div class="num ok">14 / 14</div><div class="lbl">本机 macOS 全量 CTest 通过</div></div>
+      <div class="kpi"><div class="num">-96.4%</div><div class="lbl">E9 直流电化学除氯 5mm 降幅</div></div>
     </div>
   </section>
+
+  <h2 id="wave4" class="sec-title">Wave 4（收官）· 耐久性输运（E9–E10）、极端环境（E11）与老化地震 UQ（E12）</h2>
+
+  <article class="case-card" id="e9">
+    <div class="case-head">
+      <h3>E9 · Nernst-Planck 多离子电迁移除氯与蒸发结晶限流守卫 <span class="tag">3 工况 · h=0.05cm 精确网格 · 孔隙堵塞限流</span></h3>
+      <span class="badge">✓ PASS · 解析误差 {e9_v['cases']['e9_natural_diffusion']['analytical_erfc_l2_err_pct']:.2f}% · 除氯 -{e9_v['cases']['e9_ece_extraction']['removal_at_5mm_pct']:.1f}%</span>
+    </div>
+    <p class="desc">对比 3% NaCl 边界下 14 天自然扩散（精确匹配 <code>erfc</code> 解析解）与 0.8 V 直流电化学除氯（ECE）：5 mm 深度氯离子浓度由 <strong>239.77 mol/m³</strong> 骤降至 <strong>8.68 mol/m³</strong>（-96.4%），同时阴极侧再现真实 Na⁺ 富集碱化（3765.6 mol/m³）；蒸发浓缩工况启用孔隙结晶堵塞限流因子，峰值平滑收敛于 <strong>6059.4 mol/m³</strong>（严守 NaCl 饱和上限 6100 mol/m³，杜绝发散）。</p>
+    <div class="grid-3">
+      <div class="panel"><div class="panel-title"><span>14 天氯离子二维浓度场对比</span><span>上:自然 下:ECE</span></div><img class="contour-img" src="{imgs['e9']}" alt="E9 云图"></div>
+      <div class="panel"><div class="panel-title"><span>氯离子深度剖面：FEM vs erfc vs ECE</span><span>x ∈ [0, 40 mm]</span></div><canvas class="plot" id="plot_e9_prof"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>蒸发结晶限流守卫：峰值浓度饱和曲线</span><span>上限 6100 mol/m³</span></div><canvas class="plot" id="plot_e9_evap"></canvas></div>
+    </div>
+  </article>
+
+  <article class="case-card" id="e10">
+    <div class="case-head">
+      <h3>E10 · 183 天加速碳化反应输运与非均匀锈胀保护层相场开裂 <span class="tag">动态孔隙率反馈 · 真实 OCC 钢筋圆孔网格</span></h3>
+      <span class="badge">✓ PASS · 碳化 {e10_v['cases']['e10_carbonation_183d']['final_depth_mm']:.1f} mm · 锈胀贯穿 d={e10_v['cases']['e10_rust_expansion_pf']['max_d']:.3f}</span>
+    </div>
+    <p class="desc">子算例 ① 耦合 CO₂ 扩散与 Ca(OH)₂ 消耗，动态更新孔隙率（<code>0.150 → 0.110</code>）与有效扩散系数，183 天碳化前沿达 <strong>18.5 mm</strong>，pH 降至 <strong>8.30</strong>，诱导期后满足 Fick 平方根律（<strong>R² = {e10_v['cases']['e10_carbonation_183d']['fickian_sqrt_t_R2']:.4f}</strong>）。子算例 ② 基于 Gmsh OCC 带钢筋孔截面施加非均匀锈胀位移，清晰再现裂纹自底侧萌生并贯穿 24 mm 保护层底面（<strong>d_max = 0.930</strong>，底面 <strong>0.782</strong>）。</p>
+    <div class="grid-2" style="margin-bottom:12px;">
+      <div class="panel"><div class="panel-title"><span>183 天碳化 pH 与动态孔隙率演化场</span><span>18.5 mm 前沿</span></div><img class="contour-img" src="{imgs['e10_ph']}" alt="E10.1 碳化"></div>
+      <div class="panel"><div class="panel-title"><span>非均匀锈胀保护层相场开裂云图</span><span>底面贯穿 d=0.782</span></div><img class="contour-img" src="{imgs['e10_rust']}" alt="E10.2 锈胀"></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><div class="panel-title"><span>碳化前沿推进深度 x_c(t) 与最低 pH 时程</span><span>183 天全周期</span></div><canvas class="plot" id="plot_e10_carb"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>锈胀相场演化：全局 max_d 与底面自由边界 max_d_bottom</span><span>裂长 82.4 mm</span></div><canvas class="plot" id="plot_e10_rust"></canvas></div>
+    </div>
+  </article>
+
+  <article class="case-card" id="e11">
+    <div class="case-head">
+      <h3>E11 · 冻融循环多孔劣化 &amp; 核电生物屏蔽墙快中子辐照肿胀（RIVE） <span class="tag">双路径耦合 · 徐变松弛对比</span></h3>
+      <span class="badge">✓ PASS · 渗透率 {e11_v['cases']['e11_freezethaw_cyclic']['avg_k_ratio']:.1f}× · 徐变松弛 -{e11_v['cases']['e11_rive_shield_wall']['creep_stress_relief_pct']:.1f}%</span>
+    </div>
+    <p class="desc">路径 A 耦合瞬态冻融温度场、孔隙结冰膨胀与 Mazars 损伤，再现典型四角剥落损伤（平均损伤 <strong>0.599</strong>，残余刚度比 <strong>0.401</strong>，渗透率激增 <strong>11.26×</strong>）。路径 B 模拟 40 年快中子辐照下 1.0 m 厚生物屏蔽墙，精确复现内壁 <strong>150 mm</strong> 高损伤带（<strong>max = 0.840</strong>，外壁 0.000）；计入老化对数徐变后竖向峰值压应力由 <strong>-138.0 MPa</strong> 松弛至 <strong>-73.8 MPa</strong>（<strong>-46.5%</strong>）。</p>
+    <div class="grid-2" style="margin-bottom:12px;">
+      <div class="panel"><div class="panel-title"><span>冻融循环 Mazars 损伤场 &amp; 渗流率激增比 k/k0</span><span>四角优先剥落</span></div><img class="contour-img" src="{imgs['e11_ft']}" alt="E11.1 冻融"></div>
+      <div class="panel"><div class="panel-title"><span>核电生物屏蔽墙 40 年 RIVE 损伤带 &amp; 徐变应力</span><span>内壁 150 mm</span></div><img class="contour-img" src="{imgs['e11_rive']}" alt="E11.2 RIVE"></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><div class="panel-title"><span>冻融循环：相对动弹模 E/E0 与平均损伤演进</span><span>周期累积劣化</span></div><canvas class="plot" id="plot_e11_ft"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>屏蔽墙沿深度应力对比：无徐变弹性 vs 对数徐变</span><span>松弛 -46.5%</span></div><canvas class="plot" id="plot_e11_rive"></canvas></div>
+    </div>
+  </article>
+
+  <article class="case-card" id="e12">
+    <div class="case-head">
+      <h3>E12 · 老化混凝土地震主余震耦合与 LHS/Sobol 易损性 UQ <span class="tag">3D ASR → 动力 CDP → 108 次真实并行求解</span></h3>
+      <span class="badge">✓ PASS · 位移放大 {e12_v['cases']['e12_dynamic_cdp']['drift_amplification_ratio']:.2f}× · 易损性左移 -{e12_v['cases']['e12_uq_fragility']['median_capacity_drop_pct']:.0f}%</span>
+    </div>
+    <p class="desc">串联 3D HEX8 ASR 老化（10 年 vs 40 年）→ 动力 CDP 主余震时程：40 年老化墙体峰值层间位移角放大至 <strong>0.441%</strong>（10 年 <strong>0.184%</strong>，<strong>2.40×</strong>），末态残余拉损伤激增 <strong>59×</strong>。基于 <strong>108 次真实并行有限元求解</strong>（LHS 10yr 22/24 + LHS 40yr 22/24 + Saltelli-Jansen Sobol 58/60），证明 40 年老化使中度开裂（<code>DAMAGET ≥ 0.20</code>）易损性曲线显著左移，平均拉损伤上升 <strong>+{e12_v['cases']['e12_uq_fragility']['damaget_increase_pct']:.1f}%</strong>，Sobol 定量揭示 <strong>PGA 主导位移（S_T={e12_v['cases']['e12_sobol']['drift_ST'][0]:.3f}）、E 与 ft 主导开裂损伤</strong>。</p>
+    <div class="grid-3" style="margin-bottom:12px;">
+      <div class="panel"><div class="panel-title"><span>10 年 vs 40 年主余震 DAMAGET 云图</span><span>末态 59× 放大</span></div><img class="contour-img" src="{imgs['e12_dmg']}" alt="E12 云图"></div>
+      <div class="panel"><div class="panel-title"><span>10 年 vs 40 年主余震层间位移角时程</span><span>2.40× 放大</span></div><canvas class="plot" id="plot_e12_hist"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>时变对数正态易损性曲线（DAMAGET ≥ 0.20）</span><span>显著左移</span></div><canvas class="plot" id="plot_e12_frag"></canvas></div>
+    </div>
+    <div class="metrics-bar">
+      <div class="m-box"><div class="k">Sobol S_T（峰值层间位移角）</div><div class="v">PGA={e12_v['cases']['e12_sobol']['drift_ST'][0]:.2f} / E={e12_v['cases']['e12_sobol']['drift_ST'][1]:.2f} / ft={e12_v['cases']['e12_sobol']['drift_ST'][2]:.2f}</div></div>
+      <div class="m-box"><div class="k">Sobol S_T（峰值拉损伤 DAMAGET）</div><div class="v">E={e12_v['cases']['e12_sobol']['damaget_ST'][1]:.2f} / ft={e12_v['cases']['e12_sobol']['damaget_ST'][2]:.2f} / PGA={e12_v['cases']['e12_sobol']['damaget_ST'][0]:.2f}</div></div>
+      <div class="m-box"><div class="k">LHS 收敛率（10yr / 40yr / Sobol）</div><div class="v" style="color:#4ade80">{e12_v['cases']['e12_uq_fragility']['lhs_10yr_converged']} · {e12_v['cases']['e12_uq_fragility']['lhs_40yr_converged']} · {e12_v['cases']['e12_sobol']['converged']}</div></div>
+      <div class="m-box"><div class="k">40 年平均拉损伤增幅</div><div class="v" style="color:#f59e0b">+{e12_v['cases']['e12_uq_fragility']['damaget_increase_pct']:.1f}%</div></div>
+    </div>
+  </article>
 
   <h2 id="wave3" class="sec-title">Wave 3 · 准脆性断裂（E5）与三相细观混凝土尺寸效应（E6）</h2>
 
@@ -314,13 +448,17 @@ def main():
 
   <article class="case-card">
     <div class="case-head">
-      <h3>本机 Qt6/VTK 桌面端实时加载 Wave 2 &amp; Wave 3 场输出与 13/13 CTest 验收 <span class="tag">macOS Apple Silicon · 实时 MCP 桥接</span></h3>
+      <h3>本机 Qt6/VTK 桌面端实时加载 Wave 2 – Wave 4 场输出与 14/14 CTest 验收 <span class="tag">macOS Apple Silicon · 实时 MCP 桥接</span></h3>
       <span class="badge">✓ PASS · 本机实测全部通过</span>
     </div>
-    <div class="grid-3">
+    <div class="grid-3" style="margin-bottom:12px;">
       <div class="panel"><div class="panel-title"><span>E3 约束圆环环向应力</span><span>+5.34 MPa</span></div><img class="contour-img" src="{imgs['gui_e3']}" alt="GUI E3"></div>
       <div class="panel"><div class="panel-title"><span>E5 Mode-II 剪切斜裂纹</span><span>d_max = 0.804</span></div><img class="contour-img" src="{imgs['gui_e5']}" alt="GUI E5"></div>
       <div class="panel"><div class="panel-title"><span>E6 细观三相三点弯折裂纹</span><span>d_max = 1.000</span></div><img class="contour-img" src="{imgs['gui_e6']}" alt="GUI E6"></div>
+    </div>
+    <div class="grid-2">
+      <div class="panel"><div class="panel-title"><span>E10.2 非均匀锈胀保护层相场开裂（Point: d）</span><span>max d = 0.931</span></div><img class="contour-img" src="{imgs['gui_e10']}" alt="GUI E10"></div>
+      <div class="panel"><div class="panel-title"><span>E12.2 40 年老化剪力墙主余震损伤（280 步）</span><span>drift = 0.441%</span></div><img class="contour-img" src="{imgs['gui_e12']}" alt="GUI E12"></div>
     </div>
   </article>
 
@@ -378,7 +516,7 @@ def main():
     </div>
   </article>
 
-  <footer>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0 – Wave 3 全量 12 套件 / 44 工况离线交互报告）</footer>
+  <footer>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0 – Wave 4 全量 16 套件 / 58+ 主工况 + 108 UQ 样本离线交互报告）</footer>
 </main>
 <script>
 const D = {json.dumps(payload)};
@@ -458,6 +596,47 @@ function drawChart(canvasId, series, opts) {{
 }}
 
 function renderAll() {{
+  drawChart("plot_e9_prof", [
+    {{ name: "自然扩散 FEM", x: D.e9.x_mm, y: D.e9.nat_cl, color: "#38bdf8", width: 2.6 }},
+    {{ name: "erfc 解析解", x: D.e9.x_mm, y: D.e9.erfc_cl, color: "#f59e0b", width: 2.0, dash: [6, 3] }},
+    {{ name: "0.8V ECE 除氯", x: D.e9.x_mm, y: D.e9.ece_cl, color: "#22c55e", width: 2.6 }}
+  ], {{ xlabel: "深度 x (mm) · Cl⁻ (mol/m³)", xdec: 0, ydec: 0 }});
+
+  drawChart("plot_e9_evap", [
+    {{ name: "峰值 Cl⁻ (mol/m³)", x: D.e9.evap_d, y: D.e9.evap_c, color: "#f43f5e", width: 2.6 }},
+    {{ name: "饱和上限 6100", x: D.e9.evap_d, y: D.e9.evap_d.map(() => 6100), color: "#94a3b8", width: 1.6, dash: [5, 4] }}
+  ], {{ xlabel: "干燥时间 (d) · 孔隙堵塞限流", xdec: 0, ydec: 0 }});
+
+  drawChart("plot_e10_carb", [
+    {{ name: "碳化深度 (mm)", x: D.e10.days, y: D.e10.depth_mm, color: "#38bdf8", width: 2.6 }},
+    {{ name: "最低 pH", x: D.e10.ph_days, y: D.e10.min_ph, color: "#f43f5e", width: 2.3 }}
+  ], {{ xlabel: "碳化龄期 (d)", xdec: 0, ydec: 1 }});
+
+  drawChart("plot_e10_rust", [
+    {{ name: "全局 max d", x: D.e10.rust_t, y: D.e10.rust_d, color: "#f59e0b", width: 2.6 }},
+    {{ name: "底面保护层 d", x: D.e10.rust_t, y: D.e10.rust_dbot, color: "#22c55e", width: 2.4 }}
+  ], {{ xlabel: "归一化锈胀进度 t", xdec: 1, ydec: 2 }});
+
+  drawChart("plot_e11_ft", [
+    {{ name: "相对模量 E/E0", x: D.e11.ft_h, y: D.e11.ft_e, color: "#38bdf8", width: 2.6 }},
+    {{ name: "平均损伤 D", x: D.e11.ft_h, y: D.e11.ft_e.map(v => 1 - v), color: "#f43f5e", width: 2.4 }}
+  ], {{ xlabel: "冻融时间 (h)", xdec: 1, ydec: 2 }});
+
+  drawChart("plot_e11_rive", [
+    {{ name: "无徐变弹性 (MPa)", x: D.e11.rive_x, y: D.e11.rive_el, color: "#f43f5e", width: 2.5 }},
+    {{ name: "对数徐变 (MPa)", x: D.e11.rive_x, y: D.e11.rive_cr, color: "#22c55e", width: 2.5 }}
+  ], {{ xlabel: "墙深 x (mm) · 竖向应力 σ_yy (MPa)", xdec: 0, ydec: 0 }});
+
+  drawChart("plot_e12_hist", [
+    {{ name: "10 年老化 (%)", x: D.e12.t10, y: D.e12.d10, color: "#38bdf8", width: 2.2 }},
+    {{ name: "40 年老化 (%)", x: D.e12.t40, y: D.e12.d40, color: "#f43f5e", width: 2.2 }}
+  ], {{ xlabel: "地震历时 (s) · 层间位移角 (%)", xdec: 1, ydec: 2 }});
+
+  drawChart("plot_e12_frag", [
+    {{ name: "10 年老化 P(DS|PGA)", x: D.e12.frag_pga, y: D.e12.frag_10, color: "#38bdf8", width: 2.5 }},
+    {{ name: "40 年老化 P(DS|PGA)", x: D.e12.frag_pga, y: D.e12.frag_40, color: "#f43f5e", width: 2.5 }}
+  ], {{ xlabel: "PGA (g) · 超越概率 (DAMAGET≥0.20)", xdec: 2, ydec: 2 }});
+
   drawChart("plot_e5", [
     {{ name: "Mode-I l=8mm (kN)", x: D.e5.m1_u, y: D.e5.m1_f, color: "#38bdf8", width: 2.6 }},
     {{ name: "Mode-I l=12mm (kN)", x: D.e5.m12_u, y: D.e5.m12_f, color: "#f59e0b", width: 2.4, dash: [6, 3] }},
@@ -542,30 +721,34 @@ window.addEventListener("resize", renderAll);
     assert re.search(r"moose", html_no_b64, re.I) is None, "WHITE-LABEL VIOLATION in index.html!"
     print(f"Wrote {out_html} ({len(html)/1024:.1f} KB), white-label: CLEAN")
 
-    readme = """# GMP-ISE 自主物理仿真软件 · 混凝土多物理场算例验证库（Wave 0 – Wave 3）
+    readme = """# GMP-ISE 自主物理仿真软件 · 混凝土多物理场算例验证库（Wave 0 – Wave 4 全栈收官）
 
-本目录沉淀了面向 **GMP-ISE（hcGmsh）自主物理仿真软件** 的 **12 大类、44 个全实算有限元验证算例**，完整覆盖基础教学基准（Wave 0：`B1–B4`）、混凝土核心多物理场试验（Wave 1：`E1`、`E4`、`E7`）、湿热徐变与钢筋粘结约束（Wave 2：`E2`、`E3`、`E8`）以及准脆性相场内聚力与细观三相混凝土尺寸效应（Wave 3：`E5`、`E6`），并已完成本机 macOS 全量 **13/13 CTest** 与 **GMP-ISE Qt6/VTK 桌面端实机加载验证**。
+本目录沉淀了面向 **GMP-ISE（hcGmsh）自主物理仿真软件** 的 **16 大类、58 项真实非线性有限元主工况 + 108 次动力 CDP 不确定性量化样本**，全面覆盖基础教学基准（Wave 0：`B1–B4`）、混凝土核心多物理场试验（Wave 1：`E1`、`E4`、`E7`）、湿热徐变与钢筋粘结约束（Wave 2：`E2`、`E3`、`E8`）、准脆性相场内聚力与细观三相尺寸效应（Wave 3：`E5`、`E6`），以及耐久性反应输运、极端环境与地震多灾 UQ（Wave 4：`E9–E12`），并通过本机 macOS 全量 **14/14 CTest** 与 **GMP-ISE Qt6/VTK 桌面端实机加载验收**。
 
 ## 交互式离线验收看板
 
-直接用浏览器打开 [index.html](index.html)（零外部 CDN 依赖，内嵌全部 VTK 云图、3 幅本机桌面端实测截图与 13 组交互式工程曲线）。
+直接用浏览器打开 [index.html](index.html)（零外部 CDN 依赖，内嵌全部 VTK 云图、5 幅本机桌面端实测截图与 21 组交互式工程曲线）。
 
-## 算例总览与实算验收结论（12/12 套件 · 44/44 算例全通过）
+## 算例总览与实算验收结论（16/16 套件全通过）
 
-| 阶段 | 算例目录 | 物理场与工程主题 | 实算工况数 | 核心实算验证结论 | 验收状态 |
+| 阶段 | 算例目录 | 物理场与工程主题 | 实算规模 | 核心实算验证结论 | 验收状态 |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | **Wave 0** | [B1_transient_heat](B1_transient_heat/) | 混凝土板稳态/瞬态导热与内热源 | 2 | 中点稳态温度 `458.15 K`，解析误差 `0.000%` | **PASS** |
 | **Wave 0** | [B2_hetero_beam](B2_hetero_beam/) | 多子域异质悬臂梁（QUAD8 锁定抑制） | 1 | 梁端挠度 `-4.977 mm` vs 分段欧拉解 `-4.896 mm` | **PASS** |
 | **Wave 0** | [B3_contact_indentation](B3_contact_indentation/) | 钢压头-混凝土块界面接触与间隙闭合 | 1 | `t = 0.5` 精确闭合，`p_max = 45.67 MPa`，`σ_vM = 51.74 MPa` | **PASS** |
-| **Wave 0** | [B4_thm_porous_concrete](B4_thm_porous_concrete/) | 混凝土热-湿-力（THM）全耦合基准 | 1 | 均温 `74.15 °C`、均湿 `92.56%`、热应力 `-16.557 MPa`（12 位精度吻合） | **PASS** |
+| **Wave 0** | [B4_thm_porous_concrete](B4_thm_porous_concrete/) | 混凝土热-湿-力（THM）全耦合基准 | 1 | 均温 `74.15 °C`、均湿 `92.56%`、热应力 `-16.557 MPa` | **PASS** |
 | **Wave 1** | [E1_hydration_thermal_stress](E1_hydration_thermal_stress/) | 大体积混凝土水化温升与保温防裂对比 | 3 | 绝热误差 `2.57e-9 K`；保温使心表温差 `30.96 → 14.28 K`（**-53.9%**） | **PASS** |
 | **Wave 1** | [E4_mazars_cdp_calibration](E4_mazars_cdp_calibration/) | Mazars 标量损伤 + CDP 标定 + 3D 拉伸杆 | 6 | 剪胀扫掠通过；3D 拉伸杆中心弱化带局部化损伤 `0.993` vs `0.005` | **PASS** |
 | **Wave 1** | [E7_confined_asr_wald](E7_confined_asr_wald/) | 三维围压 ASR 膨胀、步长敏感性与钢环圆柱 | 8 | 双向 5 MPa 放大 `1.827×`；步长差 `Δd = 0.0180`；钢环受拉 `+125.81 MPa` | **PASS** |
-| **Wave 2** | [E2_maqbeth_thermal_moisture](E2_maqbeth_thermal_moisture/) | MAQBETH 非线性热-湿耦合多模型对比 | 5 | KODUR/ASCE/EUROCODE × Mensi/Xi/Bazant 5 组全收敛（含 `T ≥ 25 °C` 红线） | **PASS** |
+| **Wave 2** | [E2_maqbeth_thermal_moisture](E2_maqbeth_thermal_moisture/) | MAQBETH 非线性热-湿耦合多模型对比 | 5 | KODUR/ASCE/EUROCODE × Mensi/Xi/Bazant 5 组全收敛 | **PASS** |
 | **Wave 2** | [E3_restrained_ring_shrinkage_creep](E3_restrained_ring_shrinkage_creep/) | 约束圆环干缩-老化对数徐变松弛 | 4 | 无徐变拉应力 `+5.34 MPa` → 含徐变松弛至 `+2.58 MPa`（**-51.7%**） | **PASS** |
 | **Wave 2** | [E8_rebar_bondslip_restraint](E8_rebar_bondslip_restraint/) | 钢筋粘结滑移（0°/45°）与配筋约束 ASR | 4 | 旋转不变性误差 `0.04%`；配筋抑胀 `-9.0%`，钢筋受拉 `+130.48 MPa` | **PASS** |
 | **Wave 3** | [E5_quasibrittle_fracture_pf_czm](E5_quasibrittle_fracture_pf_czm/) | 准脆性 Mode-I/II 双线性 CZM 与 PF-CZM | 5 | `GI_c=100.37` / `GII_c=404.75 N/m`；`l=8 vs 12mm` 峰值差 **`0.51%`** | **PASS** |
 | **Wave 3** | [E6_mesoscale_aggregate_itz](E6_mesoscale_aggregate_itz/) | 骨料-砂浆-ITZ 三相细观破坏与尺寸效应 | 4 | 4 工况全贯穿（`d=1.0`）；`σ_N: 4.90→4.07→3.64 MPa`（Bažant `R²=0.9357`） | **PASS** |
+| **Wave 4** | [E9_nernst_planck_chloride](E9_nernst_planck_chloride/) | Nernst-Planck 氯离子电迁移与结晶限流 | 3 | 自然扩散误差 `< 2%`；ECE 除氯 **`-96.4%`**；结晶限流 `6059.4 < 6100` | **PASS** |
+| **Wave 4** | [E10_carbonation_corrosion_cracking](E10_carbonation_corrosion_cracking/) | 183 天碳化反应输运与非均匀锈胀相场开裂 | 2 | 碳化深度 `18.5 mm`、`pH=8.30`；锈胀裂纹贯穿保护层（`d=0.930`） | **PASS** |
+| **Wave 4** | [E11_freezethaw_rive_damage](E11_freezethaw_rive_damage/) | 冻融循环劣化 & 核电屏蔽墙快中子 RIVE | 4 | 冻融 `k/k0=11.3×`；屏蔽墙内壁 150mm 损伤 `0.840`，徐变松弛 **`-46.5%`** | **PASS** |
+| **Wave 4** | [E12_aged_seismic_fragility_uq](E12_aged_seismic_fragility_uq/) | 老化混凝土地震主余震与 LHS/Sobol UQ | 5+108 | 40yr 位移放大 `2.40×`；LHS 22/24×2 + Sobol 58/60，易损性显著左移 | **PASS** |
 
 ## 本机快速复核
 

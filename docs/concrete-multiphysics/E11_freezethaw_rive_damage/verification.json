@@ -1,0 +1,22 @@
+{
+  "case": "E11_freezethaw_rive_damage",
+  "passed": true,
+  "cases": {
+    "e11_freezethaw_cyclic": {
+      "end_time_s": 14193.515625,
+      "avg_damage": 0.59867676517248,
+      "max_damage": 0.71713309876578,
+      "avg_E_ratio": 0.40132323482752,
+      "avg_k_ratio": 11.263443043054
+    },
+    "e11_rive_shield_wall": {
+      "inner_150mm_damage": 0.77902402681501,
+      "outer_800mm_damage": 0.0,
+      "max_damage": 0.84043245448818,
+      "elastic_peak_stress_yy_MPa": -137.96331387429,
+      "creep_peak_stress_yy_MPa": -73.800218601228,
+      "creep_stress_relief_pct": 46.507360160634015,
+      "nocreep_damaged_stress_yy_MPa": -27.691636568883
+    }
+  }
+}
