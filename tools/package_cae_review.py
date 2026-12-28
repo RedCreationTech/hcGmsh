@@ -196,6 +196,7 @@ VOLUMES = [
     ("p0-e07ax", "E07AX", "壳面连续开槽与面组继承", "同一片壳连切两槽，检查原面组和网格。用 MCP 延长源线段后重建六个特征。"),
     ("p0-e03n", "E03N", "装配局部集与分片壳面", "点选壳面组，检查完整的三片面、总面积及重开后的 MCP 引用。"),
     ("p0-e03o", "E03O", "嵌套装配中的单片壳面集", "切换源区域与几何范围，按子实例点选同形壳面，重开核对三组成员及网格。"),
+    ("p0-e07ay", "E07AY", "同组壳片截面指派与装配继承", "先整组给薄截面，再单选上片覆盖。抑制、恢复并重开，检查两个实例中两厚四薄的分布。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -346,6 +347,7 @@ def build():
                   DOCS / "p0-e07v/xy-axes.csv", ROOT / "tests/verify_xy_axes.py",
                   DOCS / "p0-e07w/xy-legend.txt", ROOT / "tests/verify_xy_legend.py",
                   DOCS / "p0-e07x/xy-curves.csv", ROOT / "tests/verify_xy_curves.py",
+                  ROOT / "tests/verify_shell_sections.py",
                   ROOT / "tests/verify_surface_sides.py",
                   ROOT / "tests/verify_mirror_sides.py",
                   ROOT / "tests/verify_mixed_sides.py",

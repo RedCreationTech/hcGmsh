@@ -92,7 +92,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto features = find_root_item("Features");
   auto sketches = find_root_item("Sketches");
   const bool record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -278,7 +278,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8159,7 +8159,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       return;
     }
-    const bool shellSets = batchB == 36 || batchB == 37;
+    const bool shellSets = batchB == 36 || batchB == 37 || batchB == 38;
     if (batchB == 8 || batchB == 9 || batchB == 16 || batchB == 33 || batchB == 34 || batchB == 35 || shellSets) {
       auto refresh = [&] {
         parts = find_root_item("Parts");
@@ -8491,7 +8491,173 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               };
               mark("生成装配，验证集合只含三片独立壳面");
               verifySet();
-              if (batchB == 37) {
+              if (batchB == 37 || batchB == 38) {
+                const bool sections = batchB == 38;
+                QString thick, thin, upperRegion;
+                QSet<QString> pieceNames;
+                if (sections) {
+                  mark("切到属性，创建钢材，输入弹性模量和泊松比");
+                  model_tree_->setCurrentItem(part());
+                  module_tabs_->setCurrentIndex(2);
+                  wait(620);
+                  auto field = [&](QString name, QString value) {
+                    qobject_cast<QLineEdit *>(formChild(name))->setText(value);
+                  };
+                  button("newMaterial");
+                  field("materialName", "Steel");
+                  field("elasticE", "210000");
+                  field("elasticNu", "0.3");
+                  wait(980);
+                  button("materialOk");
+                  auto section = [&](QString name, QString size) {
+                    button("newSection");
+                    field("sectionName", name);
+                    choice("sectionCategory", 1);
+                    wait(650);
+                    button("sectionContinue");
+                    field("sectionSize", size);
+                    wait(900);
+                    button("sectionOk");
+                    auto rows = find_root_item("Sections");
+                    return key(rows->child(rows->childCount() - 1));
+                  };
+                  mark("创建均质壳截面，分别设置一毫米和三毫米");
+                  thin = section("Thin", "1");
+                  thick = section("Thick", "3");
+                  auto startAssign = [&] {
+                    model_tree_->setCurrentItem(part());
+                    module_tabs_->setCurrentIndex(2);
+                    wait(500);
+                    button("assignSection");
+                    choice("regionTopology", 1);
+                  };
+                  mark("指派截面，筛选面，选择已有集合 ShellSlots");
+                  startAssign();
+                  button("chooseSets");
+                  auto list =
+                      qobject_cast<QListWidget *>(formChild("regionSets"));
+                  auto hits = list->findItems("ShellSlots", Qt::MatchContains);
+                  check(hits.size() == 1 && list->count() == 5,
+                        "three pieces, source group and set");
+                  click(list->viewport(),
+                        list->visualItemRect(hits.first()).center());
+                  wait(1200);
+                  button("chooseSetOk");
+                  auto assign = [&](QString name) {
+                    auto box =
+                        qobject_cast<QComboBox *>(formChild("assignChoice"));
+                    box->setCurrentText(name);
+                    check(box->currentText() == name, "missing shell section");
+                    wait(1000);
+                    button("assignOk");
+                    wait(520);
+                  };
+                  mark("先给三片壳统一指派薄截面");
+                  assign("Thin");
+                  auto read = [&] {
+                    return rpcFields("Parts",
+                                     key(part()))["section_assignments"]
+                        .toArray();
+                  };
+                  auto initial = read();
+                  check(initial.size() == 3, "missing sibling section records");
+                  QSet<QString> signatures;
+                  for (auto i : initial) {
+                    auto a = i.toObject();
+                    check(a["section_id"] == thin &&
+                              a["shell_group"] == group &&
+                              a["shell_ref"].toString().contains("@shell:"),
+                          "wrong shell owner");
+                    signatures.insert(a["shell_ref"].toString());
+                    pieceNames.insert(a["region"].toString());
+                  }
+                  check(pieceNames.size() == 3 && signatures.size() == 3,
+                        "duplicate fragments");
+                  mark("视口从整个面组切回部分壳面，只选上片，中键完成");
+                  startAssign();
+                  view();
+                  viewer_->renderer_->GetActiveCamera()->Zoom(1.4);
+                  viewer_->render_window_->Render();
+                  wait(650);
+                  choice("shellPickScope", 1);
+                  pick(r, 3.2, 60. + r);
+                  check(hint().contains("已选 3 个"),
+                        "whole shell pick " + hint());
+                  choice("shellPickScope", 0);
+                  pick(r, 3.2, 60. + r);
+                  check(hint().contains("已选 1 个"),
+                        "partial shell pick " + hint());
+                  doneTool();
+                  mark("选择厚截面，检查仅上片增加覆盖记录");
+                  assign("Thick");
+                  auto all = read();
+                  auto last = all.last().toObject();
+                  upperRegion = last["region"].toString();
+                  check(all.size() == 4 && last["section_id"] == thick &&
+                            pieceNames.contains(upperRegion) &&
+                            signatures.contains(last["shell_ref"].toString()),
+                        "upper strip selection " + hint());
+                  auto physical = [&] {
+                    QVariantList groups;
+                    assembly_instance_specs(&groups);
+                    for (const auto &g : groups)
+                      if (g.toMap()["name"] == upperRegion)
+                        return g.toMap()["section_id"].toString();
+                    return QString();
+                  };
+                  mark("打开指派管理器，查看重叠与生效顺序");
+                  button("sectionManager");
+                  auto table = [&] {
+                    return qobject_cast<QTableWidget *>(
+                        formChild("assignmentTable"));
+                  };
+                  auto toggle = [&] {
+                    auto t = table();
+                    auto item = t->item(3, 4);
+                    t->scrollToItem(item);
+                    wait(780);
+                    click(t->viewport(), t->visualItemRect(item).center());
+                    wait(850);
+                  };
+                  check(table()->rowCount() == 5 &&
+                            table()->item(3, 3)->text() == "重叠 · 生效" &&
+                            physical() == thick,
+                        "missing overlap");
+                  wait(930);
+                  mark("抑制厚截面，检查上片恢复薄截面");
+                  toggle();
+                  check(table()->item(3, 3)->text() == "已抑制" &&
+                            physical() == thin,
+                        "suppress did not reveal base");
+                  mark("恢复厚截面，再次核对覆盖顺序");
+                  toggle();
+                  check(physical() == thick && read() == all,
+                        "resume lost section");
+                  button("managerClose");
+                  mark("预览属性关键字，核对三个不同的面域和厚度");
+                  button("previewInput");
+                  auto text =
+                      qobject_cast<QPlainTextEdit *>(formChild("propertyInput"))
+                          ->toPlainText();
+                  check(text.count("*SHELL SECTION") == 3,
+                        "section count " + text);
+                  for (const auto &piece : pieceNames)
+                    check(text.contains("*SHELL SECTION, ELSET=" + piece +
+                                        ", MATERIAL=Steel\n" +
+                                        (piece == upperRegion ? "3" : "1")),
+                          "wrong thickness " + text);
+                  wait(2200);
+                  button("previewClose");
+                  mark("保存重开，回读四条指派、三个壳片和两个截面");
+                  reload("sections");
+                  check(read() == all && physical() == thick,
+                        "lost source section links");
+                  for (const auto &piece : pieceNames)
+                    check(mesh_snapshot_.has_group(piece, 2),
+                          "missing source mesh group " + piece);
+                  qInfo("E07AY PASS source 3 aliases, 4 assignments, suppress, "
+                        "resume, thickness 1/1/3, reopen, MCP");
+                }
                 const auto base = active_model_name_;
                 const auto partId = key(part());
                 auto position = [&](QString axis, double distance) {
@@ -8667,8 +8833,26 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   readSet(local, outer, {upper});
                   QVariantList specs;
                   assembly_instance_specs(&specs);
-                  check(specs.size() == 3,
+                  check(specs.size() == (sections ? 6 : 3),
                         "missing source, middle or top group");
+                  if (sections) {
+                    QSet<QString> inherited;
+                    for (const auto &g : specs) {
+                      auto fields = g.toMap();
+                      auto region = fields["name"].toString();
+                      if (!pieceNames.contains(region))
+                        continue;
+                      inherited.insert(region);
+                      auto keys = fields["instance_regions"]
+                                      .toMap()[outer]
+                                      .toStringList();
+                      check(keys.size() == 2 &&
+                                fields["section_id"] ==
+                                    (region == upperRegion ? thick : thin),
+                            "missing nested section assignment");
+                    }
+                    check(inherited == pieceNames, "lost section groups");
+                  }
                   button("instanceBuild");
                   wait(810);
                   check(hint().contains("构建完成"), "nested build " + hint());
@@ -8679,10 +8863,37 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   QSet<int> all, twins, only;
                   QMap<int, double> areas;
                   QMap<int, int> triangles;
+                  QSet<int> sectionFaces, thickFaces;
                   for (auto [dim, tag] : physical) {
                     std::string raw;
                     gmsh::model::getPhysicalName(dim, tag, raw);
                     const auto name = QString::fromStdString(raw);
+                    if (sections && pieceNames.contains(name)) {
+                      std::vector<int> members;
+                      gmsh::model::getEntitiesForPhysicalGroup(dim, tag,
+                                                               members);
+                      check(members.size() == 2, "wrong number of copies");
+                      int rightCount = 0;
+                      for (auto face : members) {
+                        check(!sectionFaces.contains(face),
+                              "shared alias between strips");
+                        sectionFaces.insert(face);
+                        double x, y, z;
+                        gmsh::model::occ::getCenterOfMass(2, face, x, y, z);
+                        rightCount += x > 100;
+                        if (name == upperRegion)
+                          thickFaces.insert(face);
+                        if (mesh) {
+                          std::vector<std::size_t> elements, nodes;
+                          gmsh::model::mesh::getElementsByType(2, elements,
+                                                               nodes, face);
+                          check(!elements.empty() &&
+                                    nodes.size() == elements.size() * 3,
+                                "no shell triangles");
+                        }
+                      }
+                      check(rightCount == 1, "wrong section instance");
+                    }
                     auto dest = name.endsWith(".ShellSlots")  ? &all
                                 : name.endsWith(".TwinFaces") ? &twins
                                 : name == "RightOnly"         ? &only
@@ -8726,6 +8937,13 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                             only.size() == 1 && twins.contains(*only.begin()) &&
                             !all.intersects(only) && (twins - all) == only,
                         "wrong component memberships");
+                  if (sections) {
+                    check(sectionFaces.size() == 6 && thickFaces == twins,
+                          "section regions crossed instances");
+                    qInfo("E07AY PASS nested sections on 6 faces, 2 thick and "
+                          "4 thin, mesh %d",
+                          int(mesh));
+                  }
                   for (int id : twins)
                     check(std::abs(areas.value(id) - 22.5 * M_PI) < .005,
                           "wrong strip area " +
@@ -8750,6 +8968,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 wait(920);
                 verify(true);
                 mcpCheck();
+                if (sections) {
+                  qInfo("E07AY PASS source section subsets, mesh, nested "
+                        "inheritance and MCP");
+                  qInfo("part_ui_e07_shell_sections PASS");
+                  return;
+                }
                 qInfo("E03O PASS nested shell geometry sets, component paths, "
                       "inherited group, mesh, reopen and MCP");
                 qInfo("part_ui_e03_shell_fragments PASS");

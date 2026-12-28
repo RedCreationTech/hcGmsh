@@ -1,6 +1,7 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "MachiningProfile.h"
+#include "InstanceBoundary.h"
 #include "PlasticEditor.h"
 #include "PlasticKeywords.h"
 #include "SectionProfile.h"
@@ -125,6 +126,61 @@ QStringList shellOwners(const QVariantMap &data) {
   require(unique == groups, "壳面与面组引用不一致，请复核部件");
   return owners;
 }
+
+// A slot can leave multiple disconnected faces in one source set. A
+// section belongs to the chosen face, even when its siblings share a set.
+// Derive its ELSET from the *persisted* BREP, never transient OCC tag order.
+struct ShellRegions {
+  QStringList names;
+  QMap<QString, QStringList> byGroup;
+  QMap<QString, QString> reference;
+  QMap<QString, QString> byReference;
+  QMap<QString, QString> parent;
+
+  void index(const TopoDS_Shape &shape, const QStringList &owners) {
+    QHash<QString, int> count;
+    for (const auto &g : owners)
+      ++count[g];
+    names = owners;
+    if (count.size() == owners.size())
+      return;
+    TopTools_IndexedDataMapOfShapeListOfShape faces;
+    TopExp::MapShapesAndAncestors(shape, TopAbs_FACE, TopAbs_SOLID, faces);
+    TopTools_IndexedMapOfShape free;
+    for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More();
+         it.Next())
+      free.Add(it.Current());
+    require(free.Extent() == owners.size(), "壳面数量变化，请复核源面组");
+    for (int i = 0; i < owners.size(); ++i) {
+      const auto &g = owners[i];
+      if (count.value(g) < 2)
+        continue;
+      int index = faces.FindIndex(free(i + 1));
+      require(index > 0 && faces(index).IsEmpty(), "无法识别独立壳面");
+      auto ref = instance_boundary::sidedReference(faces, index, {});
+      auto suffix =
+          QCryptographicHash::hash(ref.toUtf8(), QCryptographicHash::Sha256)
+              .toHex()
+              .left(12);
+      auto name = g + "_p" + QString::fromLatin1(suffix);
+      require(!byReference.contains(ref) && !reference.contains(name) &&
+                  !count.contains(name),
+              "壳片重合，不能唯一指派截面");
+      names[i] = name;
+      byGroup[g] << name;
+      parent[name] = g;
+      reference[name] = ref;
+      byReference[ref] = name;
+    }
+  }
+
+  void bind(QVariantMap &row, const QString &name) const {
+    if (reference.contains(name)) {
+      row["shell_ref"] = reference.value(name);
+      row["shell_group"] = parent.value(name);
+    }
+  }
+};
 } // namespace
 
 // This overlay owns transient picking state only. Geometry, meshes and
@@ -205,7 +261,7 @@ class PartOperations final : public QWidget {
   double rotationAngle() const { return -sign() * toolValue; }
 
   bool fixedProfile = false;
-  QComboBox *pathMode, *topology;
+  QComboBox *pathMode, *topology, *shellScope;
   bool drawingPath = false;
   TopoDS_Wire previewSpine;
   bool openSection() const { return shell() || toolMode == machining::Thicken; }
@@ -250,6 +306,7 @@ class PartOperations final : public QWidget {
            (phase == EdgeSelect && partitionMethod == "EdgeParameter");
   }
   QStringList groups;
+  ShellRegions pieces;
   int regionDim = 3, replaceIndex = -1;
   bool orienting = false;
   QVariantList editingRecords;
@@ -326,6 +383,10 @@ class PartOperations final : public QWidget {
     pickDatum->setVisible(datumList->count());
     sets->setVisible(p == Assign);
     topology->setVisible(p == Assign && !orienting && mixed());
+    bool fragments = p == Assign && regionDim == 2 && !pieces.byGroup.isEmpty();
+    shellScope->setVisible(fragments);
+    if (fragments)
+      shellScope->setCurrentIndex(0);
     if (topology->isVisible()) {
       QSignalBlocker block(topology);
       topology->setCurrentIndex(regionDim == 2 ? 1 : 0);
@@ -424,6 +485,7 @@ class PartOperations final : public QWidget {
       say("请在部件模块中选择要操作的实体部件");
       return false;
     }
+    pieces = {};
     owner = keyOf(active);
     auto d = dataOf(active);
     QString path = d["brep"].toString();
@@ -483,6 +545,15 @@ class PartOperations final : public QWidget {
     span = box.CornerMin().Distance(box.CornerMax());
     groups =
         tokens(d[regionDim == 3 ? "cell_groups" : "region_groups"].toString());
+    if (regionDim == 3 && !d.value("shell_groups").toString().isEmpty()) {
+      try {
+        pieces.index(shape, shellOwners(d));
+      } catch (const std::exception &e) {
+        pieces = {};
+        say(QString::fromUtf8(e.what()));
+        return false;
+      }
+    }
     if (!present)
       return true;
     if (v->current_file() != mesh)
@@ -1615,6 +1686,7 @@ class PartOperations final : public QWidget {
       entry.entity_count = 1;
       manifest.groups << entry;
     }
+    ShellRegions split;
     QStringList shellGroups, faceOwners;
     QMap<QString, std::vector<int>> skinTags;
     if (converting || baseShell || attachedShell) {
@@ -1645,7 +1717,22 @@ class PartOperations final : public QWidget {
           shellGroups << owner;
         skinTags[owner].push_back(skin[i]);
       }
-      for (const auto &owner : shellGroups) {
+      QStringList physical = shellGroups;
+      if (faceOwners.size() > shellGroups.size()) {
+        TopoDS_Shape saved;
+        BRep_Builder builder;
+        require(BRepTools::Read(saved, brep.toUtf8().constData(), builder),
+                "无法回读壳面几何");
+        split.index(saved, faceOwners);
+        for (int i = 0; i < split.names.size(); ++i) {
+          const auto &piece = split.names[i];
+          if (piece != faceOwners[i]) {
+            physical << piece;
+            skinTags[piece].push_back(skin.at(i));
+          }
+        }
+      }
+      for (const auto &owner : physical) {
         const auto &members = skinTags[owner];
         PhysicalGroupEntry entry;
         entry.name = owner;
@@ -1689,7 +1776,9 @@ class PartOperations final : public QWidget {
             manifest.element_type = "TRI3";
         }
         require(entry.is_valid(), "壳面组无效，未提交特征");
-        manifest.element_count += entry.element_count;
+        // A per-face subset does not add elements to the source group.
+        if (!split.reference.contains(entry.name))
+          manifest.element_count += entry.element_count;
         continue;
       }
       gmsh::model::mesh::getElements(types, elems, indices, 3, ids[i].toInt());
@@ -1935,6 +2024,7 @@ class PartOperations final : public QWidget {
     cancel();
     shape = result;
     file = brep;
+    pieces = split;
     groups = surfaceOnly ? shellGroups : names;
     regionDim = manifest.mesh_dim;
     regions.Clear();
@@ -5068,7 +5158,7 @@ class PartOperations final : public QWidget {
                                     : projected.intersects(box)))
         continue;
       if (phase == Assign || kind == TopAbs_SOLID) {
-        selectMember(i, !mods.testFlag(Qt::ControlModifier));
+        pickMember(i, !mods.testFlag(Qt::ControlModifier));
       } else if (kind == TopAbs_FACE)
         selectGeometry(pathFaces, TopoDS::Face(object), mods);
       else
@@ -5278,7 +5368,7 @@ class PartOperations final : public QWidget {
       require(id > 0, "请在部件上选择区域");
       if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
         selected.clear();
-      selectMember(id, !mods.testFlag(Qt::ControlModifier));
+      pickMember(id, !mods.testFlag(Qt::ControlModifier));
       if (orphan)
         v->preview_mesh_entity(3, selected.contains(id) ? id : -1);
       say(QString("已选 %1 个" + regionLabel() + " · %2 · 中键完成")
@@ -5994,7 +6084,7 @@ class PartOperations final : public QWidget {
   QVariantList records(Row *ownerPart = nullptr) const {
     auto data = dataOf(ownerPart ? ownerPart : part());
     if (data.contains("section_assignments"))
-      return data["section_assignments"].toList();
+      return expandedRecords(data["section_assignments"].toList(), ownerPart);
     auto names = tokens(data["cell_groups"].toString()) +
                  tokens(data["region_groups"].toString()) +
                  tokens(data["shell_groups"].toString());
@@ -6003,6 +6093,27 @@ class PartOperations final : public QWidget {
       for (auto g : tokens(dataOf(s)["block"].toString()))
         if (names.contains(g))
           result << record(g, s);
+    return expandedRecords(result, ownerPart);
+  }
+  // Old whole-set assignments cover every cut face. Expand on read so
+  // editing or suppressing one sibling never modifies its neighbors.
+  QVariantList expandedRecords(const QVariantList &source, Row *p) const {
+    if (pieces.byGroup.isEmpty() || (p && p != part()))
+      return source;
+    QVariantList result;
+    for (const auto &v : source) {
+      auto a = v.toMap();
+      auto group = a["region"].toString();
+      if (!pieces.byGroup.contains(group)) {
+        result << v;
+        continue;
+      }
+      for (const auto &name : pieces.byGroup.value(group)) {
+        a["region"] = name;
+        pieces.bind(a, name);
+        result << a;
+      }
+    }
     return result;
   }
   QVariantMap record(QString group, Row *s) const {
@@ -6055,6 +6166,8 @@ class PartOperations final : public QWidget {
       for (const auto &v : old + list) {
         auto a = v.toMap();
         touched.insert(a["region"].toString());
+        if (a.contains("shell_group"))
+          touched.insert(a["shell_group"].toString());
         auto r = resolve(a);
         if (auto m = byName("Materials", dataOf(r)["material"].toString()))
           managed.insert(m);
@@ -6121,6 +6234,7 @@ class PartOperations final : public QWidget {
       assigned.insert(g);
       require(!g.isEmpty(), "区域引用已过期，请重选");
       auto a = record(g, r);
+      pieces.bind(a, g);
       if (replaceIndex >= 0) {
         a["suppressed"] = off;
         list.insert(insertAt++, a);
@@ -6225,6 +6339,11 @@ class PartOperations final : public QWidget {
       }
     }
   }
+  QVariant orientationValue(const QString &field, const QString &group) const {
+    const auto values = dataOf(part())[field].toMap();
+    // Earlier projects stored one orientation on the parent face group.
+    return values.value(group, values.value(pieces.parent.value(group)));
+  }
   void directionDialog() {
     auto list = records();
     for (int i : selected) {
@@ -6249,9 +6368,8 @@ class PartOperations final : public QWidget {
       angle->setSuffix("°");
       if (selected.size() == 1) {
         auto g = groups[*selected.begin() - 1];
-        angle->setValue(
-            dataOf(part())["material_angles"].toMap().value(g).toDouble());
-        auto saved = dataOf(part())["material_axes"].toMap().value(g).toList();
+        angle->setValue(orientationValue("material_angles", g).toDouble());
+        auto saved = orientationValue("material_axes", g).toList();
         if (saved.size() == 3)
           input->setText(QString("%1, %2, %3")
                              .arg(saved[0].toString(), saved[1].toString(),
@@ -6330,16 +6448,14 @@ class PartOperations final : public QWidget {
     if (k < 1 || dimension(k) != regionDim)
       return;
     auto value = previewAxes.value(
-        g, dataOf(part())[regionDim == 2 ? "material_axes" : "beam_axes"]
-               .toMap()
-               .value(g));
+        g, orientationValue(regionDim == 2 ? "material_axes" : "beam_axes", g));
     if (k != 3 && value.toList().size() != 3)
       return;
     try {
       if (regionDim == 2) {
         auto angle =
             previewAngles
-                .value(g, dataOf(part())["material_angles"].toMap().value(g))
+                .value(g, orientationValue("material_angles", g))
                 .toDouble();
         value = xyz(materialFrame(i, gp_Vec(coords(value))).rotated(angle));
       }
@@ -6485,11 +6601,11 @@ class PartOperations final : public QWidget {
                      : category(r) == 4 ? "MEMBRANE"
                                         : "SOLID";
       QString orientation;
-      auto axis = dataOf(part())["material_axes"].toMap().value(g);
+      auto axis = orientationValue("material_axes", g);
       if (regionDim == 2 && axis.isValid()) {
         auto frame = materialFrame(i + 1, gp_Vec(coords(axis)));
         const auto angle =
-            dataOf(part())["material_angles"].toMap().value(g).toDouble();
+            orientationValue("material_angles", g).toDouble();
         checkAxes(i + 1, frame.rotated(angle));
         auto u = frame.first, v = frame.second;
         QString ref = "Ori_" + QString::number(i + 1);
@@ -6607,6 +6723,17 @@ class PartOperations final : public QWidget {
     auto unique = groups;
     unique.removeDuplicates();
     list->addItems(unique);
+    if (regionDim == 2) {
+      for (auto it = pieces.byGroup.cbegin(); it != pieces.byGroup.cend();
+           ++it) {
+        auto item = new QListWidgetItem(it.key() + " · 整组（" +
+                                            QString::number(it.value().size()) +
+                                            " 片）",
+                                        list);
+        item->setData(Qt::UserRole, it.value());
+        item->setToolTip(it.value().join(", "));
+      }
+    }
     // Assembly selections may refer to several copies of this part.
     // A section always belongs to the source part, so collapse duplicate
     // regions.
@@ -6633,9 +6760,17 @@ class PartOperations final : public QWidget {
             !dataOf(member)["instance_planes"].toList().isEmpty())
           stale = true;
         // A boundary face of a solid is not a free shell region.
-        for (const auto &key : subsets.value(id).toStringList())
-          if (!key.startsWith("@boundary:"))
+        for (const auto &key : subsets.value(id).toStringList()) {
+          if (regionDim == 2 && pieces.byReference.contains(key))
+            refs << pieces.byReference.value(key);
+          else if (regionDim == 2 && pieces.byGroup.contains(key))
+            refs << pieces.byGroup.value(key);
+          else if (key.startsWith("@boundary:") && key.contains("@shell:")) {
             refs << key;
+            stale = true;
+          } else if (!key.startsWith("@boundary:"))
+            refs << key;
+        }
       }
       refs.removeDuplicates();
       if (refs.isEmpty())
@@ -6680,27 +6815,30 @@ class PartOperations final : public QWidget {
     if (!mixed())
       return groups;
     auto d = dataOf(part());
-    return tokens(d["cell_groups"].toString()) +
-           tokens(d["shell_groups"].toString());
+    return tokens(d["cell_groups"].toString()) + pieces.names;
   }
   int groupDim(const QString &name) const {
     if (!mixed())
       return regionDim;
-    return tokens(dataOf(part())["shell_groups"].toString()).contains(name) ? 2
-                                                                            : 3;
+    return pieces.names.contains(name) || pieces.byGroup.contains(name) ? 2 : 3;
+  }
+  void pickMember(int id, bool add) {
+    if (phase == Assign && regionDim == 2 && shellScope->currentIndex() == 1) {
+      const auto parent = pieces.parent.value(groups.value(id - 1));
+      if (!parent.isEmpty()) {
+        for (int i = 0; i < groups.size(); ++i)
+          if (pieces.parent.value(groups[i]) == parent)
+            selectMember(i + 1, add);
+        return;
+      }
+    }
+    selectMember(id, add);
   }
   void selectMember(int id, bool add) {
-    auto set = [&](int index) {
-      if (add)
-        selected.insert(index);
-      else
-        selected.remove(index);
-    };
-    set(id);
-    if (regionDim == 2 && id > 0 && id <= groups.size() && mixed())
-      for (int i = 0; i < groups.size(); ++i)
-        if (groups[i] == groups[id - 1])
-          set(i + 1);
+    if (add)
+      selected.insert(id);
+    else
+      selected.remove(id);
   }
   void selectDimension(int dim) {
     if (!mixed() || regionDim == dim)
@@ -6710,7 +6848,7 @@ class PartOperations final : public QWidget {
       for (TopExp_Explorer it(shape, TopAbs_FACE, TopAbs_SOLID); it.More();
            it.Next())
         regions.Add(it.Current());
-    groups = dim == 2 ? shellOwners(dataOf(part()))
+    groups = dim == 2 ? pieces.names
                       : tokens(dataOf(part())["cell_groups"].toString());
     regionDim = dim;
     selected.clear();
@@ -7280,6 +7418,8 @@ public:
       return box;
     };
     topology = combo("regionTopology", {"体", "面"});
+    shellScope = combo("shellPickScope", {"部分壳面", "整个面组"});
+    shellScope->setToolTip("在视口拾取单片壳面或同一源面组的所有壳片");
     connect(topology, &QComboBox::currentIndexChanged, this, [this](int i) {
       safe([&] {
         if (phase != Assign || !mixed())
@@ -7621,12 +7761,17 @@ public:
                   if (!load(false, r))
                     return;
                   selectDimension(groupDim(group));
-                  int index = groups.indexOf(group);
-                  if (index < 0)
-                    return;
                   selected.clear();
-                  selectMember(index + 1, true);
-                  auto names = assignments(group);
+                  QStringList names;
+                  for (const auto &name :
+                       pieces.byGroup.value(group, QStringList{group})) {
+                    int index = groups.indexOf(name);
+                    if (index < 0)
+                      return;
+                    selectMember(index + 1, true);
+                    names << assignments(name);
+                  }
+                  names.removeDuplicates();
                   phaseTo(Inspect, group + " · " +
                                        (names.isEmpty() ? QString("未指派")
                                                         : names.join(", ")));

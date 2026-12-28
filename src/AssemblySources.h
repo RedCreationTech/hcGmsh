@@ -59,6 +59,67 @@ inline void assemblySourceRegions(QVariantMap &d, const QVariantMap &part) {
   d["source_regions"] = part.value(dim == 3 ? "cell_groups" : "region_groups");
   d["source_shells"] = dim == 3 ? part.value("shell_groups") : QVariant{};
   d["source_shell_faces"] = dim == 3 ? part.value("shell_face_groups") : QVariant{};
+  // Preserve the effective assignment per piece in source coordinates.
+  // A later assignment wins. Suppression reveals the preceding one.
+  QVariantMap assignments;
+  for (const auto &item : part.value("section_assignments").toList()) {
+    const auto a = item.toMap();
+    if (a.contains("shell_ref") && !a.value("suppressed").toBool())
+      assignments[a.value("region").toString()] = a;
+  }
+  d["source_shell_sections"] = assignments;
+}
+
+// One physical region includes the same face on every visible copy of
+// the source part. Bind through the assembly boundary resolver so changed
+// or ambiguous faces fail explicitly rather than moving to a sibling.
+inline QVariantList shellSectionGroups(const QVariantList &instances) {
+  QMap<QString, QVariantMap> groups;
+  for (const auto &v : instances) {
+    const auto spec = v.toMap();
+    if (!spec.value("visible", true).toBool())
+      continue;
+    const bool nested = spec.value("type") == "ModelInstance";
+    const auto id = spec.value("instance_id").toString();
+    const auto source = spec.value(nested ? "model_workspace" : "source_id");
+    const auto leaves =
+        nested ? spec.value("components").toList() : QVariantList{spec};
+    for (const auto &leaf : leaves) {
+      const auto part = leaf.toMap();
+      const auto assignments = part.value("source_shell_sections").toMap();
+      const auto path = part.value("component_path").toString();
+      for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
+        const auto a = it.value().toMap();
+        auto ref = a.value("shell_ref").toString();
+        auto &g = groups[it.key()];
+        if (g.isEmpty()) {
+          g["name"] = it.key();
+          g["group_dim"] = 2;
+          g["section_id"] = a.value("section_id");
+          g["shell_ref"] = ref;
+        }
+        if (!ref.startsWith("@boundary:2:") || !ref.contains("@shell:") ||
+            ref.contains("@component:") || (nested && path.isEmpty()) ||
+            g["section_id"] != a.value("section_id") || g["shell_ref"] != ref)
+          g["inheritance_error"] = "壳片指派冲突，请复核源截面与几何";
+        if (nested)
+          ref += "@component:" + path;
+        auto members = g.value("instance_regions").toMap();
+        auto refs = members.value(id).toStringList();
+        refs.append(ref);
+        members[id] = refs;
+        auto owners = g.value("region_parts").toMap();
+        owners[id] = source;
+        g["instance_regions"] = members;
+        g["instance_ids"] = members.keys();
+        g["region_parts"] = owners;
+      }
+    }
+  }
+  QVariantList result;
+  for (const auto &group : groups)
+    result << group;
+  return result;
 }
 
 // Resolve a mixed geometry set to dimension-specific Gmsh physical groups.

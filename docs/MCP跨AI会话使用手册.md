@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E03O · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07AY · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -184,6 +184,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 先用 `cae_session_get` 确认模型，再用 `cae_model_read` 查 Selections 的 group_dim、instance_ids、instance_regions 和 region_parts。RightOnly 的 group_dim 为 2。源区域集保存整组的组名，几何范围中的单片引用以 `@boundary:2:` 开始，含 `@shell:`。
 2. 跨模型的 `@component:` 后面是按层级排列的子实例和源部件 ID。Middle 的 TwinFaces 有两条几何特征相同、子实例路径不同的记录。Top 的 RightOnly 多出中间实例这一级，只应指向右边。比较本次实际 ID，勿写死演示中的值。几何集不指定载荷侧，不能凭引用中的朝向标记推断受力方向。
 3. 顶层的本地选择集不包括下层继承集。请分别在对应模型读回，或在桌面复核模型树和生成的物理组。仅凭顶层的本地集无法证明其他组的面积、实例位置或网格。参见[第 14 步起](p0-e03o/index.html#E03O-14)和[复测说明](p0-e03o/verification.md)。
+
+**只读检查同组壳片的有效截面（E07AY）**
+
+> 请核对源模型里同一面组的三片壳。先读取当前工程、模型和版本。按壳片列出有效截面、厚度和被覆盖的记录，报告原面组是否一致。如处于引用模型，请提醒我切回源模型，不要更改工程。
+
+1. 用 `cae_session_get` 确认模型。用 `cae_model_read` 分别查 Parts 和 Sections。检查读取前后版本相同。按部件的 `section_assignments` 原顺序，排除 `suppressed=true`，按 `region` 保留最后一条并记录覆盖关系。用 `section_id` 关联截面对象的 `object_id`，再取 `thickness` 和 `material`。引用缺失要报告，不能沿用已被覆盖的截面。
+2. 同一 `shell_group` 内各片分别有独立的 `region` 和带 `@shell:` 的 `shell_ref`。示例中三片共四条记录，最终 Thin 两片、Thick 一片。不要根据名称后缀猜测几何次序。旧工程可能只有整组记录。界面重选前不能从缺少的字段推断单片 ID。
+3. 单片指派在桌面属性模块完成。只读回执无法证明实际三角形、壳单元求解或继承后的受力结果。[第 14 步起查看指派](p0-e07ay/index.html#E07AY-14)，[第 31 步起查看装配](p0-e07ay/index.html#E07AY-31)。[复验说明](p0-e07ay/verification.md)列出节点判据。
+
 
 
 
