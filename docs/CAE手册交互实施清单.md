@@ -151,6 +151,7 @@
 | A145 | P1 [共边投影与位置容差](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 核对共边投影唯一性、超差节点、编号与支座反力。 | [E05AD](p0-e05ad/verification.md) 单对平面、一个凹角及两侧面片换序通过。非共面折边及双端待验 |
 | A146 | P1 [非共面折边与节点到面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 核对折线上唯一投影、主从面片不同切分、共享角点和传力。 | [E05AE](p0-e05ae/verification.md) 四片对两片、完全吻合通过。间隙、部分覆盖和双端待验 |
 | A147 | P1 [双线性曲面与节点到面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 复核分区错开的曲面、四点插值、共享角点和传力。 | [E05AF](p0-e05af/verification.md) 吻合马鞍面通过。间隙、自由曲面和双端待验 |
+| A148 | P1 [曲面裁剪与三维位置容差](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 核对主面边缘的三维距离、容差等号、未绑定组和保留偏移。 | [E05AG](p0-e05ag/verification.md) L 形缺口两组实算通过。带间隙曲面及双端待验 |
 
 ## 后续核验范围
 

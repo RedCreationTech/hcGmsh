@@ -13,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
            edge=False, keep=False, shared=False, split=False, full=False, notched=False, folded=False,
-           saddle=False):
+           saddle=False, trimmed=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
     pressure = 200 / (hypot(1, 1.4) + asinh(1.4)/1.4)
     if shared:
         common_count = 5 if notched else 13 if full else 6 if split or folded else 4
-        active_count = 11 if notched else 13
+        active_count = 12 if trimmed and keep else 11 if notched else 13
         if (deck.count("type = LinearNodalConstraint") != 3*active_count or
                 deck.count("formulation = kinematic") != 3*active_count or
                 deck.count("[Constraints/gmp_continuity_") != 3*common_count or
@@ -87,7 +87,21 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             x, y, _ = xyz[secondary].T
             outside = (x > .625) & (y > .5)
             free = secondary[outside]
-            np.testing.assert_array_equal(sorted(xyz[free].tolist()), [[.75,1,0],[1,1,0]])
+            if trimmed:
+                for nodes in (primary, secondary):
+                    x, y, z = xyz[nodes].T
+                    np.testing.assert_allclose(z, (2*x-1)*(2*y-1)/8, rtol=0, atol=1.e-12)
+                # Both free nodes lie beyond the high end of the sloping trim
+                # edge. Its nearest point is the corner at (5/8,1,1/32).
+                distances = np.linalg.norm(xyz[free] - [.625,1,.03125], axis=1)
+                np.testing.assert_allclose(sorted(distances), np.sqrt(17.)*np.array([1,3])/32,
+                                           rtol=0, atol=1.e-12)
+                np.testing.assert_array_equal(sorted(xyz[free].tolist()), [[.75,1,.0625],[1,1,.125]])
+                if keep:
+                    outside = (x == 1) & (y == 1)
+                    free = secondary[outside]
+            else:
+                np.testing.assert_array_equal(sorted(xyz[free].tolist()), [[.75,1,0],[1,1,0]])
             max_free_force = 0.
         elif split:
             cells = ds["connect2"][:] - 1
@@ -158,6 +172,9 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             # Tensor-product hat functions on the unequal intervals [0,5/8,1].
             # No element search or dependence on the order of main facets.
             xm, ym = xyz[primary, :2].T
+            if trimmed and keep:
+                projected_end = (x == .75) & (y == 1)
+                x = np.where(projected_end, .625, x)
             hats = {0.: np.maximum(0,1-x/.625), 1.: np.maximum(0,(x-.625)/.375)}
             hats[.625] = 1-hats[0.]-hats[1.]
             weights = np.column_stack([hats[u] for u in xm]) * np.maximum(
@@ -173,6 +190,8 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
                        np.maximum(0, 1 - 2*abs(y[:, None] - ym)))
             np.testing.assert_allclose(weights.sum(axis=1), 1, rtol=0, atol=1e-12)
         arm = np.zeros_like(xyz[secondary])
+        if trimmed and keep:
+            arm[projected_end] = [.125, 0, .03125]
         if edge and keep:
             arm[np.isin(secondary, ends), 0] = .75 - width
         np.testing.assert_allclose(weights @ xyz[primary] + [0., 0., offset] + arm,
@@ -228,11 +247,13 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             np.testing.assert_allclose(upper_r[loaded], external[loaded], atol=1e-6, rtol=0)
             # Virtual work requires a transposed interpolation operator on forces.
             np.testing.assert_allclose(lower_r[primary] + weights.T @ upper_r[secondary], 0, atol=1e-6)
-            if (folded or saddle) and frame:
+            if (folded or saddle or trimmed) and frame:
                 # Compare work across the two faces; a balanced resultant
                 # alone cannot detect a misplaced load at the center.
                 work = np.sum(upper_r[secondary]*upper_u[secondary])
-                center_force = upper_r[secondary[center if saddle else ridge], 2]
+                if trimmed:
+                    center, = np.flatnonzero((x == .5) & (y == .5))
+                center_force = upper_r[secondary[center if saddle or trimmed else ridge], 2]
                 if abs(work) < 1.e-12 or abs(center_force) < 1.e-6:
                     raise ValueError("No force transmitted at the interface center")
                 np.testing.assert_allclose(work, -np.sum(lower_r[primary]*lower_u[primary]),
@@ -246,17 +267,20 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             # A nonzero tangential offset produces a known interface couple.
             couple = np.cross(arm, upper_r[secondary]).sum(axis=0)
             np.testing.assert_allclose(moment + couple, 0, atol=1e-6)
-            if edge and keep and frame and abs(couple[1]) < 1.e-5:
+            if (edge or trimmed) and keep and frame and abs(couple[1]) < 1.e-5:
                 raise ValueError("Missing moment from retained offset")
         if full:
             print(f"{label} PASS 36 positive tetrahedra, unit volume, 26 nodal forces in 3 frames")
+        if trimmed:
+            print(f"{label} PASS 3D distances {sorted(distances.tolist())}, balanced interface work, "
+                  f"center Fz {center_force:.10g} N, free Uz {upper_u[free, 2]} m")
         if saddle:
             print(f"{label} PASS interior weights 0.64/0.16/0.16/0.04, balanced interface work, "
                   f"full-load center Fz {center_force:.10g} N")
         if folded:
             print(f"{label} PASS ridge weights 0.8/0.2, balanced interface work, "
                   f"full-load ridge Fz {upper_r[secondary[ridge],2]:.10g} N")
-        if edge:
+        if edge or (trimmed and keep):
             print(f"{label} PASS offset couple {couple[1]:.10g} N m")
     if notched:
         print(f"{label} PASS common edge weights 0.2/0.8, max free force {max_free_force:.5g} N")

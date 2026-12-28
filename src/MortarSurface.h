@@ -22,6 +22,9 @@ struct Patch {
   std::vector<Facet> faces;
   std::vector<size_t> first;
   double lengthSum = 0;
+  // Secondary nodes proven outside the trimmed main domain in chart space.
+  std::set<size_t> outside;
+  double boundaryRadius = 0;
   size_t facets = 0;
   bool read(int tag, int order, const std::map<size_t, Point> &xyz,
             double eps) {
@@ -69,6 +72,25 @@ struct Patch {
       else
         ++it;
     return !edges.empty();
+  }
+  // After removing paired interior edges, no boundary vertex should touch
+  // another edge unless the edges share that vertex by ID. Otherwise a
+  // crack or a T-junction would be mistaken for an external trim.
+  bool validPerimeter(const std::map<size_t, Point> &xyz, double eps) const {
+    for (const auto &[edge, count] : edges) {
+      const Point a = xyz.at(edge.first), d = xyz.at(edge.second) - a;
+      for (const auto &[other, uses] : edges) {
+        for (auto id : {other.first, other.second}) {
+          if (id == edge.first || id == edge.second)
+            continue;
+          const Point delta = xyz.at(id) - a;
+          const double t = std::clamp(delta.dot(d) / d.squaredNorm(), 0., 1.);
+          if ((delta - t * d).norm() <= eps)
+            return false;
+        }
+      }
+    }
+    return true;
   }
   bool coveredBy(const Patch &other, const std::map<size_t, Point> &xyz,
                  double eps) const {
@@ -439,7 +461,8 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (!layout.error.isEmpty())
       return false;
     if (weights.empty()) {
-      if (layout.tie_folds || layout.tie_bilinear) {
+      if (layout.tie_folds ||
+          (layout.tie_bilinear && !main.outside.count(id))) {
         layout.error =
             QString("非平面界面的从面节点 %1 未落在主面上，请检查分区").arg(id);
         return false;
@@ -459,6 +482,13 @@ inline bool projectNodes(const Patch &main, const Point &shift,
         } else if (std::abs(distance - best) <= eps &&
                    (q - target).norm() > eps)
           ambiguous = true;
+      }
+      if (layout.tie_bilinear && !(best + eps < main.boundaryRadius)) {
+        layout.error =
+            QString(
+                "节点 %1 离曲面边界过远，无法确认最近点，请检查曲率与裁剪范围")
+                .arg(id);
+        return false;
       }
       double distance = std::hypot(best, layout.tie_gap);
       if (distance > layout.tie_projection_limit) {
@@ -527,7 +557,7 @@ inline bool projectNodes(const Patch &main, const Point &shift,
 // QUAD8 edges have already been checked for centered midside nodes.
 // Require complete rectangles in the same chart: matching only the
 // corners could otherwise accept a straight chord across a curved patch.
-inline bool matchBilinear(const Patch &main, const Patch &secondary,
+inline bool matchBilinear(Patch &main, const Patch &secondary,
                           const std::map<size_t, Point> &xyz,
                           const std::set<size_t> &surface,
                           const std::map<size_t, int> &owner, double eps,
@@ -568,8 +598,19 @@ inline bool matchBilinear(const Patch &main, const Patch &secondary,
       side = direction;
     }
   }
+  // For any noncoincident interior stationary point q on the same
+  // bilinear extension, D = p-q is orthogonal to both tangents. Thus
+  // |D|^2 = (D.W)(dr.D)(ds.D), so |D| >= 1/(|W||dr||ds|).
+  // A closer boundary candidate is globally nearest even on a saddle.
+  main.boundaryRadius = 1. / (w.norm() * dr.norm() * ds.norm());
   const Point z = Point::UnitZ();
-  for (const Patch *patch : {&main, &secondary}) {
+  std::vector<Polygon> primary;
+  bool intersects = false;
+  for (const Patch *patch : {static_cast<const Patch *>(&main), &secondary}) {
+    if (!patch->validPerimeter(chart, eps)) {
+      layout.error = "双线性曲面含重合断边或 T 形连接，请检查分区与节点编号";
+      return false;
+    }
     std::vector<Polygon> rectangles;
     for (const auto &face : patch->faces) {
       const auto p = polygon(face, chart, z, eps);
@@ -591,16 +632,31 @@ inline bool matchBilinear(const Patch &main, const Patch &secondary,
           return false;
         }
       }
+      if (patch == &secondary && !intersects)
+        for (const auto &q : primary)
+          if (overlap(p, q, z, eps) > eps * eps) {
+            intersects = true;
+            break;
+          }
       rectangles.push_back(p);
     }
+    if (patch == &main)
+      primary.swap(rectangles);
   }
-  // With disjoint interiors and straight edges, identical boundary
-  // segments in both directions also exclude holes and disconnected seams.
-  if (!side || !main.coveredBy(secondary, xyz, eps) ||
-      !secondary.coveredBy(main, xyz, eps)) {
-    layout.error = "双线性曲面边界未完全重合，请检查断边和分区";
+  if (!side || !intersects) {
+    layout.error = "双线性曲面没有共同覆盖区域";
     return false;
   }
+  std::vector<Eigen::AlignedBox3d> domains(primary.size());
+  for (size_t i = 0; i < primary.size(); ++i)
+    for (const auto &vtx : primary[i])
+      domains[i].extend(vtx);
+  for (const auto &face : secondary.faces)
+    for (auto id : face.nodes)
+      if (std::none_of(domains.begin(), domains.end(), [&](const auto &box) {
+            return box.exteriorDistance(chart.at(id)) <= eps;
+          }))
+        main.outside.insert(id);
   layout.tie_bilinear = int(main.faces.size());
   return true;
 }

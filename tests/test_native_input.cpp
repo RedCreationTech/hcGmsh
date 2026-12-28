@@ -1045,6 +1045,20 @@ int main(int argc, char** argv) {
               curved.errors.empty() &&
               curved.generated.generation_report.contains("双线性曲面 4 片") &&
               curved.text.count("type = LinearNodalConstraint") == 3);
+          auto trimmed = saddle;
+          trimmed.mixed_order.tie_free = {8};
+          trimmed.mixed_order.tie_selector = "x<0.5";
+          trimmed.mixed_order.tie_nearest_free = .625;
+          auto partly = InputWorkflow::preview(trimmed, curved.text, {});
+          CHECK(partly.errors.empty() &&
+                partly.generated.generation_report.contains(
+                    "最近未绑定距离 0.625") &&
+                partly.text.contains("new_nodeset_name = gmp_untied") &&
+                partly.text.count("type = LinearNodalConstraint") == 3);
+          trimmed.mixed_order.tie_selector.clear();
+          CHECK(InputWorkflow::preview(trimmed, {}, {})
+                    .errors.join("")
+                    .contains("边缘外"));
           saddle.mixed_order.tie_gap = .02;
           CHECK(InputWorkflow::preview(saddle, {}, {})
                     .errors.join("")

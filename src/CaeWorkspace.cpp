@@ -3107,6 +3107,11 @@ class CaeWorkspace : public QObject {
     auto sharedMids = new QPushButton;
     sharedMids->setObjectName("caeSharedMids");
     searchForm->addRow(sharedMids);
+    // The wrapped tie summary and node labels grow after the dialog is
+    // shown. Keep the nested form from clipping either row of buttons.
+    tieRow->setSizeConstraint(QLayout::SetMinimumSize);
+    for (auto *control : {detect, boundNodes, freeNodes, sharedNodes, sharedMids})
+      control->setMinimumHeight(control->sizeHint().height());
     sharedMids->hide();
     tieSets->hide();
     auto pairNeeded = [=] {
@@ -3222,7 +3227,7 @@ class CaeWorkspace : public QObject {
       const bool nodal = method->currentIndex() == 1;
       if (!w->mesh_snapshot_.has_second_order_elements ||
           w->application_profile_.value("id")!="hc_moose-opt") {
-        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体及沿单元边界覆盖的平行面。");
+        notice("当前绑定仅保存定义。求解需 HC 小应变混阶实体，非平面绑定请选择节点到面并检查覆盖范围。");
         return;
       }
       const QStringList names{a->currentText(), b->currentText()};
@@ -3255,6 +3260,10 @@ class CaeWorkspace : public QObject {
           tieSets->show();
         }
         notice(position.error.isEmpty() ? position.summary : position.error);
+        if (tieSets->isVisibleTo(search)) {
+          searchForm->activate();
+          box->adjustSize();
+        }
       }
     };
     connect(tabs, &QTabWidget::currentChanged, box, [=](int index) {

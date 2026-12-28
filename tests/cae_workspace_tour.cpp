@@ -192,7 +192,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "full_tie",
                               "notched_tie",
                               "folded_tie",
-                              "saddle_tie"}[scenario],
+                              "saddle_tie",
+                              "trimmed_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -224,7 +225,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 123   ? "E05AF"
+      qInfo().noquote() << (scenario == 124   ? "E05AG"
+                            : scenario == 123 ? "E05AF"
                             : scenario == 122 ? "E05AE"
                             : scenario == 121 ? "E05AD"
                             : scenario == 120 ? "E05AC"
@@ -402,7 +404,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool edgeTie = scenario == 117;
   const bool midsideTie = scenario == 119;
   const bool fullTie = scenario == 120;
-  const bool notchedTie = scenario == 121;
+  const bool trimmedTie = scenario == 124;
+  const bool notchedTie = scenario == 121 || trimmedTie;
   const bool saddleTie = scenario == 123;
   const bool foldedTie = scenario == 122;
   const bool sharedTie = scenario == 118 || midsideTie || fullTie ||
@@ -419,7 +422,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   if (sharedTie) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (saddleTie    ? "saddle-pressure.msh"
+    check(QFile::copy(src + (trimmedTie   ? "trimmed-pressure.msh"
+                             : saddleTie  ? "saddle-pressure.msh"
                              : foldedTie  ? "folded-pressure.msh"
                              : notchedTie ? "notched-pressure.msh"
                              : fullTie    ? "full-shared-pressure.msh"
@@ -498,7 +502,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                 mapped.tie_seams == QSet<quint64>{12} &&
                 mapped.tie_bound == QSet<quint64>{2, 3, 9, 12, 14, 25} &&
                 mapped.tie_free == QSet<quint64>{22, 28} &&
-                mapped.tie_nearest_free == .125 &&
+                std::abs(mapped.tie_nearest_free -
+                         (trimmedTie ? std::sqrt(17.) / 32. : .125)) < 1e-12 &&
+                mapped.tie_bilinear == (trimmedTie ? 3 : 0) &&
                 mapped.tie_weights.size() == 11 &&
                 mapped.tie_indices.value(43) == 62,
             "notched mapping " + mapped.error);
@@ -521,11 +527,40 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       bytes.replace("$EndNodes", "44 0.625 0.5 0\n$EndNodes");
       bytes.replace("10 42 43 4", "10 44 43 4");
       auto broken = variant("disconnected", bytes);
-      check(broken.error.contains("节点 12") &&
-                broken.error.contains("权重不一致"),
-            "coincident seam " + broken.error);
-      qInfo("E05AD PASS reordered faces stable, disconnected seam rejected at "
+      if (trimmedTie) {
+        check(broken.error.contains("断边"), "saddle seam " + broken.error);
+        const double limit = std::sqrt(17.) / 32.;
+        auto atLimit =
+            mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                           {{"tolerance", limit}, {"adjust", false}});
+        check(atLimit.error.isEmpty() && atLimit.tie_edge_nodes == 1 &&
+                  atLimit.tie_bound.contains(28) &&
+                  atLimit.tie_free == QSet<quint64>{22} &&
+                  atLimit.tie_weights.value(28).value(43) == 1 &&
+                  atLimit.tie_points.value(28) == "0.75 1 0.0625" &&
+                  std::abs(atLimit.tie_nearest_free - 3 * limit) < 1e-12 &&
+                  atLimit.tie_transform.isEmpty(),
+              "exact 3D trim distance " + atLimit.error);
+        auto below = mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                                    {{"tolerance", std::nextafter(limit, 0.)}});
+        check(below.error.isEmpty() && below.tie_free == mapped.tie_free &&
+                  below.tie_weights == mapped.tie_weights,
+              "below curved trim distance " + below.error);
+        auto collapse = mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                                       {{"tolerance", .4}});
+        check(collapse.tie_adjust_error.contains("单元无效") ||
+                  collapse.error.contains("无法区分"),
+              "collapsed edge " + collapse.error + collapse.tie_adjust_error);
+        qInfo("E05AG PASS order independent, disconnected seam blocked, exact "
+              "3D threshold, retained offset and unsafe adjustment blocked");
+      } else {
+        check(broken.error.contains("节点 12") &&
+                  broken.error.contains("权重不一致"),
+              "coincident seam " + broken.error);
+        qInfo(
+            "E05AD PASS reordered faces stable, disconnected seam rejected at "
             "node 12, tag 43 maps to 62");
+      }
     } else {
       const QSet<quint64> midpointTags =
           fullTie      ? QSet<quint64>{9, 10, 12, 14, 25, 26, 28}
@@ -20489,7 +20524,8 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark(saddleTie    ? "交换主从面，选四片马鞍面作主面"
+          mark(trimmedTie   ? "交换主从面，选择带缺口的马鞍面作主面"
+               : saddleTie  ? "交换主从面，选四片马鞍面作主面"
                : foldedTie  ? "交换主从面，选下部四片折面作主面"
                : notchedTie ? "交换主从面，下部 L 形区域作为主面"
                : fullTie    ? "交换主从面，让下部四面体表面作主面"
@@ -20519,6 +20555,42 @@ $EndElements
                 "node mapping " + message());
           wait(1300);
           if (notchedTie) {
+            if (trimmedTie) {
+              mark("三片曲面，检查最近未绑定距离");
+              check(message().contains("双线性曲面 3 片") &&
+                        message().contains("最近未绑定距离 0.128847"),
+                    message());
+              wait(1700);
+              mark("指定零点一二五，仍有两个节点未绑定");
+              auto adjust = get("caeAdjust");
+              click(adjust, {9, adjust->height() / 2});
+              select("caeToleranceMode", 1);
+              input("caeTolerance", "0.125");
+              check(message().contains("绑定 6，未绑定 2"), message());
+              wait(1800);
+              mark("增至零点一三，保留边缘节点偏移");
+              input("caeTolerance", "0.13");
+              check(message().contains("绑定 7，未绑定 1") &&
+                        message().contains("保留偏移") &&
+                        message().contains("边缘投影 1"),
+                    message());
+              wait(1850);
+              auto tab =
+                  qobject_cast<QTabWidget *>(get("caeContactTabs"))->tabBar();
+              mark("二十八号已投影，只剩二十二号未绑定");
+              click(tab, tab->tabRect(1).center());
+              button("caeUntiedNodes");
+              check(qobject_cast<QLabel *>(get("caeGap"))
+                        ->text()
+                        .contains("1 个 · 22"),
+                    "single free node");
+              wait(1850);
+              mark("恢复默认容差与初始调整");
+              click(tab, tab->tabRect(0).center());
+              select("caeToleranceMode", 0);
+              click(adjust, {9, adjust->height() / 2});
+              wait(1650);
+            }
             mark("六个投影点中有一个共边点，两个节点超出容差");
             check(message().contains("6 个投影节点") &&
                       message().contains("共边投影 1") &&
@@ -20537,6 +20609,15 @@ $EndElements
               button(control);
               check(info->text().contains(labels), info->text());
               wait(1800);
+              if (trimmedTie)
+                for (auto id : {"caeTiedNodes", "caeUntiedNodes",
+                                "caeSharedNodes", "caeSharedMids"}) {
+                  auto b = get(id);
+                  check(b->isVisible() &&
+                            b->height() >= b->sizeHint().height() &&
+                            b->parentWidget()->rect().contains(b->geometry()),
+                        QString("clipped node button %1").arg(id));
+                }
             };
             inspect("蓝色查看五个共享节点", "caeSharedNodes",
                     "1、4、10、21、26");
@@ -20825,6 +20906,30 @@ $EndElements
             viewer_->apply_stage_view(4);
           }
         }
+        if (trimmedTie) {
+          // Generate the retained-offset alternative without changing the
+          // saved project or the default job submitted below.
+          auto other = generator_input();
+          other.mesh_path = "bar.msh";
+          for (auto &e : other.entries) {
+            if (e.kind != "Constraints" || e.params.value("type") != "Tie")
+              continue;
+            e.params["tolerance"] = .13;
+            e.params["adjust"] = false;
+            other.mixed_order = mixedOrderMesh(
+                mesh_snapshot_, {"Lower", "Upper"}, true, e.params);
+          }
+          const auto kept = InputWorkflow::preview(other, {}, {});
+          const auto payload = kept.text.toUtf8();
+          QFile output(dir + "/offset.i");
+          check(kept.errors.isEmpty() && !payload.contains("gmp_adjust") &&
+                    payload.count("[Constraints/gmp_tie_") == 21 &&
+                    payload.count("[Constraints/gmp_continuity_") == 15 &&
+                    output.open(QIODevice::WriteOnly) &&
+                    output.write(payload) == payload.size(),
+                "trimmed offset deck " + kept.errors.join(","));
+          qInfo("E05AG PASS full node buttons and separate 0.13 offset input");
+        }
         auto deck = preview_input();
         if (sharedTie) {
           const int guardCount = saddleTie    ? 18
@@ -21073,7 +21178,8 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = saddleTie    ? 3.06533142241e-9
+            const double qRef = trimmedTie   ? 4.87610946080e-9
+                                : saddleTie  ? 3.06533142241e-9
                                 : foldedTie  ? 3.07108503156e-9
                                 : notchedTie ? 4.83147690180e-9
                                 : fullTie    ? 3.20526546592e-9
@@ -21083,7 +21189,8 @@ $EndElements
                                 : nodeTie    ? 9.64530468782e-9
                                 : partialTie ? 1.48289341523e-8
                                              : 3.059263e-9;
-            const double fRef = saddleTie    ? 1.43590256899e-9
+            const double fRef = trimmedTie   ? 2.81157650290e-9
+                                : saddleTie  ? 1.43590256899e-9
                                 : foldedTie  ? 1.53445942204e-9
                                 : notchedTie ? 2.80757005071e-9
                                 : fullTie    ? 1.36077280143e-9
@@ -21102,7 +21209,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                saddleTie    ? "E05AF"
+                trimmedTie   ? "E05AG"
+                : saddleTie  ? "E05AF"
                 : foldedTie  ? "E05AE"
                 : notchedTie ? "E05AD"
                 : fullTie    ? "E05AC"
@@ -21131,9 +21239,9 @@ $EndElements
           plot("一阶平面竖向反力也约四十四牛", "support_z_f");
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
         }
-        if (saddleTie || foldedTie) {
-          mark(saddleTie ? "主变量选择上部马鞍面的竖向位移"
-                         : "主变量选择上部折面的竖向位移");
+        if (saddleTie || foldedTie || trimmedTie) {
+          mark((saddleTie || trimmedTie) ? "主变量选择上部马鞍面的竖向位移"
+                                         : "主变量选择上部折面的竖向位移");
           auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
           int z = primary->findData("P:disp_z");
           check(z >= 0, "upper vertical displacement");
@@ -21200,7 +21308,9 @@ $EndElements
                                 (expected == 5 && common) ||
                                 (expected == 2 && free) ||
                                 (expected == 6 && !common && !free);
-                check(std::abs(x[2]) < 1e-10 && included,
+                const double height =
+                    trimmedTie ? .125 * (2 * x[0] - 1) * (2 * x[1] - 1) : 0;
+                check(std::abs(x[2] - height) < 1e-10 && included,
                       name + " notch coordinates");
               } else
                 check(std::abs(x[2]) < 1e-10 &&
@@ -21355,6 +21465,9 @@ $EndElements
           else if (foldedTie)
             qInfo("E05AE PASS disp_z, folded sets 7+6, union, half load and "
                   "restore");
+          else if (trimmedTie)
+            qInfo("E05AG PASS disp_z, projected/free/shared 6/2/5, union "
+                  "11/13, half load");
           else if (notchedTie)
             qInfo("E05AD PASS display 6/2/5, union 11/13 and half load recall");
           else if (fullTie)
@@ -21407,6 +21520,12 @@ $EndElements
               qInfo("E05AE PASS 7 projected 6 shared 0 free, 39 equations, 16 "
                     "guards, reopen and MCP");
               qInfo("cae_ui_e05_folded_tie PASS");
+              return;
+            }
+            if (trimmedTie) {
+              qInfo("E05AG PASS 6 projected 5 shared 2 free, 33 equations, 14 "
+                    "guards, default restored, reopen and MCP");
+              qInfo("cae_ui_e05_trimmed_tie PASS");
               return;
             }
             if (notchedTie) {

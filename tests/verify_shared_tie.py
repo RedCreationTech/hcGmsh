@@ -1,4 +1,4 @@
-"""E05AA–E05AF verify common-node continuity, interface work and displayed node sets."""
+"""E05AA–E05AG verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,13 +8,18 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False, notched=False, folded=False, saddle=False):
-    label = "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
-    fixture = ("saddle-pressure.msh" if saddle else
+def check(folder, split=False, full=False, notched=False, folded=False, saddle=False, trimmed=False, keep=False):
+    notched = notched or trimmed
+    label = "E05AG" if trimmed else "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
+    fixture = ("trimmed-pressure.msh" if trimmed else
+               "saddle-pressure.msh" if saddle else
                "folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
+    if trimmed and keep:
+        label += " offset"
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
-           label=label, shared=True, split=split, full=full, notched=notched, folded=folded, saddle=saddle)
+           label=label, shared=True, split=split, full=full, notched=notched, folded=folded, saddle=saddle,
+           trimmed=trimmed, keep=keep)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -27,6 +32,8 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
         secondary = set(top[:, [0, 1, 2, 3, 8, 9, 10, 11]].flatten())
         common = set(main) & secondary
         free = {i for i in secondary if notched and xyz[i, 0] > .625 and xyz[i, 1] > .5}
+        if trimmed and keep:
+            free = {i for i in free if xyz[i, 0] == 1.}
         projected = secondary - common - free
         reused = set(bottom[:, (4 if full else 8):].flatten()) & secondary
         if full:
@@ -39,6 +46,8 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             np.testing.assert_array_equal(sorted(xyz[list(mid)].tolist()), [[0,.5,0], [1,.5,0]])
         counts = ((4, 9, 0) if saddle else (6, 7, 4) if folded else (5, 6, 0) if notched else
                   (13, 0, 0) if full else (6, 7, 0) if split else (4, 9, 2))
+        if trimmed and keep:
+            counts = (5, 7, 0)
         if saddle and ("gmp_adjust" in deck or "gmp_untied" in deck):
             raise ValueError("Unexpected adjustment")
         if folded:
@@ -56,9 +65,15 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             raise ValueError("Internal sets duplicate or omit nodes")
         guards = set(main) | (secondary - free)
         if notched:
-            last, = [j for j in main if np.array_equal(xyz[j], [.625,1,0])]
+            last, = [j for j in main if np.array_equal(xyz[j], [.625,1,.03125 if trimmed else 0])]
             if ids[last] != 62 or 42 in ids[list(guards)]:
                 raise ValueError("Wrong node after geometry promotion")
+        if trimmed:
+            for idx in ids[sorted(free)]:
+                if re.search(rf"^  secondary_node_ids = {idx}$", deck, re.M):
+                    raise ValueError("Unexpected equation at free node")
+            if "gmp_adjust" in deck:
+                raise ValueError("Unexpected trim adjustment at default tolerance")
         for idx in ids[sorted(guards)]:
             if deck.count(f"expression = 'gmp_id_{idx}!={idx}'") != 1:
                 raise ValueError("Missing or duplicate solver ID guard")
@@ -85,6 +100,8 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
                     # stores the HEX8 corners in their winding order.
                     face, = [f for f in faces if sorted(ids[f]) == sorted(primary)]
                     x0, x1 = min(xyz[face, 0]), max(xyz[face, 0])
+                    if trimmed and keep and x == .75 and y == 1:
+                        x = .625
                     if not x0 <= x <= x1:
                         raise ValueError("Projection outside the selected main face")
                     x = (x-x0)/(x1-x0)
@@ -107,6 +124,9 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             np.testing.assert_array_equal(np.flatnonzero(owner[frame] > 0), np.unique(top))
         print(f"{label} PASS field ownership at {len(common)} shared nodes and {len(reused)} promoted midpoints in all frames")
         q = np.stack([field("disp_"+k) for k in "xyz"], axis=2)
+        if trimmed and keep:
+            # The alternative deck is solved separately, without a GUI capture.
+            return
         expected = {"bound": (2, projected), "shared": (2, common),
                     "both": (2, secondary), "saved": (1, common)}
         if full:

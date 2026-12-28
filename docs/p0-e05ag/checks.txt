@@ -1,0 +1,63 @@
+cae_ui_e05_trimmed_tie
+E05AG PASS order independent, disconnected seam blocked, exact 3D threshold, retained offset and unsafe adjustment blocked
+E05AG PASS full node buttons and separate 0.13 offset input
+E05AG PASS displacement from both blocks at all three frames, multiplier excluded
+E05AG PASS disp_z, projected/free/shared 6/2/5, union 11/13, half load
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AG PASS 6 projected 5 shared 2 free, 33 equations, 14 guards, default restored, reopen and MCP
+cae_ui_e05_trimmed_tie PASS
+E05AG PASS stdio 2025-03-26 54 tools
+E05AG PASS axis on draw, edit and revolve
+E05AG PASS construction_line on draw and axis_entity_id on revolve
+E05AG PASS keep_changes_for advertises failure details and exact IDs
+E05AG PASS machining parent IDs advertised
+E05AG PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AG PASS pitch, flip_pitch, normal_to_path optional
+E05AG PASS optional shape Solid/Shell
+E05AG PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AG PASS mixed face groups and shell area advertised
+E05AG PASS optional allow_shell_split and shell_face_count
+E05AG PASS stdio face identity, effective section and change map advertised
+E05AG PASS stdio regeneration shell region list and migration map advertised
+E05AG PASS shell conflict rule advertised
+E05AG PASS reference axis, additional rotation and linked feature advertised
+E05AG PASS pure shell query, normal and projected directions advertised
+E05AG PASS curved shell reference samples, local axes and material_error advertised
+E05AG PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AG PASS three datum system types and defining axes advertised
+E05AG PASS optional material_probe accepts 1 to 32 triples on read only
+E05AG PASS shell datum link, system and varying reference axes advertised
+E05AG PASS face-level polar contacts and segment endpoints advertised
+E05AG PASS effective shell normal and original geometry advertised
+E05AG PASS orphan shell metadata advertised
+E05AG PASS M3D membrane metadata advertised
+E05AG PASS mixed surfaces and solids metadata advertised
+E05AG PASS section fields and source units advertised
+E05AG PASS composite shell metadata advertised
+E05AG PASS preintegration metadata advertised
+E05AG PASS nodal thickness metadata advertised
+E05AG PASS element thickness metadata advertised
+E05AG PASS ply-specific thickness metadata advertised
+E05AG PASS ply rotation metadata advertised
+E05AG PASS named orientation metadata advertised
+E05AG PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.25 sec
+E05AG PASS 3D distances [0.1288470508005519, 0.38654115240165565], balanced interface work, center Fz 30.0342247 N, free Uz [-8.15803093e-09 -6.85590210e-09] m
+E05AG PASS common edge weights 0.2/0.8, max free force 2.3093e-14 N
+E05AG PASS 3 frames, 8 to 11 nodes, max displacement jump 7.6833e-21 m, interface forces and moments, Rz 78.9481151397 N
+E05AG PASS 14 solver guards, 15 common DOF equations, 18 projection equations
+E05AG PASS field ownership at 5 shared nodes and 0 promoted midpoints in all frames
+E05AG PASS bound frame 2, 6 unique vertices and XYZ displacement
+E05AG PASS shared frame 2, 5 unique vertices and XYZ displacement
+E05AG PASS both frame 2, 13 unique vertices and XYZ displacement
+E05AG PASS saved frame 1, 5 unique vertices and XYZ displacement
+E05AG PASS free frame 2, 2 unique vertices and XYZ displacement
+E05AG PASS active frame 2, 11 unique vertices and XYZ displacement
+E05AG offset PASS 3D distances [0.1288470508005519, 0.38654115240165565], balanced interface work, center Fz 28.33099743 N, free Uz [-5.37039412e-09] m
+E05AG offset PASS offset couple -1.223660088 N m
+E05AG offset PASS common edge weights 0.2/0.8, max free force 5.9033e-15 N
+E05AG offset PASS 3 frames, 8 to 12 nodes, max displacement jump 1.1749e-20 m, interface forces and moments, Rz 78.94811514 N
+E05AG offset PASS 15 solver guards, 15 common DOF equations, 21 projection equations
+E05AG offset PASS field ownership at 5 shared nodes and 0 promoted midpoints in all frames
