@@ -3,6 +3,7 @@
 #include "InpAnalysis.h"
 #include "InpProperties.h"
 #include "QuadraticSolidOrder.h"
+#include "ShellConnectivity.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
@@ -37,14 +38,12 @@ class CaeInterchange {
     QMap<int, QList<int>> elements;
     // A four-node shell must never be mistaken for a tetrahedron.
     QMap<int, QString> shellTypes;
-    static int shellArity(const QString &type) {
-      return type == "S3" ? 3 : type == "S4" || type == "S4R" ? 4 : 0;
-    }
+    QMap<int, QList<int>> shellEntities;
     void validateTypes() const {
       if (shellTypes.isEmpty()) return;
       require(shellTypes.size() == elements.size(), "暂不支持孤立壳与实体混合导入");
       for (auto it = elements.cbegin(); it != elements.cend(); ++it)
-        require(shellArity(shellTypes.value(it.key())) == it->size(),
+        require(shell_connectivity::arity(shellTypes.value(it.key())) == it->size(),
                 "壳单元编号或节点数不匹配");
     }
     QMap<QString, QString> instances;
@@ -360,7 +359,7 @@ class CaeInterchange {
               group = block + ":" + label;
             if (block == "E") {
               elementType = option("TYPE");
-              arity = shellArity(elementType);
+              arity = shell_connectivity::arity(elementType);
               if (!arity) {
                 require(QStringList{"C3D4", "C3D8", "C3D10", "C3D20"}.contains(
                             elementType),
@@ -493,8 +492,8 @@ class CaeInterchange {
               continue;
             }
             if (!shellTypes.isEmpty()) {
-              arity = shellArity(shellTypes.value(id));
-              require((arity == 3 && type == 2) || (arity == 4 && type == 3),
+              arity = shell_connectivity::arity(shellTypes.value(id));
+              require(arity && type == shell_connectivity::mshType(arity),
                       "壳单元类型或编号与 INP 不匹配");
             } else {
               if (type == 1 || type == 2 || type == 3 || type == 8 ||
@@ -524,7 +523,7 @@ class CaeInterchange {
             require(xyz.contains(vertex) && !ids.contains(vertex), error);
             ids << vertex;
           }
-          if (inp && shellArity(elementType))
+          if (inp && shell_connectivity::arity(elementType))
             shellTypes[id] = elementType;
           elements[id] =
               inp || !shellTypes.isEmpty() ? ids : reorder(ids, true);
@@ -592,6 +591,8 @@ class CaeInterchange {
         }
       }
       QString last;
+      QMap<QPair<int,int>,int> entityByType;
+      shellEntities.clear();
       for (auto i = elements.cbegin(); i != elements.cend(); ++i) {
         int n = i.value().size();
         const auto type = shellTypes.value(i.key(), "C3D" + QString::number(n));
@@ -599,15 +600,24 @@ class CaeInterchange {
           out << "*Element, type=" << type << "\n";
         last = type;
         out << i.key();
-        if (!inp)
-          out << " "
-              << (!shellTypes.empty() ? (n == 3 ? 2 : 3)
-                  : n == 4            ? 4
-                  : n == 8            ? 5
-                  : n == 10           ? 11
-                                      : 17)
-              << " 2 " << assignment.physicalTags.value(i.key(), 1) << " "
-              << assignment.physicalTags.value(i.key(), 1);
+        if (!inp) {
+          const int physical = assignment.physicalTags.value(i.key(), 1);
+          const int msh = !shellTypes.empty() ? shell_connectivity::mshType(n)
+                          : n == 4 ? 4 : n == 8 ? 5 : n == 10 ? 11 : 17;
+          int entity = physical;
+          if (!shellTypes.empty()) {
+            // Gmsh can omit one quadrangle family from getElements when
+            // QUAD8 and QUAD9 share an entity. Retain one physical group.
+            const auto key = qMakePair(physical, msh);
+            if (!entityByType.contains(key)) {
+              const int next = int(entityByType.size()) + 1;
+              entityByType.insert(key, next);
+              shellEntities[physical] << next;
+            }
+            entity = entityByType.value(key);
+          }
+          out << " " << msh << " 2 " << physical << " " << entity;
+        }
         auto nodes =
             inp || !shellTypes.empty() ? i.value() : reorder(i.value(), false);
         for (int j = 0; j < n; ++j) {
@@ -696,6 +706,7 @@ public:
   PhysicalGroupManifest manifest;
   QTemporaryDir folder;
   QString output, report, setData, meshDigest, originalDeck, shellTypeData;
+  QString surfaceLabel;
   QStringList losses, parts;
   static QString digest(QString path) {
     QFile file(path);
@@ -884,11 +895,13 @@ public:
           const auto key = "E:" + name;
           require(verified.sets.value(key) == mesh.sets.value(key),
                   "MSH 截面分区回读不一致 · " + name);
+          ++tag;
+          const auto entities = mesh.shellEntities.value(tag, QList<int>{tag});
           manifest.groups.append(
               PhysicalGroupEntry{name,
                                  manifest.mesh_dim,
-                                 {++tag},
-                                 1,
+                                 entities,
+                                 int(entities.size()),
                                  int(verified.sets.value(key).size()),
                                  {}});
         }
@@ -932,8 +945,11 @@ public:
               .arg(types.join("/"))
               .arg(mesh.sets.size())
               .arg(mesh.surfaces);
-      if (!mesh.shellTypes.isEmpty())
-        report.replace("体单元", "壳单元");
+      if (!mesh.shellTypes.isEmpty()) {
+        const auto membranes = types.filter("M3D").size();
+        surfaceLabel = !membranes ? "壳单元" : membranes == types.size() ? "膜单元" : "壳与膜单元";
+        report.replace("体单元", surfaceLabel);
+      }
       if (!mesh.sets.empty())
         report +=
             "\n工程保留（非独立 MSH） " + mesh.sets.keys().mid(0, 6).join("、");

@@ -6510,7 +6510,7 @@ class CaeWorkspace : public QObject {
                             .arg(source->manifest.element_count)
                             .arg(source->assignment.unassigned)};
       if (!source->shellTypeData.isEmpty())
-        lines[0].replace("体单元", "壳单元 · " + source->manifest.element_type);
+        lines[0].replace("体单元", source->surfaceLabel + " · " + source->manifest.element_type);
       for (int i = 0; i < props.sections.size(); ++i) {
         const auto &section = props.sections[i];
         lines << QString("实体截面 %1 → %2 · %3")
@@ -6951,7 +6951,7 @@ class CaeWorkspace : public QObject {
                             " 文件创建部件");
       scope->setText(
           k == 4
-              ? "支持独立 S3、S4、S4R 壳或 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
+              ? "支持独立线性与二次壳、M3D 膜或 C3D4、C3D8、C3D10、C3D20 与 MSH 2.2 "
                 "ASCII。装配按实例展开并重新编号，保留数字集合。无单位。"
           : k ? "仅传递几何拓扑。CAD 按 mm "
                 "交换，请核对工程单位、比例和拓扑变化。"

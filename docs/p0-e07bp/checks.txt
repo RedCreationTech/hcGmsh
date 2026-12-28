@@ -1,0 +1,76 @@
+part_ui_e07_quadratic_shell
+E07BP PASS curved pick, quadratic INP labels, midside and center nodes, MCP and sets
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 1
+part_ui_e07_quadratic_shell PASS
+part_ui_e07_membrane_flip
+E07BP PASS curved pick, quadratic INP labels, midside and center nodes, MCP and sets
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 2
+part_ui_e07_membrane_flip PASS
+E07BP PASS stdio 2025-03-26 54 tools
+E07BP PASS axis on draw, edit and revolve
+E07BP PASS construction_line on draw and axis_entity_id on revolve
+E07BP PASS keep_changes_for advertises failure details and exact IDs
+E07BP PASS machining parent IDs advertised
+E07BP PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BP PASS pitch, flip_pitch, normal_to_path optional
+E07BP PASS optional shape Solid/Shell
+E07BP PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BP PASS mixed face groups and shell area advertised
+E07BP PASS optional allow_shell_split and shell_face_count
+E07BP PASS stdio face identity, effective section and change map advertised
+E07BP PASS stdio regeneration shell region list and migration map advertised
+E07BP PASS shell conflict rule advertised
+E07BP PASS reference axis, additional rotation and linked feature advertised
+E07BP PASS pure shell query, normal and projected directions advertised
+E07BP PASS curved shell reference samples, local axes and material_error advertised
+E07BP PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BP PASS three datum system types and defining axes advertised
+E07BP PASS optional material_probe accepts 1 to 32 triples on read only
+E07BP PASS shell datum link, system and varying reference axes advertised
+E07BP PASS face-level polar contacts and segment endpoints advertised
+E07BP PASS effective shell normal and original geometry advertised
+E07BP PASS orphan shell metadata advertised
+E07BP PASS M3D membrane metadata advertised
+E07BP interior initial 290 0
+E07BP sides initial BPBB
+E07BP count 1
+E07BP outline selection 6686
+E07BP count 1
+E07BP outline selection 6686
+E07BP count 2
+E07BP outline selection 11780
+E07BP count 2
+E07BP outline selection 11780
+E07BP count 3
+E07BP outline selection 14289
+E07BP count 4
+E07BP outline selection 17223
+E07BP count 3
+E07BP outline selection 14289
+E07BP outline reference 6338
+E07BP interior aligned 290 0
+E07BP sides aligned BBBB
+E07BP MCP labels 37 hash fab9a8ab40b2a453a150be60d387047ea2b1b54ae18d308e5bd914cc5231e301
+E07BP interior reopen 290 0
+E07BP sides reopen BBBB
+E07BP MCP labels 37 hash fab9a8ab40b2a453a150be60d387047ea2b1b54ae18d308e5bd914cc5231e301
+E07BP PASS curved pick, quadratic INP labels, midside and center nodes, MCP and sets
+E07BP interior initial 290 0
+E07BP sides initial BPBB
+E07BP count 1
+E07BP outline selection 6686
+E07BP count 2
+E07BP outline selection 11780
+E07BP interior flipped 290 0
+E07BP sides flipped PBBB
+E07BP count 2
+E07BP outline selection 6608
+E07BP interior tips 290 0
+E07BP sides tips PBPP
+E07BP MCP labels 101,11,37,79 hash 6e5bffc2a4eaf6ddcc5b7f6119b5d0b079dd4f375534e72ca10d66cb2b4cfc1a
+E07BP interior reopen 290 0
+E07BP sides reopen PBPP
+E07BP MCP labels 101,11,37,79 hash 6e5bffc2a4eaf6ddcc5b7f6119b5d0b079dd4f375534e72ca10d66cb2b4cfc1a
+E07BP PASS curved pick, quadratic INP labels, midside and center nodes, MCP and sets

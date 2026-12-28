@@ -224,6 +224,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 186 | 按 [E07BM 复测说明](p0-e07bm/verification.md) 核对缺失截面区域。参见 [00:00.00～01:45.10](p0-e07bm/index.html#E07BM-01)。 | Windows 两档缩放运行两例。Abaqus 核对抑制、高亮、默认名、取消、分维度回选和全部补齐时的提示。 |
 | 187 | 按 [E07BN 复测说明](p0-e07bn/verification.md) 核对壳法向及梁切向。参见 [00:00.00～01:48.60](p0-e07bn/index.html#E07BN-01)。 | Windows 两档缩放运行两例。Abaqus 比较双面着色、箭头、两种选择方式、属性与网格菜单、退出恢复及材料方向。 |
 | 188 | 按 [E07BO 复测说明](p0-e07bo/verification.md) 打开 [Fold.inp](p0-e07bo/Fold.inp)。见 [00:00.00～01:33.95](p0-e07bo/index.html#E07BO-01)。 | Windows 两档缩放。对照两端 0°、45°、46° 的选区，核对参考单元 11、两次选集、保存重开及 INP 节点顺序。 |
+| 189 | [E07BP 复测](p0-e07bp/verification.md) · [壳](p0-e07bp/Quadratic.inp)与[膜](p0-e07bp/Membrane.inp) · [00:00.00～01:39.05](p0-e07bp/index.html#E07BP-01) | Windows 两档缩放。核对 6、8、9 节点混排、外凸区域拾取、共边中点与角度选择、投影着色、反向前后连接及重开。 |
 
 ## 3　交付记录
 
@@ -231,4 +232,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～188 逐行复制 | | | | 待验 |
+| 01～189 逐行复制 | | | | 待验 |

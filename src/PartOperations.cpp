@@ -67,6 +67,7 @@
 #include <vtkCamera.h>
 #include <vtkCellData.h>
 #include <vtkCellPicker.h>
+#include <vtkIntArray.h>
 #include <vtkDataSetMapper.h>
 #include <vtkExtractCells.h>
 #include <vtkProperty.h>
@@ -479,6 +480,7 @@ class PartOperations final : public QWidget {
   QList<QSet<int>> selectionHistory;
   QList<TopoDS_Shape> missingShapes;
   vtkSmartPointer<vtkActor> missingActor;
+  QList<vtkSmartPointer<vtkActor>> detachedSources;
   int priorOffsetMode = 0;
   void cancel() {
     if (elementDisplay != ElementDisplay::Off) {
@@ -486,7 +488,8 @@ class PartOperations final : public QWidget {
                           v->current_file() != file &&
                           dataOf(part())["mesh"] == file;
       referenceLabel = 0;
-      shellLabels.clear();
+      if (shellMesh.curved)
+        vtkMapper::SetResolveCoincidentTopology(priorOffsetMode);
       shellMesh = {};
       directionSetMode = false;
       elementDisplay = ElementDisplay::Off;
@@ -496,6 +499,13 @@ class PartOperations final : public QWidget {
       for (const auto &[actor, visible] : std::as_const(hiddenActors))
         actor->SetVisibility(visible);
       hiddenActors.clear();
+      for (const auto &actor : std::as_const(detachedSources)) {
+        if ((actor == v->actor_ || actor == v->part_edges_ ||
+             actor == v->nodes_actor_ || actor == v->outline_actor_) &&
+            !v->renderer_->HasViewProp(actor))
+          v->renderer_->AddActor(actor);
+      }
+      detachedSources.clear();
       if (reload) {
         vtkNew<vtkCamera> camera;
         camera->DeepCopy(v->renderer_->GetActiveCamera());
@@ -693,9 +703,15 @@ class PartOperations final : public QWidget {
                         size[1] - 1 - p.y() * size[1] / height(), 0,
                         v->renderer_))
         return 0;
-      if (meshShell())
-        return shellLabels.value(int(picker->GetCellId()));
       auto mesh = picker->GetDataSet();
+      if (meshShell()) {
+        const auto cell = picker->GetCellId();
+        auto labels =
+            mesh ? mesh->GetCellData()->GetArray("shellLabel") : nullptr;
+        return labels && cell >= 0 && cell < labels->GetNumberOfTuples()
+                   ? int(labels->GetTuple1(cell))
+                   : 0;
+      }
       auto ids = mesh ? mesh->GetCellData()->GetArray("phys_id") : nullptr;
       auto i = picker->GetCellId();
       int tag = ids && i >= 0 && i < ids->GetNumberOfTuples()
@@ -5973,7 +5989,7 @@ class PartOperations final : public QWidget {
         return;
       if (!(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
         selected.clear();
-      for (int id : shellLabels) {
+      for (int id : shellMesh.faces.keys()) {
         auto bounds = shellOutline(id).boundingRect();
         if (cursor.x() >= start.x() ? box.contains(bounds)
                                     : box.intersects(bounds)) {
@@ -7856,7 +7872,6 @@ class PartOperations final : public QWidget {
   enum class ShellStep { Pick, Method, Reference };
   ShellStep shellStep = ShellStep::Pick;
   OrphanShell shellMesh;
-  QVector<int> shellLabels;
   int referenceLabel = 0;
   QComboBox *pickMethod;
   QDoubleSpinBox *angleLimit;
@@ -7881,10 +7896,13 @@ class PartOperations final : public QWidget {
     sets->setVisible(picking);
     done->setVisible(picking);
     if (picking)
-      say(QString("选择要反向的壳单元 · 已选 %1 · 中键完成")
+      say(QString("选择要反向的%1 · 已选 %2 · 中键完成")
+              .arg(shellMesh.surfaceLabel)
               .arg(selected.size()));
     else if (step == ShellStep::Method)
-      say(QString("已选 %1 个壳单元 · 选择反向方式").arg(selected.size()));
+      say(QString("已选 %1 个%2 · 选择反向方式")
+              .arg(selected.size())
+              .arg(shellMesh.surfaceLabel));
     else
       say(referenceLabel
               ? QString("参考单元 %1 · 确定后对齐").arg(referenceLabel)
@@ -7895,23 +7913,53 @@ class PartOperations final : public QWidget {
     return w->find_child_by_param(root("Mesh"), "path", file);
   }
   void showOrphanSides() {
+    // Subdivision preserves the parent label for picking. Draw only real
+    // element edges, never the internal edges of the display triangles.
+    auto source = directionGrid->GetPoints();
     vtkNew<vtkCellArray> polys;
-    shellLabels.clear();
+    vtkNew<vtkPoints> samples;
+    samples->SetDataTypeToDouble();
+    vtkNew<vtkGenericCell> basis;
+    vtkNew<vtkIntArray> labels;
+    labels->SetName("shellLabel");
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    vtkNew<vtkCellArray> lines;
     for (auto it = shellMesh.faces.cbegin(); it != shellMesh.faces.cend();
          ++it) {
-      shellLabels << it.key();
-      polys->InsertNextCell(int(it->nodes.size()), it->nodes.constData());
+      if (!shellMesh.curved) {
+        labels->InsertNextValue(it.key());
+        polys->InsertNextCell(it->nodes.size(), it->nodes.constData());
+        continue;
+      }
+      it->tessellate(source, basis, samples,
+                     [&](vtkIdType a, vtkIdType b, vtkIdType c) {
+                       const vtkIdType ids[] = {a, b, c};
+                       polys->InsertNextCell(3, ids);
+                       labels->InsertNextValue(it.key());
+                     });
+      {
+        std::array<vtkIdType, 33> ids;
+        int count = 0;
+        it->outline(source, [&](const gp_Pnt &p) {
+          ids[count++] = points->InsertNextPoint(p.X(), p.Y(), p.Z());
+        });
+        ids[count++] = ids[0];
+        lines->InsertNextCell(count, ids.data());
+      }
     }
     vtkNew<vtkPolyData> surface;
-    surface->SetPoints(directionGrid->GetPoints());
+    surface->SetPoints(shellMesh.curved ? samples.GetPointer() : source);
     surface->SetPolys(polys);
+    surface->GetCellData()->AddArray(labels);
     vtkNew<vtkPolyDataMapper> mapper;
     mapper->SetInputData(surface);
+    mapper->ScalarVisibilityOff();
     auto actor = vtkSmartPointer<vtkActor>::New();
     actor->SetMapper(mapper);
     actor->GetProperty()->LightingOff();
     actor->GetProperty()->SetColor(.68, .34, .14);
-    actor->GetProperty()->EdgeVisibilityOn();
+    actor->GetProperty()->SetEdgeVisibility(!shellMesh.curved);
     actor->GetProperty()->SetEdgeColor(.12, .12, .13);
     vtkNew<vtkProperty> backSide;
     backSide->DeepCopy(actor->GetProperty());
@@ -7920,6 +7968,20 @@ class PartOperations final : public QWidget {
     clearDirectionActors();
     v->renderer_->AddActor(actor);
     directionActors << actor;
+    if (shellMesh.curved) {
+      vtkNew<vtkPolyData> boundary;
+      boundary->SetPoints(points);
+      boundary->SetLines(lines);
+      vtkNew<vtkPolyDataMapper> edgeMapper;
+      edgeMapper->SetInputData(boundary);
+      edgeMapper->SetRelativeCoincidentTopologyLineOffsetParameters(-1., -1.);
+      auto edges = vtkSmartPointer<vtkActor>::New();
+      edges->SetMapper(edgeMapper);
+      edges->GetProperty()->SetColor(.12, .12, .13);
+      edges->PickableOff();
+      v->renderer_->AddActor(edges);
+      directionActors << edges;
+    }
     v->render_window_->Render();
   }
   void applyOrphanNormals(bool align) {
@@ -7994,12 +8056,14 @@ class PartOperations final : public QWidget {
       w->push_context_to_moose_panel();
       for (int id : flip) {
         auto &face = shellMesh.faces[id];
-        std::reverse(face.nodes.begin() + 1, face.nodes.end());
+        shell_connectivity::reverseWinding(face.nodes.begin(),
+                                           face.nodes.size());
         face.normal.Reverse();
       }
       showOrphanSides();
     }
-    featureMessage(QString("壳法向 · 选中 %1 · 反向 %2")
+    featureMessage(QString("%1法向 · 选中 %2 · 反向 %3")
+                       .arg(shellMesh.surfaceLabel)
                        .arg(selected.size())
                        .arg(flip.size()));
     selected.clear();
@@ -8010,11 +8074,9 @@ class PartOperations final : public QWidget {
   }
   QPolygonF shellOutline(int id) const {
     QPolygonF points;
-    for (auto node : shellMesh.faces.value(id).nodes) {
-      double xyz[3];
-      directionGrid->GetPoint(node, xyz);
-      points << project(gp_Pnt(xyz[0], xyz[1], xyz[2]));
-    }
+    shellMesh.faces.value(id).outline(
+        directionGrid->GetPoints(),
+        [&](const gp_Pnt &point) { points << project(point); });
     return points;
   }
   void hideDirectionSource() {
@@ -8022,6 +8084,12 @@ class PartOperations final : public QWidget {
          {v->actor_, v->part_edges_, v->nodes_actor_, v->outline_actor_}) {
       if (actor) {
         hiddenActors.append({actor, actor->GetVisibility()});
+        // A mesh refresh can turn the source actors back on during a
+        // direction edit. Keep them out of the renderer until we exit.
+        if (meshShell() && v->renderer_->HasViewProp(actor)) {
+          detachedSources.append(actor);
+          v->renderer_->RemoveActor(actor);
+        }
         actor->VisibilityOff();
       }
     }
@@ -8154,14 +8222,19 @@ class PartOperations final : public QWidget {
       OrphanShell model;
       model.load(v->mesh_grid_, dataOf(shellMeshRow()));
       shellMesh = std::move(model);
+      if (shellMesh.curved) {
+        priorOffsetMode = vtkMapper::GetResolveCoincidentTopology();
+        vtkMapper::SetResolveCoincidentTopologyToPolygonOffset();
+      }
       directionGrid = v->mesh_grid_;
       directionRevision = w->model_session_.revision();
       elementDisplay = ElementDisplay::Shell;
       hideDirectionSource();
       showOrphanSides();
       phaseTo(edit ? Assign : Inspect,
-              edit ? "选择要反向的壳单元 · 中键完成"
-                   : "壳单元法向 · 棕色为正面，紫色为背面 · Esc 退出");
+              edit ? "选择要反向的" + shellMesh.surfaceLabel + " · 中键完成"
+                   : shellMesh.surfaceLabel +
+                         "法向 · 棕色为正面，紫色为背面 · Esc 退出");
       parentWidget()->setFocus(Qt::OtherFocusReason);
       return;
     }

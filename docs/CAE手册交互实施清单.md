@@ -117,6 +117,7 @@
 | A111 | P1 [属性查询](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpquery.htm) | 工具 → 查询 → 缺失截面的区域。高亮整个部件缺失截面的区域，选择是否保存，允许修改默认集名。 | [E07BM 复测](p0-e07bm/verification.md) · 两例通过，跨端显示和重建后迁移待核 |
 | A112 | P1 [常规查询](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-qregeneral.htm) · [壳法向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) · [梁切向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassigntangents.htm) | 观察壳正背面与线方向，从视口或集合反向，重复选择并退出。 | [E07BN](p0-e07bn/verification.md) 已验原生平壳、直线和半圆梁、轴对称线。孤立壳网格、装配与双端待核 |
 | A113 | P1 [独立壳单元法向](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) | 逐个、按夹角或通过集选择单元，中键后全部反转或选参考单元并确认。 | [E07BO](p0-e07bo/verification.md) 已验 S3、S4、S4R，膜、高阶、装配及双端待核 |
+| A114 | P1 [壳与膜法向](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-prpassignnormals.htm) · [壳单元](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEELMRefMap/simaelm-r-shellgeneral.htm) · [膜单元](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-r-membranelibrary.htm) | 从外凸弧边内点选，按角度扩选、参考法向对齐和按集反向。复查中心点和边中点。 | [E07BP](p0-e07bp/verification.md) 已验二次壳与膜各三种，其他膜类型、跨端夹角规则与求解待核 |
 
 ## 后续核验范围
 

@@ -213,6 +213,7 @@ VOLUMES = [
     ("p0-e07bm", "E07BM", "缺失截面的区域", "检查线、体、切分壳片和独立网格。保存集合，按维度补齐截面并重开复查。"),
     ("p0-e07bn", "E07BN", "壳单元法向与梁单元切向", "棕紫两面、直梁和曲梁的青色箭头。视口和集合反向，保存重开并复核材料轴与轴对称法向。"),
     ("p0-e07bo", "E07BO", "独立壳网格法向与 INP 导出", "按角度选择、参考单元对齐和连续选集反转。重开后核对单元节点顺序、集合和原始文件。"),
+    ("p0-e07bp", "E07BP", "二次壳与膜单元的方向", "点选外凸弧边，按共边夹角扩选。连续反向后检查六、八、九节点单元的边中点和中心节点。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -421,6 +422,7 @@ def build():
                   ROOT / "tests/verify_projected_groups.py", DOCS / "p0-e06aq/groups.xml", DOCS / "p0-e06aq/contributions.bin",
                   DOCS / "p0-e06aq/projection.inp",
                   DOCS / "p0-e07bo/Fold.inp", DOCS / "p0-e07bo/aligned.inp", DOCS / "p0-e07bo/flipped.inp",
+                  DOCS / "p0-e07bp/Quadratic.inp", DOCS / "p0-e07bp/Membrane.inp", DOCS / "p0-e07bp/aligned.inp", DOCS / "p0-e07bp/flipped.inp",
                   ROOT / "tests/verify_moving_groups.py", DOCS / "p0-e06ar/groups.xml",
                   ROOT / "tests/verify_cell_vectors.py",
                   ROOT / "tests/verify_material_axes.py", DOCS / "p0-e06at/odb.orient",

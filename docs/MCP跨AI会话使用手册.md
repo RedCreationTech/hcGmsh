@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E07BO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -305,6 +305,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 1. 先用 `cae_session_get` 核对会话、工程、模型和版本。分别用 `cae_model_read` 查询 `Parts` 和 `Mesh`。匹配 `mesh` 和 `path`，遇到歧义先停止。部件须为 `OrphanMesh`、`region_dim=2`。它没有 CAD 面，不用 `cae_part_faces`。
 2. 解析 Mesh 中两个 JSON 字符串 `inp_shell_types` 与 `inp_sets`。前者以单元编号为键，后者以 E: 和 N: 区分单元集和节点集。记录 `inp_mesh_hash`，它对应当前 MSH 文件。查询前后再次核对版本。重开项目后重新取得会话。
 3. 查看部件 `shell_normal_reversed` 中值为 true 的编号。对照[角度与参考法向](p0-e07bo/index.html#E07BO-07)，仅 37 反转。独立复测[两次选集](p0-e07bo/index.html#E07BO-16)后应为 11、37、79、101。反向由桌面操作。查看[导出连接与复测方法](p0-e07bo/verification.md)，切勿用这组状态代替实际求解结果。
+
+**核对二次壳和膜单元（E07BP）**
+
+> 在当前工程中只读检查导入的二次壳或膜网格。按编号返回单元类型、反向标志、节点集 EDGE 和 CENTER，确认是否丢失某一种四边形。另列需要从 INP 文件核对的项目。
+
+- 沿用 E07BO 的会话和版本检查。用 `cae_model_read` 分别读 Parts 与 Mesh。解析 `inp_shell_types` 和 `inp_sets`。不要把 M3D 膜识别成实体或普通壳。当前方向相对导入时是否反转，按部件 `shell_normal_reversed` 查询。
+- [二次壳](p0-e07bp/index.html#E07BP-09)的 11、37、79、101 依次为 S8R、S9R5、STRI65、STRI65。反转标志只有 37。[二次膜](p0-e07bp/index.html#E07BP-19)依次为 M3D8R、M3D9R、M3D6、M3D6，两次按集反转后四项均为 true。两组的 EDGE 为 2、3、10，CENTER 为 16。
+- 工具不直接给出每个节点的邻接关系。若已获得[输入与导出文件](p0-e07bp/verification.md)，请按无向端点对检查边中点编号，并单独核对九节点单元末位。不能仅由摘要或类型推断节点顺序。
+
 
 
 

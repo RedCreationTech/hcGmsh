@@ -103,7 +103,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool missingMixed = batchB == 57;
   const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
-  const bool orphanAngle = batchB == 60, orphanSet = batchB == 61;
+  const bool quadraticShell = batchB == 62, membrane = batchB == 63;
+  const bool curvedOrphan = quadraticShell || membrane;
+  const bool orphanAngle = batchB == 60 || quadraticShell, orphanSet = batchB == 61 || membrane;
   const bool properties = batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
   const bool conePoles = batchB == 52;
   const bool trimPoles = batchB == 53 || axisLabels;
@@ -119,7 +121,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -305,7 +307,8 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (orphanAngle || orphanSet      ? "E07BO"
+      qInfo().noquote() << (curvedOrphan                  ? "E07BP"
+                            : orphanAngle || orphanSet    ? "E07BO"
                             : sides || arrows             ? "E07BN"
                             : missingWire || missingMixed ? "E07BM"
                             : beamQuery || axisLabels     ? "E07BL"
@@ -2831,33 +2834,70 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       if (orphanAngle || orphanSet) {
         const auto path = dir + "/Folded.gmp.yaml";
         check(save_project(path), "prepare shell project");
+        const auto batchId = curvedOrphan ? "E07BP" : "E07BO";
+        const auto filename = QString(membrane         ? "Membrane"
+                                      : quadraticShell ? "Quadratic"
+                                                       : "Fold") +
+                              ".inp";
         const QByteArray source =
-            "*Node\n1,-60,-20,0\n2,-20,-20,0\n3,-20,20,0\n4,-60,20,0\n"
-            "5,20,-20,0\n6,20,20,0\n7,40,0,20\n8,60,20,0\n9,40,40,0\n"
-            "*Element,type=S4\n11,1,2,3,4\n*Element,type=S4R\n37,2,3,6,5\n"
-            "*Element,type=S3\n79,5,7,6\n101,6,8,9\n"
-            "*Elset,elset=Patch\n11,37\n*Elset,elset=Tips\n79,101\n*Nset,nset="
-            "Edge\n2,3\n";
-        QFile input(dir + "/Fold.inp");
+            curvedOrphan
+                ? QByteArray(
+                      "*Node\n1,-60,-20,0\n2,-20,-20,0\n3,-20,20,0\n4,-60,20,"
+                      "0\n"
+                      "5,20,-20,0\n6,20,20,0\n7,40,0,20\n8,60,20,0\n"
+                      "9,-40,-30,0\n10,-20,0,0\n11,-40,20,0\n12,-60,0,0\n"
+                      "13,0,20,0\n14,20,0,0\n15,0,-20,0\n16,0,0,4\n"
+                      "17,30,-10,10\n18,30,10,10\n19,30,10,10\n20,50,10,10\n21,"
+                      "40,20,0\n"
+                      "*Element,type=Q8\n11,1,2,3,4,9,10,11,12\n"
+                      "*Element,type=Q9\n37,2,3,6,5,10,13,14,15,16\n"
+                      "*Element,type=T6\n79,5,7,6,17,18,14\n101,6,7,8,19,20,"
+                      "21\n"
+                      "*Elset,elset=Patch\n11,37\n*Elset,elset=Tips\n79,101\n"
+                      "*Nset,nset=Edge\n2,3,10\n*Nset,nset=Center\n16\n")
+                      .replace("Q8", membrane ? "M3D8R" : "S8R")
+                      .replace("Q9", membrane ? "M3D9R" : "S9R5")
+                      .replace("T6", membrane ? "M3D6" : "STRI65")
+                : QByteArray(
+                      "*Node\n1,-60,-20,0\n2,-20,-20,0\n3,-20,20,0\n4,-60,20,"
+                      "0\n"
+                      "5,20,-20,0\n6,20,20,0\n7,40,0,20\n8,60,20,0\n9,40,40,0\n"
+                      "*Element,type=S4\n11,1,2,3,4\n*Element,type=S4R\n37,2,3,"
+                      "6,5\n"
+                      "*Element,type=S3\n79,5,7,6\n101,6,8,9\n"
+                      "*Elset,elset=Patch\n11,37\n*Elset,elset=Tips\n79,101\n*"
+                      "Nset,nset="
+                      "Edge\n2,3\n");
+        QFile input(dir + "/" + filename);
         check(input.open(QIODevice::WriteOnly) &&
                   input.write(source) == source.size(),
               "fixture");
         input.close();
-        mark("文件 → 导入模型，选择含三角形与四边形壳的 Fold.inp");
+        mark(membrane ? "导入二次膜网格，核对 M3D8R、M3D9R 和 M3D6"
+             : quadraticShell
+                 ? "导入二次壳网格，核对 S8R、S9R5 和 STRI65"
+                 : "文件 → 导入模型，选择含三角形与四边形壳的 Fold.inp");
         findChild<QAction *>("importModel")->trigger();
         wait(700);
         auto fileDialog =
             qobject_cast<QFileDialog *>(widget("modelFileDialog"));
         fileDialog->setDirectory(dir);
-        field("fileNameEdit", "Fold.inp");
+        field("fileNameEdit", filename);
         wait(940);
         check(QMetaObject::invokeMethod(fileDialog, "accept"), "import dialog");
         wait(960);
         auto report = qobject_cast<QPlainTextEdit *>(widget("inpModelReport"))
                           ->toPlainText();
-        check(report.contains("4 个壳单元") && report.contains("S4R") &&
-                  report.contains("S3"),
-              report);
+        if (curvedOrphan)
+          check(report.contains(membrane ? "4 个膜单元" : "4 个壳单元") &&
+                    report.contains(membrane ? "M3D8R" : "S8R") &&
+                    report.contains(membrane ? "M3D9R" : "S9R5") &&
+                    report.contains(membrane ? "M3D6" : "STRI65"),
+                report);
+        else
+          check(report.contains("4 个壳单元") && report.contains("S4R") &&
+                    report.contains("S3"),
+                report);
         button("inpModelOk");
         wait(1200);
         auto part = [&] { return find_root_item("Parts")->child(0); };
@@ -2866,6 +2906,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   mesh_snapshot_.mesh_dim == 2 &&
                   mesh_snapshot_.element_count == 4,
               "orphan model");
+        if (curvedOrphan) {
+          const auto group = mesh_snapshot_.group("UNASSIGNED");
+          check(group.tags.size() == 3 && group.entity_count == 3 &&
+                    group.element_count == 4,
+                "quadratic physical group entities");
+        }
         auto id = key(part());
         const auto initial = params(mesh())["inp_mesh_hash"].toString();
         auto enter = [&] {
@@ -2889,7 +2935,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(1090);
           auto image = viewer_->vtk_widget_->grabFramebuffer();
           QString actual;
-          for (auto p : {pos(-40), pos(0), pos(28, 0, 8), pos(40, 26)}) {
+          for (auto p : {pos(-40, curvedOrphan ? -26 : 0),
+                         pos(0, 0, curvedOrphan ? 4 : 0), pos(28, 0, 8),
+                         curvedOrphan ? pos(40, 12, 8) : pos(40, 26)}) {
             auto c =
                 image.pixelColor(p.x() * image.width() / surface->width(),
                                  p.y() * image.height() / surface->height());
@@ -2898,7 +2946,37 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 : c.blue() > c.red() + 25 && c.red() > c.green() + 40 ? 'P'
                                                                       : '?';
           }
-          qInfo().noquote() << "E07BO sides" << stage << actual;
+          if (curvedOrphan) {
+            int tested = 0, bad = 0;
+            auto probe = [&](int index, double x, double y, double z) {
+              auto p = pos(x, y, z);
+              auto c =
+                  image.pixelColor(p.x() * image.width() / surface->width(),
+                                   p.y() * image.height() / surface->height());
+              bool brown =
+                  c.red() > c.green() + 40 && c.green() > c.blue() + 20;
+              bool purple = c.blue() > c.red() + 25 && c.red() > c.green() + 40;
+              ++tested;
+              if (!(expected[index] == 'B' ? brown : purple))
+                ++bad;
+            };
+            for (int i = -16; i <= 16; i += 4)
+              for (int j = -16; j <= 16; j += 4) {
+                probe(0, i - 40, j, 0);
+                probe(1, i, j, 4 * (1. - i * i / 400.) * (1. - j * j / 400.));
+              }
+            for (int i = 2; i <= 16; i += 2)
+              for (int j = -16 + i; j <= 16 - i; j += 2) {
+                probe(2, 20 + i, j, i);
+                probe(3, 40 + j, 20 - i, i);
+              }
+            qInfo().noquote() << "E07BP interior" << stage << tested << bad;
+            if (bad)
+              image.save(dir + "/bad.png");
+            check(!bad,
+                  stage + " missing surface samples " + QString::number(bad));
+          }
+          qInfo().noquote() << batchId << "sides" << stage << actual;
           if (actual != expected)
             image.save(dir + "/bad.png");
           check(actual == expected, stage + " " + actual);
@@ -2914,13 +2992,14 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                              : c.red() > 230 && c.green() > 140 && c.green() < 200 && c.blue() < 50))
                 ++ink;
             }
-          qInfo() << "E07BO outline" << (reference ? "reference" : "selection") << ink;
+          qInfo() << batchId << "outline"
+                  << (reference ? "reference" : "selection") << ink;
           check(ink > 90, "missing shell outline");
         };
         auto count = [&](int n) {
           auto hint = findChild<QLabel *>("operationHint")->text();
           check(hint.contains("已选 " + QString::number(n)), hint);
-          qInfo().noquote() << "E07BO count" << n;
+          qInfo().noquote() << batchId << "count" << n;
           wait(930);
           outline(false);
         };
@@ -2928,6 +3007,22 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           auto state = rpcFields("Parts", key(part()))["shell_normal_reversed"]
                            .toObject();
           auto meta = rpcFields("Mesh", key(mesh()));
+          if (curvedOrphan) {
+            const auto types = QJsonDocument::fromJson(
+                                   meta["inp_shell_types"].toString().toUtf8())
+                                   .object();
+            const auto sets =
+                QJsonDocument::fromJson(meta["inp_sets"].toString().toUtf8())
+                    .object();
+            check(types.size() == 4 &&
+                      types["11"] == (membrane ? "M3D8R" : "S8R") &&
+                      types["37"] == (membrane ? "M3D9R" : "S9R5") &&
+                      types["79"] == (membrane ? "M3D6" : "STRI65") &&
+                      types["101"] == types["79"] &&
+                      sets["N:EDGE"].toArray() == QJsonArray{2, 3, 10} &&
+                      sets["N:CENTER"].toArray() == QJsonArray{16},
+                  "MCP quadratic types/sets");
+          }
           const auto digest = meta["inp_mesh_hash"].toString();
           check(state.keys() == labels &&
                     digest == mesh_snapshot_.mesh_sha256 && digest != initial &&
@@ -2939,10 +3034,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     QString::fromUtf8(QJsonDocument(meta).toJson()));
           for (auto label : labels)
             check(state[label].toBool(), "MCP flip " + label);
-          qInfo().noquote()
-              << "E07BO MCP labels" << labels.join(",") << "hash" << digest;
+          qInfo().noquote() << batchId << "MCP labels" << labels.join(",")
+                            << "hash" << digest;
         };
-        mark("常规查询壳法向，核对四个单元，编号 37 背向观察者");
+        mark(curvedOrphan ? "查询单元法向，检查弧边外凸区域与紫色的 37 号单元"
+                          : "常规查询壳法向，核对四个单元，编号 37 背向观察者");
         queryDirections(true);
         colors("initial", "BPBB");
         button("opCancel");
@@ -2955,17 +3051,34 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               qobject_cast<QDoubleSpinBox *>(widget("shellAngleLimit"));
           check(angle && angle->minimum() == 0 && angle->maximum() == 90,
                 "angle range");
-          angle->setValue(0);
-          click(surface, pos(-40));
-          count(1);
-          mark("阈值为 45 度，选中共面壳，在折边停止");
-          angle->setValue(45);
-          click(surface, pos(-40));
-          count(2);
-          mark("调到 46 度，跨过折边，单点相连的三角形不加入");
-          angle->setValue(46);
-          click(surface, pos(-40));
-          count(3);
+          if (quadraticShell) {
+            auto pickLimit = [&](double value, int expected) {
+              angle->setValue(value);
+              click(surface, pos(-40, -26));
+              count(expected);
+            };
+            pickLimit(0, 1);
+            mark("中心抬高四个单位，输入 21 度，选区停在第一条共边");
+            pickLimit(21, 1);
+            mark("输入 22 度，选中两片四边形壳");
+            pickLimit(22, 2);
+            mark("输入 66 度，停在第二条共边");
+            pickLimit(66, 2);
+            mark("输入 67 度，加入 79，重合边中点编号不同的 101 不加入");
+            pickLimit(67, 3);
+          } else {
+            angle->setValue(0);
+            click(surface, pos(-40));
+            count(1);
+            mark("阈值为 45 度，选中共面壳，在折边停止");
+            angle->setValue(45);
+            click(surface, pos(-40));
+            count(2);
+            mark("调到 46 度，跨过折边，单点相连的三角形不加入");
+            angle->setValue(46);
+            click(surface, pos(-40));
+            count(3);
+          }
           auto modify = [&](QPoint p, Qt::KeyboardModifiers mods) {
             pointer = mapFromGlobal(surface->mapToGlobal(p));
             for (auto type :
@@ -2978,9 +3091,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             }
           };
           mark("Shift 加选单元 101，Ctrl 移除，保持三个单元");
-          modify(pos(40, 26), Qt::ShiftModifier);
+          modify(curvedOrphan ? pos(40, 12, 8) : pos(40, 26),
+                 Qt::ShiftModifier);
           count(4);
-          modify(pos(40, 26), Qt::ControlModifier);
+          modify(curvedOrphan ? pos(40, 12, 8) : pos(40, 26),
+                 Qt::ControlModifier);
           count(3);
           mark("中键完成，点击选择法向，以 11 号单元为参考");
           doneTool();
@@ -2996,11 +3111,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           doneTool();
           rpc({"37"});
         } else {
-          mark("网格 → 方向 → 法向，逐个选择单元 11");
+          mark(membrane ? "网格 → 方向 → 法向，在外凸弧边内点选膜单元 11"
+                        : "网格 → 方向 → 法向，逐个选择单元 11");
           meshDirections(true, id);
           check(combo("shellPickMethod")->currentIndex() == 0,
                 "individual default");
-          click(surface, pos(-40));
+          click(surface, pos(-40, membrane ? -26 : 0));
           count(1);
           doneTool();
           mark("取消本次操作，核对连接、会话版本和网格摘要");
@@ -3022,10 +3138,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(730);
           button("chooseSetOk");
           count(2);
-          mark("全部反转，只交换两片四边形壳的正反面");
+          mark(membrane ? "反转两片四边形膜，检查弧形边与中心节点"
+                        : "全部反转，只交换两片四边形壳的正反面");
           button("shellFlipAll");
           colors("flipped", "PBBB");
-          mark("在自动重开的集合列表选 TIPS，反转两片三角形壳");
+          mark(membrane ? "继续选择 TIPS，反转两片六节点三角形膜"
+                        : "在自动重开的集合列表选 TIPS，反转两片三角形壳");
           auto more = visibleList("regionSets");
           auto tips = more->findItems("TIPS", Qt::MatchExactly);
           check(tips.size() == 1, "set continuation");
@@ -3073,25 +3191,51 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           return bytes;
         };
         auto output = exportMesh(false);
-        check(
-            output.contains(orphanAngle ? "11, 1, 2, 3, 4"
-                                        : "11, 1, 4, 3, 2") &&
-                output.contains("37, 2, 5, 6, 3") &&
-                output.contains(orphanAngle ? "79, 5, 7, 6" : "79, 5, 6, 7") &&
-                output.contains(orphanAngle ? "101, 6, 8, 9"
-                                            : "101, 6, 9, 8") &&
-                output.contains("type=S4\n") && output.contains("type=S4R") &&
-                output.contains("type=S3") &&
-                output.contains("elset=PATCH\n11, 37") &&
-                output.contains("nset=EDGE\n2, 3") &&
-                output.contains("elset=TIPS\n79, 101"),
-            "connectivity " + QString::fromUtf8(output));
+        if (curvedOrphan) {
+          check(
+              output.contains(membrane ? "11, 1, 4, 3, 2, 12, 11, 10, 9\n"
+                                       : "11, 1, 2, 3, 4, 9, 10, 11, 12\n") &&
+                  output.contains("37, 2, 5, 6, 3, 15, 14, 13, 10, 16\n") &&
+                  output.contains(membrane ? "79, 5, 6, 7, 14, 18, 17\n"
+                                           : "79, 5, 7, 6, 17, 18, 14\n") &&
+                  output.contains(membrane ? "101, 6, 8, 7, 21, 20, 19\n"
+                                           : "101, 6, 7, 8, 19, 20, 21\n") &&
+                  output.contains(membrane ? "type=M3D9R\n" : "type=S9R5\n") &&
+                  output.contains(membrane ? "type=M3D8R\n" : "type=S8R\n") &&
+                  output.contains(membrane ? "type=M3D6\n" : "type=STRI65\n") &&
+                  output.contains("nset=EDGE\n2, 3, 10") &&
+                  output.contains("nset=CENTER\n16") &&
+                  output.contains("elset=PATCH\n11, 37") &&
+                  output.contains("elset=TIPS\n79, 101"),
+              "quadratic export " + QString::fromUtf8(output));
+        } else
+          check(output.contains(orphanAngle ? "11, 1, 2, 3, 4"
+                                            : "11, 1, 4, 3, 2") &&
+                    output.contains("37, 2, 5, 6, 3") &&
+                    output.contains(orphanAngle ? "79, 5, 7, 6"
+                                                : "79, 5, 6, 7") &&
+                    output.contains(orphanAngle ? "101, 6, 8, 9"
+                                                : "101, 6, 9, 8") &&
+                    output.contains("type=S4\n") &&
+                    output.contains("type=S4R") && output.contains("type=S3") &&
+                    output.contains("elset=PATCH\n11, 37") &&
+                    output.contains("nset=EDGE\n2, 3") &&
+                    output.contains("elset=TIPS\n79, 101"),
+                "connectivity " + QString::fromUtf8(output));
         if (orphanSet) {
           mark("另存导入时的 INP 原件，逐字节核对原始数据");
           check(exportMesh(true) == source, "original inp");
         }
         check(input.open(QIODevice::ReadOnly) && input.readAll() == source,
               "input changed");
+        if (curvedOrphan) {
+          qInfo("E07BP PASS curved pick, quadratic INP labels, midside and "
+                "center nodes, MCP and sets");
+          mcpCheck();
+          qInfo("%s PASS", membrane ? "part_ui_e07_membrane_flip"
+                                    : "part_ui_e07_quadratic_shell");
+          return;
+        }
         qInfo("E07BO PASS shell INP connectivity, S3 S4 S4R, ELSET, NSET and "
               "unchanged source");
         mcpCheck();

@@ -1,4 +1,5 @@
 #pragma once
+#include "ShellConnectivity.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -7,11 +8,13 @@
 #include <QJsonObject>
 #include <QSet>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 #include <stdexcept>
 #include <vtkCellData.h>
+#include <vtkGenericCell.h>
 #include <vtkIdList.h>
 #include <vtkUnstructuredGrid.h>
 
@@ -21,10 +24,70 @@ namespace gmp {
 struct OrphanShell {
   struct Face {
     QList<vtkIdType> nodes;
+    int cellType = VTK_EMPTY_CELL;
     gp_Vec normal;
+    // Sample each element in its own reference space. Geometrically
+    // coincident but disconnected midside nodes must never be welded.
+    template <class Emit>
+    void tessellate(vtkPoints *src, vtkGenericCell *cell, vtkPoints *out,
+                    Emit triangle) const {
+      cell->SetCellType(cellType);
+      const bool tri = shell_connectivity::corners(nodes.size()) == 3;
+      constexpr int steps = 8;
+      vtkIdType ids[steps + 1][steps + 1];
+      double xyz[9][3];
+      for (int i = 0; i < nodes.size(); ++i)
+        src->GetPoint(nodes[i], xyz[i]);
+      for (int j = 0; j <= steps; ++j) {
+        for (int i = 0; i <= (tri ? steps - j : steps); ++i) {
+          const double uv[3] = {double(i) / steps, double(j) / steps, 0.};
+          double w[9] = {}, point[3] = {};
+          cell->InterpolateFunctions(uv, w);
+          for (int k = 0; k < nodes.size(); ++k)
+            for (int d = 0; d < 3; ++d)
+              point[d] += xyz[k][d] * w[k];
+          ids[j][i] = out->InsertNextPoint(point);
+        }
+      }
+      for (int j = 0; j < steps; ++j) {
+        for (int i = 0; i < (tri ? steps - j : steps); ++i) {
+          triangle(ids[j][i], ids[j][i + 1], ids[j + 1][i]);
+          if (!tri || i + j + 1 < steps)
+            triangle(ids[j][i + 1], ids[j + 1][i + 1], ids[j + 1][i]);
+        }
+      }
+    }
+    // Interpolate the perimeter only. A face node is never a boundary node.
+    template <class Append> void outline(vtkPoints *pts, Append append) const {
+      const int n = shell_connectivity::corners(nodes.size());
+      auto point = [&](int k) {
+        double q[3];
+        pts->GetPoint(nodes.at(k), q);
+        return gp_XYZ(q[0], q[1], q[2]);
+      };
+      for (int i = 0; i < n; ++i) {
+        auto a = point(i);
+        append(gp_Pnt(a));
+        if (nodes.size() == n)
+          continue;
+        auto m = point(n + i), b = point((i + 1) % n);
+        for (int j = 1; j < 8; ++j) {
+          const double t = j / 8.;
+          append(gp_Pnt(a * ((1 - t) * (1 - 2 * t)) + m * (4 * t * (1 - t)) +
+                        b * (t * (2 * t - 1))));
+        }
+      }
+    }
   };
   QMap<int, Face> faces;
-  QMap<QPair<vtkIdType, vtkIdType>, QList<int>> edges;
+  // Store the unsigned dihedral at the shared edge, independent of winding.
+  struct Neighbor {
+    int label;
+    double cosine;
+  };
+  QMap<int, QList<Neighbor>> neighbors;
+  bool curved = false;
+  QString surfaceLabel;
   QMap<QString, QSet<int>> sets;
   QString digest;
   static void check(bool ok, const char *message) {
@@ -44,36 +107,77 @@ struct OrphanShell {
           "网格文件已改变，请重新导入");
     auto tags = grid->GetCellData()->GetArray("elem_tag");
     check(tags && !types.isEmpty(), "未找到孤立壳单元编号");
-    vtkNew<vtkIdList> ids;
+    struct Side {
+      int label;
+      gp_Vec normal;
+    };
+    QMap<std::array<vtkIdType, 3>, QList<Side>> edges;
+    bool shells = false, membranes = false;
+    vtkNew<vtkGenericCell> cell;
     for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
       const int label = int(tags->GetTuple1(i));
       const auto type = types.value(QString::number(label)).toString();
       if (type.isEmpty())
         continue;
-      grid->GetCellPoints(i, ids);
-      const int n = int(ids->GetNumberOfIds());
-      check(!faces.contains(label) &&
-                ((type == "S3" && n == 3) ||
-                 ((type == "S4" || type == "S4R") && n == 4)),
-            "壳单元类型已改变");
+      grid->GetCell(i, cell);
+      auto ids = cell->GetPointIds();
+      int n = int(ids->GetNumberOfIds());
+      check(!faces.contains(label) && n == shell_connectivity::arity(type) &&
+                cell->GetCellDimension() == 2,
+            "壳或膜单元类型已改变");
+      if (type.startsWith("M3D"))
+        membranes = true;
+      else
+        shells = true;
       auto &face = faces[label];
-      for (int k = 0; k < n; ++k) {
-        const auto a = ids->GetId(k), b = ids->GetId((k + 1) % n);
-        face.nodes << a;
-        edges[{std::min(a, b), std::max(a, b)}] << label;
-      }
-      auto point = [&](int j) {
-        double p[3];
-        grid->GetPoint(face.nodes[j], p);
-        return gp_Pnt(p[0], p[1], p[2]);
+      face.cellType = cell->GetCellType();
+      const int corners = shell_connectivity::corners(n);
+      curved |= n > corners;
+      for (int k = 0; k < n; ++k)
+        face.nodes << ids->GetId(k);
+      // Reference alignment uses the face center. Angle propagation uses
+      // the tangents at the common edge midpoint, even for a bowed element.
+      auto normalAt = [&](const double *uv) {
+        double d[18] = {};
+        cell->InterpolateDerivs(uv, d);
+        gp_Vec u(0, 0, 0), v(0, 0, 0);
+        double origin[3];
+        grid->GetPoint(face.nodes.first(), origin);
+        for (int j = 1; j < n; ++j) {
+          double p[3];
+          grid->GetPoint(face.nodes[j], p);
+          gp_Vec q(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]);
+          u += q * d[j];
+          v += q * d[n + j];
+        }
+        auto normal = u.Crossed(v);
+        check(normal.Magnitude() > 1e-12 * u.Magnitude() * v.Magnitude(),
+              "单元中心或边中点退化，请先修复网格");
+        return normal.Normalized();
       };
-      // Diagonals give the area-weighted normal for a warped quadrilateral.
-      auto u = gp_Vec(point(0), point(n == 3 ? 1 : 2));
-      auto v = gp_Vec(point(n == 3 ? 0 : 1), point(n - 1));
-      auto normal = u.Crossed(v);
-      check(normal.Magnitude() > 1e-12 * u.Magnitude() * v.Magnitude(),
-            "退化单元没有可靠法向，请先修复网格");
-      face.normal = normal.Normalized();
+      double center[3];
+      cell->GetParametricCenter(center);
+      face.normal = normalAt(center);
+      const auto params = cell->GetParametricCoords();
+      check(params, "缺少壳单元参考坐标");
+      for (int k = 0; k < corners; ++k) {
+        int next = (k + 1) % corners;
+        const auto a = face.nodes[k], b = face.nodes[next];
+        const vtkIdType mid = n > corners ? face.nodes[corners + k] : -1;
+        double uv[3];
+        for (int j = 0; j < 3; ++j)
+          uv[j] = (params[3 * k + j] + params[3 * next + j]) * .5;
+        edges[{std::min(a, b), std::max(a, b), mid}]
+            << Side{label, normalAt(uv)};
+      }
+    }
+    surfaceLabel = shells ? (membranes ? "壳与膜单元" : "壳单元") : "膜单元";
+    for (const auto &edge : std::as_const(edges)) {
+      if (edge.size() != 2)
+        continue;
+      const double dot = std::abs(edge[0].normal.Dot(edge[1].normal));
+      neighbors[edge[0].label] << Neighbor{edge[1].label, dot};
+      neighbors[edge[1].label] << Neighbor{edge[0].label, dot};
     }
     check(faces.size() == types.size(), "视口与网格中的壳单元编号不一致");
     auto groups =
@@ -92,30 +196,21 @@ struct OrphanShell {
     QList<int> todo{seed};
     const double limit = std::cos(degrees * std::acos(-1.) / 180.);
     while (!todo.empty()) {
-      const auto &face = faces.constFind(todo.takeLast()).value();
-      for (int k = 0; k < face.nodes.size(); ++k) {
-        const auto a = face.nodes[k],
-                   b = face.nodes[(k + 1) % face.nodes.size()];
-        const auto &adj =
-            edges.constFind({std::min(a, b), std::max(a, b)}).value();
-        for (int id : adj) {
-          if (result.contains(id))
-            continue;
-          // Compare the planes, so a backwards element in a flat patch can
-          // be selected for repair. Equality stops traversal at the crease.
-          const auto dot =
-              std::abs(face.normal.Dot(faces.constFind(id)->normal));
-          if (dot > limit + 1e-12) {
-            todo << id;
-            result.insert(id);
-          }
+      const auto adj = neighbors.value(todo.takeLast());
+      for (const auto &neighbor : adj) {
+        if (result.contains(neighbor.label))
+          continue;
+        if (neighbor.cosine > limit + 1e-12) {
+          todo << neighbor.label;
+          result.insert(neighbor.label);
         }
       }
     }
     return result;
   }
-  // Change only the winding of the requested linear elements. Preserve every
-  // other line, physical tag, point set and original INP attachment.
+  // Change only the winding of the requested shell or membrane elements.
+  // Preserve every other line, physical tag, point set and original INP
+  // attachment.
   QByteArray flipped(const QString &source, QSet<int> pending) const {
     QFile input(source);
     check(input.open(QIODevice::ReadOnly), "无法打开壳网格");
@@ -138,10 +233,10 @@ struct OrphanShell {
         continue;
       const int n = int(faces.value(label).nodes.size());
       const int offset = 3 + fields[2].toInt();
-      check((n == 3 || n == 4) && fields[1].toInt() == n - 1 && offset >= 3 &&
-                fields.size() == offset + n,
+      check(shell_connectivity::mshType(n) == fields[1].toInt() &&
+                offset >= 3 && fields.size() == offset + n,
             "壳单元连接关系已改变");
-      std::reverse(fields.begin() + offset + 1, fields.end());
+      shell_connectivity::reverseWinding(fields.begin() + offset, n);
       line = fields.join(' ');
     }
     check(pending.isEmpty(), "网格中缺少所选壳单元");
