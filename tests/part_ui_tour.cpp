@@ -93,10 +93,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto sketches = find_root_item("Sketches");
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
-  const bool recut = batchB == 39 || shellHistory || shellMerge;
+  const bool shellSupport = batchB == 42;
+  const bool recut = batchB == 39 || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -282,7 +283,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -8662,7 +8663,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                   qInfo("E07AY PASS source 3 aliases, 4 assignments, suppress, "
                         "resume, thickness 1/1/3, reopen, MCP");
                   if (recut) {
-                    record = !shellHistory && !shellMerge && qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                    record = !shellSupport && !shellHistory && !shellMerge && qEnvironmentVariableIsSet("GMP_PART_RECORD");
                     if (record) {
                       vertical_split_->setSizes({height() - 110, 80});
                       main_split_->setSizes({246, width() - 246, 0});
@@ -8948,6 +8949,213 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                           "child area mismatch");
                     qInfo("E07AZ child areas %.9f and %.9f", areas.first(),
                           areas.last());
+                    if (shellSupport) {
+                      record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+                      if (record) {
+                        vertical_split_->setSizes({height() - 110, 80});
+                        main_split_->setSizes({246, width() - 246, 0});
+                        recordTourWindow(this, recorder, clock, pointer, clip);
+                      }
+                      for (bool side : {false, true}) {
+                        auto describe = [&](QString label) {
+                          mark(
+                              (side ? QString("侧面 · ") : QString("顶面 · ")) +
+                              label);
+                        };
+                        module_tabs_->setCurrentIndex(1);
+                        model_tree_->setCurrentItem(part());
+                        part_tree_->expandAll();
+                        wait(700);
+                        auto note = findChild<QLabel *>("rebuildNotice");
+                        QStringList ids;
+                        for (int i = 0; i < 5; ++i)
+                          ids << key(feature(i));
+                        const auto saved = rpcFields("Parts", key(part()));
+                        const auto old = read();
+                        const auto version = model_session_.revision();
+                        auto staged = [&](int count) {
+                          refresh();
+                          check(note->property("failedReference") == "face" &&
+                                    note->property("repairCount").toInt() ==
+                                        count &&
+                                    model_tree_->currentItem() ==
+                                        feature(count) &&
+                                    model_session_.revision() == version &&
+                                    read() == old &&
+                                    rpcFields("Parts", key(part())) == saved,
+                                QString("staged %1: ").arg(count) + notice() +
+                                    " " + hint());
+                          qInfo("E07BC staged %d, part and revision unchanged",
+                                count);
+                        };
+                        describe(side ? "基体升至一百一十毫米，改用右侧面"
+                                      : "基体升至八十五毫米，定位失效父面");
+                        dialog("extrudeDialog", side ? 85 : 60, side ? 110 : 85,
+                               [&] { openRow(ids[0]); });
+                        staged(1);
+                        wait(1700);
+                        if (!side) {
+                          describe(
+                              "进入重选再取消，确认旧部件和六条指派仍然可用");
+                          button("reselectSupport");
+                          wait(1500);
+                          button("opCancel");
+                          wait(1200);
+                          check(model_session_.revision() == version &&
+                                    read() == old &&
+                                    rpcFields("Parts", key(part())) == saved &&
+                                    note->isVisible(),
+                                "cancelled repair changed model");
+                        }
+                        for (int i = 1; i <= 4; ++i) {
+                          describe(
+                              i == 1
+                                  ? QString("旋转壳重选支承面、原点及定向边")
+                                  : QString(
+                                        "第 %1 条槽重选同一平面、原点和定向边")
+                                        .arg(i - 1));
+                          button("reselectSupport");
+                          view();
+                          choice("sketchOrigin", 1);
+                          if (side) {
+                            pick(50, -16, 70);
+                            location("50, 0, 55");
+                            pick(50, 0, 0);
+                          } else {
+                            pick(-25, 0, 85);
+                            location("0, 0, 85");
+                            pick(50, 0, 85);
+                          }
+                          check(active_sketch_doc_ &&
+                                    active_sketch_doc_->entity_count() ==
+                                        (i == 1 ? 2 : 4),
+                                "support lost profile " + hint());
+                          wait(900);
+                          describe(
+                              i == 1
+                                  ? QString("保留原轴、开放轮廓和螺距，继续修"
+                                            "复第一槽")
+                              : i == 4
+                                  ? QString("确认第三槽，一次提交基体、旋转壳和"
+                                            "三条槽")
+                                  : QString("保留第 %1 "
+                                            "条槽轮廓、深度及方向，继续下一处")
+                                        .arg(i - 1));
+                          button("sketchDone");
+                          wait(1100);
+                          button("cutOk");
+                          wait(900);
+                          if (i != 4)
+                            staged(i + 1);
+                        }
+                        verify(4, side ? 660000. : 510000.);
+                        check(model_session_.revision() == version + 1 &&
+                                  notice().contains("成功"),
+                              "support commit " + notice());
+                        auto relocated = read();
+                        auto checkMove = [&] {
+                          check(read() == relocated && relocated.size() == 6 &&
+                                    prop()["shell_groups"] == group &&
+                                    std::abs(prop()["shell_area"].toDouble() -
+                                             40.5 * M_PI) < .005,
+                                "changed area or records");
+                          for (int i = 0; i < 5; ++i) {
+                            check(key(feature(i)) == ids[i],
+                                  "changed feature ID");
+                            if (i > 0) {
+                              const auto origin = attrs(i)["origin"].toList();
+                              const auto normal = attrs(i)["normal"].toList();
+                              const auto x = attrs(i)["x_axis"].toList();
+                              check(origin == (side ? QVariantList{50., 0., 55.}
+                                                    : QVariantList{0., 0.,
+                                                                   85.}) &&
+                                        normal.value(side ? 0 : 2).toDouble() ==
+                                            1. &&
+                                        x.value(side ? 2 : 0).toDouble() ==
+                                            (side ? -1. : 1.),
+                                    "sketch frame");
+                            }
+                          }
+                          QMap<QString, QString> changed;
+                          QSet<QString> current, upper;
+                          for (int i = 0; i < 6; ++i) {
+                            auto a = old[i].toObject(),
+                                 b = relocated[i].toObject();
+                            auto first = a["region"].toString(),
+                                 last = b["region"].toString();
+                            check(first != last && !last.isEmpty() &&
+                                      a["shell_ref"] != b["shell_ref"] &&
+                                      !mesh_snapshot_.has_group(first, 2) &&
+                                      mesh_snapshot_.has_group(last, 2) &&
+                                      changed.value(first, last) == last,
+                                  "stale face after relocation");
+                            changed[first] = last;
+                            a["region"] = last;
+                            a["shell_ref"] = b["shell_ref"];
+                            check(a == b, "changed assignment status");
+                            current.insert(last);
+                            if (i >= 4)
+                              upper.insert(last);
+                          }
+                          check(changed.size() == 4 && current.size() == 4 &&
+                                    upper.size() == 2,
+                                "not a bijection");
+                          axes(upper);
+                          auto thinNames = block(thin),
+                               thickNames = block(thick);
+                          check(QSet<QString>(thinNames.begin(),
+                                              thinNames.end()) == current &&
+                                    QSet<QString>(thickNames.begin(),
+                                                  thickNames.end()) == upper,
+                                "section scope after relocation");
+                          QList<double> measured;
+                          for (auto v : faces()) {
+                            auto a = v.toObject();
+                            if (a["shell_group"] != group)
+                              continue;
+                            auto region = a["shell_region"].toString();
+                            check(
+                                current.remove(region) &&
+                                    a["effective_section_id"] ==
+                                        (upper.contains(region) ? thick : thin),
+                                "MCP sees wrong section on moved face");
+                            measured << a["area"].toDouble();
+                          }
+                          std::sort(measured.begin(), measured.end());
+                          const QList<double> units{2.25, 4.5, 15.75, 18.};
+                          check(current.empty() && measured.size() == 4,
+                                "incomplete MCP faces");
+                          for (int i = 0; i < 4; ++i)
+                            check(std::abs(measured[i] - units[i] * M_PI) <
+                                      .005,
+                                  "face area after relocation");
+                        };
+                        checkMove();
+                        qInfo("E07BC PASS four planes repaired, one revision, "
+                              "six assignments, %d mm3",
+                              side ? 660000 : 510000);
+                        describe("查看截面指派，四片壳面仍有两条厚截面覆盖");
+                        module_tabs_->setCurrentIndex(2);
+                        wait(600);
+                        button("sectionManager");
+                        auto t = table();
+                        check(t->rowCount() == 7 &&
+                                  t->item(4, 3)->text() == "重叠 · 生效" &&
+                                  t->item(5, 3)->text() == "重叠 · 生效",
+                              "relocated manager");
+                        t->scrollToItem(t->item(5, 3),
+                                        QAbstractItemView::PositionAtBottom);
+                        wait(2850);
+                        button("managerClose");
+                        describe(
+                            "保存重开，逐片回读新编号、面积、截面和材料方向");
+                        reload(side ? "side" : "support");
+                        checkMove();
+                        qInfo("E07BC PASS reload five IDs, four new regions, "
+                              "40.5 pi, two thick +Y 15 degree axes");
+                        wait(2100);
+                      }
+                    }
                     if (shellMerge) {
                       record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
                       if (record) {
@@ -9385,7 +9593,9 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                     mcpCheck();
                     qInfo("E07AZ PASS section migration, suppression, undo, "
                           "MCP recut, reload and assembly");
-                    if (shellMerge)
+                    if (shellSupport)
+                      qInfo("part_ui_e07_shell_support PASS");
+                    else if (shellMerge)
                       qInfo("part_ui_e07_shell_merge PASS");
                     else if (shellHistory)
                       qInfo("part_ui_e07_shell_history PASS");

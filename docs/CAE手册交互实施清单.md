@@ -104,6 +104,7 @@
 | A98 | P1 [截面指派管理器](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-prpassignsectionmanage.htm) | 抑制、恢复及核对重叠项。切削后核对指派作用的几何。 | [E07AZ](p0-e07az/verification.md) 桌面切削和 MCP 再切分已验。子面复制规则另需双端对照 |
 | A99 | P1 [重新生成部件或装配](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-ftsregenbtn.htm) | 编辑上游草图，再生成下游特征，核对截面与失败后的回退 | [E07BA 定向记录](p0-e07ba/verification.md) · 同组等片数及冲突保护已验，双端待核 |
 | A100 | P1 [抑制和恢复特征](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-ftsfeaturesuppressbtn.htm) | 抑制末级槽，保存重开后恢复。核对几何片数和被覆盖的指派。 | [E07BB 实录与复测](p0-e07bb/verification.md) · 同组往返、方向及抑制冲突已验，双端待核 |
+| A101 | P1 [草图与部件模块](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-prtsketcher.htm) | 连续重选支承面和定向边，核对原草图、截面覆盖和材料方向。 | [E07BC 实录与复测](p0-e07bc/verification.md) · 平移和垂直换面已验，双端待核 |
 
 ## 后续核验范围
 

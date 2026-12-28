@@ -1,0 +1,82 @@
+part_ui_e07_shell_support
+E07AY PASS source 3 aliases, 4 assignments, suppress, resume, thickness 1/1/3, reopen, MCP
+E07BC PASS four planes repaired, one revision, six assignments, 510000 mm3
+E07BC PASS reload five IDs, four new regions, 40.5 pi, two thick +Y 15 degree axes
+E07BC PASS four planes repaired, one revision, six assignments, 660000 mm3
+E07BC PASS reload five IDs, four new regions, 40.5 pi, two thick +Y 15 degree axes
+MCP 只读自测通过 · 握手、工具清单、会话和 23 个对象一致 · 版本 21
+E07AZ PASS section migration, suppression, undo, MCP recut, reload and assembly
+part_ui_e07_shell_support PASS
+E07BC PASS stdio 2025-03-26 54 tools
+E07BC PASS axis on draw, edit and revolve
+E07BC PASS construction_line on draw and axis_entity_id on revolve
+E07BC PASS keep_changes_for advertises failure details and exact IDs
+E07BC PASS machining parent IDs advertised
+E07BC PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BC PASS pitch, flip_pitch, normal_to_path optional
+E07BC PASS optional shape Solid/Shell
+E07BC PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BC PASS mixed face groups and shell area advertised
+E07BC PASS optional allow_shell_split and shell_face_count
+E07BC PASS stdio face identity, effective section and change map advertised
+E07BC PASS stdio regeneration shell region list and migration map advertised
+E07BC PASS shell conflict rule advertised
+R05 volume 1 360000.000000 expected 360000.000000 Shell revolve-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 169.65 mm²
+R05 volume 2 360000.000000 expected 360000.000000 Cut extrude-1 · 1 个体 · 体积 360000.00 mm³ · 壳面积 155.51 mm²
+E07AX desktop faces 2 area 155.50884589
+R05 volume 3 360000.000000 expected 360000.000000 Cut extrude-1_2 · 1 个体 · 体积 360000.00 mm³ · 壳面积 141.37 mm²
+E07AX desktop faces 3 area 141.37167808
+E03N assembly groups 1 area 141.371675784
+R05 volume 4 360000.000000 expected 360000.000000 Cut extrude-1_3 · 1 个体 · 体积 360000.00 mm³ · 壳面积 127.23 mm²
+E07AX desktop faces 4 area 127.23451027
+R05 volume 3 360000.000000 expected 360000.000000 已撤销特征并恢复之前的体域和网格
+E07AX desktop faces 3 area 141.37167808
+R05 volume 4 360000.000000 expected 360000.000000 Cut extrude-1_3 · 1 个体 · 体积 360000.00 mm³ · 壳面积 127.23 mm²
+E07BC staged 1, part and revision unchanged
+E07BC staged 2, part and revision unchanged
+E07BC staged 3, part and revision unchanged
+E07BC staged 4, part and revision unchanged
+R05 volume 4 510000.000000 expected 510000.000000 Cut extrude-1_3 · 1 个体 · 体积 510000.00 mm³ · 壳面积 127.23 mm² 重建成功 · 已更新几何与网格，请复核截面和分析输入
+E07BC PASS four planes repaired, one revision, six assignments, 510000 mm3
+E07BC PASS reload five IDs, four new regions, 40.5 pi, two thick +Y 15 degree axes
+E07BC staged 1, part and revision unchanged
+E07BC staged 2, part and revision unchanged
+E07BC staged 3, part and revision unchanged
+E07BC staged 4, part and revision unchanged
+R05 volume 4 660000.000000 expected 660000.000000 Cut extrude-1_3 · 1 个体 · 体积 660000.00 mm³ · 壳面积 127.23 mm² 重建成功 · 已更新几何与网格，请复核截面和分析输入
+E07BC PASS four planes repaired, one revision, six assignments, 660000 mm3
+E07BC PASS reload five IDs, four new regions, 40.5 pi, two thick +Y 15 degree axes
+E07AX faces 1 summed area 169.646013697
+E07AX faces 1 summed area 169.646013697
+E07AX faces 1 summed area 169.646013697
+E07AX faces 2 summed area 155.508843821
+E07AX faces 3 summed area 141.371675727
+E07AX faces 2 summed area 146.642844202
+E07AX faces 3 summed area 141.371675727
+E07BB PASS stdio notch 3->2->3 preview and commit, maps and original face IDs
+E07AX faces 3 summed area 169.646012628
+E07AX faces 3 summed area 169.646012628
+E07AX shared edge 6.0000000000, wedge 1.5282483772
+E07AX PASS two split cuts, rollback, linked sketch regeneration, group recovery
+native_shell_split_contract PASS
+E07AY source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 6.0, 3.0, 70)]
+E07AY PASS source MSH4 parent + 3 subsets, YAML assignments and triangle nodes
+E07AZ PASS material axes (0,1,0) and 15 degrees only on 2 thick region(s)
+E07AZ source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 2.25, 3.0, 34), (2.75, 6.0, 3.0, 49)]
+E07AZ PASS source MSH4 parent + 4 subsets, YAML assignments and triangle nodes
+E07AZ PASS preserved source group, section IDs and two thin siblings
+E07BC PASS material axes (0,1,0) and 15 degrees only on 2 thick region(s)
+E07BC source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 2.25, 3.0, 34), (2.75, 6.0, 3.0, 49)]
+E07BC PASS source MSH4 parent + 4 subsets, YAML assignments and triangle nodes
+E07BC PASS local centers, areas, bounds, thickness and mesh Z 60..78 -> 85..103
+E07BC PASS material axes (0,1,0) and 15 degrees only on 2 thick region(s)
+E07BC source mesh Y limits, thickness and triangles [(-3.0, 0.5, 1.0, 51), (1.0, 1.5, 1.0, 34), (2.0, 2.25, 3.0, 34), (2.75, 6.0, 3.0, 49)]
+E07BC PASS source MSH4 parent + 4 subsets, YAML assignments and triangle nodes
+E07BC PASS side plane, four rotated regions X 50..68, Z 37..55 and local geometry
+E07BC PASS rejected altered angle
+E07BC PASS rejected altered material axis
+E07BC PASS rejected altered section thickness
+E07BC PASS rejected wrong side-plane center
+E07BC PASS rejected side mesh shifted X extremes 12

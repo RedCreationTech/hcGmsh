@@ -1,4 +1,4 @@
-"""Check E07AY/E07AZ/E07BA/E07BB tour output independently using only Python 3 and the saved files."""
+"""Check E07AY/E07AZ/E07BA/E07BB/E07BC tour output independently using only Python 3 and the saved files."""
 import re
 import sys
 from pathlib import Path
@@ -10,10 +10,10 @@ def block(mesh, name):
 
 def verify(directory, case="sections"):
     # Match the specific YAML fixture emitted by the tour, not general YAML.
-    recut = case in ("history", "recut", "resumed")
+    recut = case in ("history", "recut", "resumed", "support", "side")
     history = case == "history"
     code = {"sections": "E07AY", "recut": "E07AZ", "history": "E07BA",
-            "joined": "E07BB", "resumed": "E07BB"}[case]
+            "joined": "E07BB", "resumed": "E07BB", "support": "E07BC", "side": "E07BC"}[case]
     region_count = 4 if recut else 3
     project = (directory / (case + ".gmp.yaml")).read_text(encoding="utf-8")
     objects = re.split(r"^    - id: ", project, flags=re.M)[1:]
@@ -78,12 +78,13 @@ def verify(directory, case="sections"):
             members[int(fields[0])] = (groups - {parent}).pop()
     assert len(members) == region_count and set(members.values()) == set(effective)
     lines = block(mesh, "Nodes")
-    y_coords = {}
+    points_by_node = {}
     for _ in range(int(next(lines).split()[0])):
         count = int(next(lines).split()[3])
         ids = [int(next(lines)) for _ in range(count)]
         for node in ids:
-            y_coords[node] = float(next(lines).split()[1])
+            xyz = next(lines).split()
+            points_by_node[node] = tuple(map(float, xyz[:3]))
     lines = block(mesh, "Elements")
     result = []
     for _ in range(int(next(lines).split()[0])):
@@ -91,7 +92,13 @@ def verify(directory, case="sections"):
         nodes = [int(i) for _ in range(count) for i in next(lines).split()[1:]]
         if dim == 2:
             assert count and kind == 2 and len(nodes) == 3 * count
-            y = [y_coords[i] for i in nodes]
+            x, y, z = zip(*(points_by_node[i] for i in nodes))
+            if case in ("recut", "support", "side"):
+                base = {"support": 85, "recut": 60, "side": 50}[case]
+                normal = x if case == "side" else z
+                assert abs(min(normal) - base) < 1e-5 and abs(max(normal) - base - 18) < 1e-5
+                if case == "side":
+                    assert abs(min(z) - 37) < 1e-5 and abs(max(z) - 55) < 1e-5
             result.append((round(min(y), 5), round(max(y), 5), effective[members[tag]][1], count))
     result.sort()
     print(code, "source mesh Y limits, thickness and triangles", result)
@@ -103,8 +110,8 @@ def verify(directory, case="sections"):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"], ["--merge"]) or not __debug__:
-        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history | --merge] (without -O)")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--recut"], ["--history"], ["--merge"], ["--support"]) or not __debug__:
+        sys.exit("Usage: python3 tests/verify_shell_sections.py TOUR_DIRECTORY [--recut | --history | --merge | --support] (without -O)")
     directory = Path(sys.argv[1]).resolve()
     parent, library, before = verify(directory)
     if len(sys.argv) == 3:
@@ -125,3 +132,34 @@ if __name__ == "__main__":
             assert verify(directory, "joined") == (parent, library, before)
             assert verify(directory, "resumed") == (parent, library, after)
             print("E07BB PASS original 3 and 4 aliases, geometry references, section IDs and thicknesses")
+        if "--support" in sys.argv:
+            group, current, moved = verify(directory, "support")
+            assert (group, current) == (parent, library)
+            assert not (set(after) & set(moved))
+
+            def local_shape(records, height):
+                result = []
+                for ref, thickness in records.values():
+                    coords = ref.split("@shell:")[0].split(":")[2:]
+                    # Center, area and two bounding corners in part coordinates.
+                    assert len(coords) == 10
+                    if height is None:
+                        # Inverse of (x,y,z) -> (50+z,y,55-x). The sign
+                        # change exchanges lower and upper Z bounds.
+                        x, y, z, area, x0, y0, z0, x1, y1, z1 = map(float, coords)
+                        local = [55-z, y, x-50, area, 55-z1, y0, x0-50, 55-z0, y1, x1-50]
+                    else:
+                        local = [float(x) - (height if i in (2, 6, 9) else 0)
+                                 for i, x in enumerate(coords)]
+                    result.append((thickness, *local))
+                return sorted(result)
+
+            for source, target in zip(local_shape(after, 60), local_shape(moved, 85)):
+                assert all(abs(a - b) < 1e-5 for a, b in zip(source, target))
+            print("E07BC PASS local centers, areas, bounds, thickness and mesh Z 60..78 -> 85..103")
+            group, current, side = verify(directory, "side")
+            assert (group, current) == (parent, library)
+            assert set(side).isdisjoint(set(moved) | set(after))
+            for source, target in zip(local_shape(after, 60), local_shape(side, None)):
+                assert all(abs(a - b) < 1e-5 for a, b in zip(source, target)), (source, target)
+            print("E07BC PASS side plane, four rotated regions X 50..68, Z 37..55 and local geometry")

@@ -233,6 +233,7 @@ class PartOperations final : public QWidget {
   int limit = 0;
   double depth = 10;
   QString operation = "CutExtrude", datum, editingId;
+  QStringList editingParentShells;
   std::optional<gp_Pnt> sessionOrigin;
   gp_Pnt supportPoint, targetCenter;
   QVariantList referenceEdge;
@@ -443,6 +444,7 @@ class PartOperations final : public QWidget {
     previewAngles.clear();
     dismiss();
     editingId.clear();
+    editingParentShells.clear();
     if (replacingFailed && failed && rebuildLabel)
       displayRebuild(true);
     replacingFailed = false;
@@ -1133,6 +1135,9 @@ class PartOperations final : public QWidget {
     QHash<QString, QString> repairedSketches;
     QHash<Row *, QVariantMap> definitions;
     QStringList parentGroups, parentShellGroups;
+    // Local sketch frames of the same attached-shell feature before/after
+    // explicit support repair, scoped to this part and replay attempt.
+    QMap<QString, gp_Trsf> shellDisplacements;
     QList<ModelEdit> edits;
     QStringList files;
     QSet<Row *> affected;
@@ -1512,9 +1517,21 @@ class PartOperations final : public QWidget {
     BRep_Builder builder;
     require(BRepTools::Read(saved, file.toUtf8().constData(), builder),
             "无法读取原壳面，请检查部件文件");
-    const auto old = freeFaces(saved), next = freeFaces(result);
+    auto old = freeFaces(saved);
+    const auto next = freeFaces(result);
     require(old.size() == pieces.names.size() && next.size() == target.names.size(),
             "重建前后壳面与区域不符");
+    // Only the shell's generating feature defines its frame. A later slot
+    // can change its own sketch origin without carrying the entire sheet.
+    for (int i = 0; i < old.size(); ++i) {
+      const auto id = pieces.names[i];
+      const auto move = replay->shellDisplacements.constFind(pieces.parent.value(id, id));
+      if (move == replay->shellDisplacements.cend())
+        continue;
+      BRepBuilderAPI_Transform relocate(old[i], move.value(), true);
+      require(relocate.IsDone(), "无法将旧壳片变换到重选的草图平面");
+      old[i] = relocate.Shape();
+    }
     ShellSources sources;
     for (int j = 0; j < next.size(); ++j) {
       checkReplay();
@@ -1941,8 +1958,8 @@ class PartOperations final : public QWidget {
     kernel([&] { ok = mesh_feature_preview(mesh, &err, hollowHelix); });
     require(ok, err);
     std::vector<size_t> nodes;
-    std::vector<double> coords, uv;
-    gmsh::model::mesh::getNodes(nodes, coords, uv);
+    std::vector<double> nodeCoords, uv;
+    gmsh::model::mesh::getNodes(nodes, nodeCoords, uv);
     manifest.node_count = nodes.size();
     QMap<int, std::unordered_set<size_t>> connectivity;
     for (int i = 0; i < manifest.groups.size(); i++) {
@@ -2029,6 +2046,20 @@ class PartOperations final : public QWidget {
         ++replay->featureCount;
       }
       name = replay->target->text(0);
+      if (cut && shell() && attachedShell && !hybrid) {
+        const auto saved = dataOf(replay->target);
+        const gp_Ax3 prior(gp_Pnt(coords(saved["origin"])),
+                           gp_Dir(coords(saved["normal"])),
+                           gp_Dir(coords(saved["x_axis"])));
+        if (!prior.Location().IsEqual(origin, 1.e-9) ||
+            !prior.Direction().IsEqual(n, 1.e-10) ||
+            !prior.XDirection().IsEqual(u, 1.e-10)) {
+          gp_Trsf move;
+          move.SetDisplacement(prior, gp_Ax3(origin, n, u));
+          for (const auto &group : shellGroups)
+            replay->shellDisplacements.insert(group, move);
+        }
+      }
       if (cut)
         replay->edits << patch(replay->target, extrusionParams());
       if (partitioning)
@@ -2593,7 +2624,11 @@ class PartOperations final : public QWidget {
       picked << solids(i);
     auto stock = compound(picked);
     const auto sheets = freeFaces(shape);
-    auto sheetNames = replay ? replay->parentShellGroups : shellOwners(dataOf(part()));
+    // During a plane repair the displayed parent may be several cuts
+    // earlier than the saved tip, with a different set of shell faces.
+    auto sheetNames = replay ? replay->parentShellGroups
+                    : !editingId.isEmpty() ? editingParentShells
+                                           : shellOwners(dataOf(part()));
     require(sheets.size() == sheetNames.size(), "独立壳面缺少对应面组，请复核部件");
     require(sheets.empty() || (!multi && !shell() && !keepInternal &&
             operation != "IntersectExtrude"), "混合部件请选择单体切削或合并加料");
@@ -3427,6 +3462,7 @@ class PartOperations final : public QWidget {
 
   void regenerate(Row *focus, const QString &action, QVariantMap changed,
                   const SketchDocument *source, Replay &plan) {
+    plan.shellDisplacements.clear();
     auto r = byName("Parts", dataOf(focus)["part"].toString());
     require(r, "找不到源部件");
     auto chain = history(r);
@@ -3995,6 +4031,8 @@ class PartOperations final : public QWidget {
         recovery->revision = w->model_session_.revision();
 
         recovery->parent = shape;
+        recovery->parentGroups = plan.parentGroups;
+        recovery->parentShellGroups = plan.parentShellGroups;
         if (recovery->files.isValid() &&
             QFile::copy(plan.parentPreview, recovery->preview())) {
           failed = std::move(recovery);
@@ -4040,6 +4078,7 @@ class PartOperations final : public QWidget {
 
   struct FailedEdit {
     QString feature, session, owner;
+    QStringList parentGroups, parentShellGroups;
     QHash<QString, QVariantMap> repairs;
     QHash<QString, QString> sketches;
     gp_Pnt point;
@@ -4092,7 +4131,8 @@ class PartOperations final : public QWidget {
     span = bounds.CornerMin().Distance(bounds.CornerMax());
     solids.Clear();
     TopExp::MapShapes(shape, TopAbs_SOLID, solids);
-    groups = tokens(old["cell_groups"].toString());
+    groups = repairing ? failed->parentGroups : tokens(old["cell_groups"].toString());
+    editingParentShells = repairing ? failed->parentShellGroups : shellOwners(old);
     restoreMesh = v->current_file();
     editingId = keyOf(f);
     replacingFailed = repairing;

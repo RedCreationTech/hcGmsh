@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BB · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-28 · E07BC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -224,6 +224,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 使用 `cae_sketch_edit` 和 `regenerate=true`，具体参数见[例子](p0-e07bb/verification.md)。按部件读取 `regeneration`。合并时 `shell_region_map` 的两个旧键可以指向同一新编号，拆分时一个键可以对应多个新编号。用 `shell_regions` 获取本次重建的全部面域，回读 `cae_part_faces` 验证。不能把映射当成一对一字典反转。
 
 同面组的壳片只有在有序指派历史、抑制状态、材料轴和附加角度一致时才能合并。若冲突，应先让用户核对要保留的设置。视频中的特征抑制和恢复通过桌面操作完成，独立进程用例通过编辑原草图改变片数。
+
+**接手已重选支承面的部件（E07BC）**
+
+> 请只读检查我在桌面重新定位过的三槽部件。确认五个特征的 ID、旋转壳与三道槽的支承面原点及法向，按局部位置核对四个面域、六条指派和两个材料方向。列出失效或仍指向旧面域的引用，不修改工程或提交作业。
+
+1. 在桌面完成所有支承面重选并提交后，重新调用 `cae_session_get`，核对会话、工程、版本和编辑状态。重选中途不要写入，取消时保留上一个有效版本。当前没有替代人工重选支承面的专用命令。
+2. 用 `cae_model_read` 核对四个后继特征的 `origin`、`normal`、`x_axis`。本例右侧面应分别为 (50,0,55)、(1,0,0)、(0,0,−1)。再分页调用 `cae_part_faces`，按 `shell_group` 找到同组的四个新 `shell_region`，用 `effective_section_id` 核对两薄两厚。
+3. 面域名和面编号都可能变化。按新面域核对部件 `section_assignments`、`material_axes`、`material_angles` 及截面 `block`。先核对各片的局部面积和位置，再判断关联是否正确。参见[实际操作](p0-e07bc/index.html#E07BC-13)和[几何判据](p0-e07bc/verification.md)。
+
 
 
 

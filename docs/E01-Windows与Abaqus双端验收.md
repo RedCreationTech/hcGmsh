@@ -211,6 +211,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 173 | 按 [E07AZ 壳片再切分](p0-e07az/verification.md) 抑制厚截面，切槽后撤销，恢复并重切。参见 [00:00.00～01:01.90](p0-e07az/index.html#E07AZ-01)。 | Windows 核对四面六条记录、两次切削和 MCP 回执。Abaqus 比较再切削后的指派组织、覆盖和抑制状态。 |
 | 174 | 按 [E07BA 编辑中间槽](p0-e07ba/verification.md) 试移后回滚，再平移 0.1 mm 并重新生成。参见 [00:00.00～00:43.10](p0-e07ba/index.html#E07BA-01)。 | Windows 核对两条迁移、六条指派及新旧网格。Abaqus 比较中间特征重建后材料方向和截面、冲突提示及可选的恢复操作。 |
 | 175 | 按 [E07BB 抑制与恢复切槽](p0-e07bb/verification.md) 分别制造指派和角度冲突，再统一属性并抑制、恢复第三槽。参见 [00:00.00～01:15.65](p0-e07bb/index.html#E07BB-01)。 | Windows 核对四份保存网格、冲突回滚和独立 MCP 映射。Abaqus 记录抑制、重开、恢复后的片数、指派记录、材料轴和冲突处理。 |
+| 176 | 按 [E07BC 连续重选](p0-e07bc/verification.md) 把基体调到 85 mm，重选顶面。再升至 110 mm，转到右侧面。参见 [00:00.00～02:17.40](p0-e07bc/index.html#E07BC-01)。 | Windows 逐轮检查取消、单次提交、原特征和新壳片。Abaqus 记录实际的引用保留、修复提示、截面和材料方向。 |
 
 ## 3　交付记录
 
@@ -218,4 +219,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～175 逐行复制 | | | | 待验 |
+| 01～176 逐行复制 | | | | 待验 |
