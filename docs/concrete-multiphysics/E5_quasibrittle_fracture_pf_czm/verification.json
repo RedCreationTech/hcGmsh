@@ -1,0 +1,50 @@
+{
+  "case": "E5_quasibrittle_fracture_pf_czm",
+  "passed": true,
+  "cases": {
+    "e5_czm_mode1_unit": {
+      "peak_traction_MPa": 3.263603011183,
+      "target_traction_MPa": 3.2,
+      "final_traction_Pa": -4.079177997806,
+      "integrated_fracture_energy_N_m": 100.37071908196762,
+      "target_fracture_energy_N_m": 100.0
+    },
+    "e5_czm_mode2_unit": {
+      "peak_traction_MPa": 6.0148457533062,
+      "target_traction_MPa": 6.0,
+      "final_traction_Pa": -0.0055296011834455,
+      "integrated_fracture_energy_N_m": 404.7464689221951,
+      "target_fracture_energy_N_m": 400.0
+    },
+    "e5_pf_mode1_sen_main": {
+      "peak_force_kN": 214.02387239098,
+      "final_force_kN": 87.452014749469,
+      "softening_ratio": 0.40860869291118695,
+      "max_d": 0.81285817199664,
+      "length_scale_mm": 8.0,
+      "h_max_mm": 2.5,
+      "h_lt_half_l": true
+    },
+    "e5_pf_mode2_sen_main": {
+      "peak_force_kN": 121.19722808482,
+      "final_force_kN": 44.313847584586995,
+      "softening_ratio": 0.3656341674215016,
+      "max_d": 0.80374412498575,
+      "length_scale_mm": 8.0,
+      "h_max_mm": 2.5,
+      "h_lt_half_l": true
+    },
+    "e5_pf_czm_l12_main": {
+      "peak_force_kN": 215.12537571784,
+      "final_force_kN": 60.819571676139,
+      "softening_ratio": 0.2827168644014846,
+      "max_d": 0.82532460162841,
+      "length_scale_mm": 12.0,
+      "h_max_mm": 2.5,
+      "h_lt_half_l": true
+    }
+  },
+  "comparison": {
+    "pf_czm_l8_vs_l12_peak_diff_pct": 0.5146637683705635
+  }
+}

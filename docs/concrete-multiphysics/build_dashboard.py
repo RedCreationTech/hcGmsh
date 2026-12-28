@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Build standalone white-labeled Wave 0 + Wave 1 + Wave 2 HTML verification dashboard and README."""
+"""Build standalone white-labeled Wave 0-3 HTML verification dashboard and README."""
 import base64
 import csv
 import json
+import math
 import re
 from pathlib import Path
 
@@ -54,7 +55,6 @@ def main():
     e7_u50 = read_csv(BASE / "E7_confined_asr_wald/e7_asr_uniaxial_50mpa_out.csv")
     e7_b5 = read_csv(BASE / "E7_confined_asr_wald/e7_asr_biaxial_5mpa_out.csv")
 
-    # Wave 2 series
     e2_km = read_csv(BASE / "E2_maqbeth_thermal_moisture/e2_maqbeth_kodur_mensi_out_profile_0045.csv")
     e2_am = read_csv(BASE / "E2_maqbeth_thermal_moisture/e2_maqbeth_asce_mensi_out_profile_0045.csv")
     e2_em = read_csv(BASE / "E2_maqbeth_thermal_moisture/e2_maqbeth_eurocode_mensi_out_profile_0045.csv")
@@ -63,9 +63,19 @@ def main():
     e3_el = read_csv(BASE / "E3_restrained_ring_shrinkage_creep/e3_ring_elastic_shrinkage_out.csv")
     e3_cr = read_csv(BASE / "E3_restrained_ring_shrinkage_creep/e3_ring_creep_shrinkage_out.csv")
 
-    e8_p0 = read_csv(BASE / "E8_rebar_bondslip_restraint/e8_rebar_pullout_0deg_out.csv")
     e8_pl = read_csv(BASE / "E8_rebar_bondslip_restraint/e8_plain_asr_beam_out.csv")
     e8_rf = read_csv(BASE / "E8_rebar_bondslip_restraint/e8_reinforced_asr_beam_out.csv")
+
+    # Wave 3 series
+    e5_czm1 = read_csv(BASE / "E5_quasibrittle_fracture_pf_czm/e5_czm_mode1_unit_out.csv")
+    e5_pf1 = read_csv(BASE / "E5_quasibrittle_fracture_pf_czm/e5_pf_mode1_sen_main_out.csv")
+    e5_pf12 = read_csv(BASE / "E5_quasibrittle_fracture_pf_czm/e5_pf_czm_l12_main_out.csv")
+    e5_pf2 = read_csv(BASE / "E5_quasibrittle_fracture_pf_czm/e5_pf_mode2_sen_main_out.csv")
+
+    e6_50 = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_tension_50mm_main_out.csv")
+    e6_100 = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_tension_100mm_main_out.csv")
+    e6_200 = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_tension_200mm_main_out.csv")
+    e6_senb = read_csv(BASE / "E6_mesoscale_aggregate_itz/e6_meso_senb_main_out.csv")
 
     v = {}
     for k in [
@@ -73,12 +83,17 @@ def main():
         "B4_thm_porous_concrete", "E1_hydration_thermal_stress",
         "E4_mazars_cdp_calibration", "E7_confined_asr_wald",
         "E2_maqbeth_thermal_moisture", "E3_restrained_ring_shrinkage_creep",
-        "E8_rebar_bondslip_restraint",
+        "E8_rebar_bondslip_restraint", "E5_quasibrittle_fracture_pf_czm",
+        "E6_mesoscale_aggregate_itz",
     ]:
         v[k] = json.loads((BASE / k / "verification.json").read_text(encoding="utf-8"))
 
     b1_ana = [{"x": r["x"], "T": 293.15 + 80.0 * r["x"] + 500.0 * r["x"] * (1.0 - r["x"])} for r in b1_prof]
     b2_ana = [{"x": r["x"], "y_mm": b2_ref_w(r["x"]) * 1000.0} for r in b2_prof]
+
+    baz = v["E6_mesoscale_aggregate_itz"]["comparison"]["bazant_size_effect"]
+    baz_x = [30.0 + i * 5.0 for i in range(41)]
+    baz_y = [baz["B_ft_MPa"] / math.sqrt(1.0 + x / baz["D0_mm"]) for x in baz_x]
 
     payload = {
         "b1": {"x": [r["x"] for r in b1_prof], "T_fem": [r["T"] for r in b1_prof], "T_ana": [r["T"] for r in b1_ana]},
@@ -90,7 +105,31 @@ def main():
         "e7": {"days": [r["time"] / 86400.0 for r in e7_free], "free_z": [r["ASR_zz"] * 1e3 for r in e7_free], "u5_x": [r["ASR_xx"] * 1e3 for r in e7_u5], "u5_z": [r["ASR_zz"] * 1e3 for r in e7_u5], "b5_z": [r["ASR_zz"] * 1e3 for r in e7_b5], "u50_x": [r["ASR_xx"] * 1e3 for r in e7_u50]},
         "e2": {"x": [r["x"] for r in e2_km], "km_T": [r["T"] for r in e2_km], "am_T": [r["T"] for r in e2_am], "em_T": [r["T"] for r in e2_em], "kx_T": [r["T"] for r in e2_kx]},
         "e3": {"d": [r["time"] for r in e3_el], "el_s": [r["conc_max_hoop_stress"] / 1e6 for r in e3_el], "cr_s": [r["conc_max_hoop_stress"] / 1e6 for r in e3_cr]},
-        "e8": {"days": [r["time"] / 86400.0 for r in e8_pl], "pl_e": [r["conc_strain_xx"] * 1e3 for r in e8_pl], "rf_e": [r["conc_strain_xx"] * 1e3 for r in e8_rf], "slip": [r["node_slipx"] * 1e6 for r in e8_p0], "force": [r["node_forcex"] for r in e8_p0]},
+        "e8": {"days": [r["time"] / 86400.0 for r in e8_pl], "pl_e": [r["conc_strain_xx"] * 1e3 for r in e8_pl], "rf_e": [r["conc_strain_xx"] * 1e3 for r in e8_rf]},
+        "e5": {
+            "czm_u": [r["top_disp"] * 1e6 for r in e5_czm1],
+            "czm_s": [r["avg_traction"] / 1e6 for r in e5_czm1],
+            "m1_u": [r["load_disp"] * 1e6 for r in e5_pf1],
+            "m1_f": [r["react_force"] / 1e3 for r in e5_pf1],
+            "m12_u": [r["load_disp"] * 1e6 for r in e5_pf12],
+            "m12_f": [r["react_force"] / 1e3 for r in e5_pf12],
+            "m2_u": [r["load_disp"] * 1e6 for r in e5_pf2],
+            "m2_f": [r["react_force"] / 1e3 for r in e5_pf2],
+        },
+        "e6": {
+            "sizes": baz["sizes_mm"],
+            "sigma_n": baz["nominal_strengths_MPa"],
+            "fit_x": baz_x,
+            "fit_y": baz_y,
+            "s50_u": [r["top_disp"] * 1e6 for r in e6_50],
+            "s50_f": [r["react_force"] / 1e3 for r in e6_50],
+            "s100_u": [r["top_disp"] * 1e6 for r in e6_100],
+            "s100_f": [r["react_force"] / 1e3 for r in e6_100],
+            "s200_u": [r["top_disp"] * 1e6 for r in e6_200],
+            "s200_f": [r["react_force"] / 1e3 for r in e6_200],
+            "senb_u": [-r["load_disp"] * 1e6 for r in e6_senb],
+            "senb_f": [-r["react_force"] / 1e3 for r in e6_senb],
+        },
     }
 
     imgs = {
@@ -106,16 +145,25 @@ def main():
         "e3_el": b64_img("E3_restrained_ring_shrinkage_creep/contour_e3_ring_elastic.png"),
         "e3_cr": b64_img("E3_restrained_ring_shrinkage_creep/contour_e3_ring_creep.png"),
         "e8": b64_img("E8_rebar_bondslip_restraint/contour_e8_rebar_asr.png"),
+        "e5_m1": b64_img("E5_quasibrittle_fracture_pf_czm/contour_e5_mode1_crack.png"),
+        "e5_m2": b64_img("E5_quasibrittle_fracture_pf_czm/contour_e5_mode2_crack.png"),
+        "e6_ph": b64_img("E6_mesoscale_aggregate_itz/contour_e6_phases.png"),
+        "e6_t100": b64_img("E6_mesoscale_aggregate_itz/contour_e6_tension_100mm_crack.png"),
+        "e6_senb": b64_img("E6_mesoscale_aggregate_itz/contour_e6_senb_crack.png"),
         "gui_e3": b64_img("local_gmp_ise_e3_ring.png"),
-        "gui_e7": b64_img("local_gmp_ise_e7_asr.png"),
+        "gui_e5": b64_img("local_gmp_ise_e5_mode2.png"),
+        "gui_e6": b64_img("local_gmp_ise_e6_senb.png"),
     }
+
+    e5_v = v["E5_quasibrittle_fracture_pf_czm"]
+    e6_v = v["E6_mesoscale_aggregate_itz"]
 
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0–2）</title>
+<title>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0–3）</title>
 <style>
   :root {{
     --bg: #0b1120; --surface: #111a2e; --card: #16223b; --border: #253659;
@@ -147,7 +195,7 @@ def main():
     border: 1px solid var(--border); border-radius: 18px; padding: 28px 32px; margin-bottom: 26px;
   }}
   .hero h1 {{ font-size: 28px; margin-bottom: 8px; }}
-  .hero p {{ color: var(--muted); max-width: 1020px; font-size: 15px; }}
+  .hero p {{ color: var(--muted); max-width: 1050px; font-size: 15px; }}
   .kpi-row {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 20px; }}
   .kpi {{
     background: rgba(11, 17, 32, 0.65); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px;
@@ -172,6 +220,7 @@ def main():
   .tag {{ font-size: 12px; color: var(--accent); background: rgba(56,189,248,.12); padding: 3px 10px; border-radius: 999px; margin-left: 8px; }}
   .desc {{ color: var(--muted); font-size: 14px; margin-bottom: 14px; }}
   .grid-2 {{ display: grid; grid-template-columns: 1.05fr 1fr; gap: 18px; align-items: stretch; }}
+  .grid-3 {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }}
   .panel {{
     background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
     display: flex; flex-direction: column;
@@ -189,171 +238,75 @@ def main():
   .m-box .k {{ font-size: 11px; color: var(--muted); }}
   .m-box .v {{ font-size: 15px; font-weight: 700; color: #f8fafc; margin-top: 2px; }}
   footer {{ text-align: center; color: var(--muted); font-size: 12px; padding-top: 20px; border-top: 1px solid var(--border); }}
-  @media (max-width: 960px) {{ .grid-2, .kpi-row, .dual-img {{ grid-template-columns: 1fr; }} }}
+  @media (max-width: 960px) {{ .grid-2, .grid-3, .kpi-row, .dual-img {{ grid-template-columns: 1fr; }} }}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">GMP-ISE <span>自主物理仿真软件</span> · 混凝土多物理场算例验证中心</div>
   <nav>
-    <a href="#wave0" class="active">Wave 0 基准</a>
-    <a href="#e1">Wave 1 (E1/E4/E7)</a>
-    <a href="#wave2">Wave 2 (E2/E3/E8)</a>
+    <a href="#wave0">Wave 0 基准</a>
+    <a href="#e1">Wave 1</a>
+    <a href="#wave2">Wave 2</a>
+    <a href="#wave3" class="active">Wave 3 断裂与细观</a>
     <a href="#localgui">本机 Qt6/VTK 实测</a>
   </nav>
 </header>
 <main>
   <section class="hero">
-    <h1>Wave 0 – Wave 2 混凝土多物理场全实算与本机 GUI 验证报告</h1>
-    <p>已完成全部 <strong>10 大算例套件、35 个非线性有限元真实求解工况</strong>，覆盖传热/力学/接触/热湿力基础基准（B1–B4）、早龄期水化热/损伤塑性/三维围压 ASR（E1/E4/E7）及 MAQBETH 非线性热湿/约束圆环徐变松弛/钢筋粘结滑移（E2/E3/E8），并在本机 macOS 完成 <strong>12/12 CTest</strong> 与 <strong>GMP-ISE 桌面端 Qt6/VTK 实时加载验证</strong>。</p>
+    <h1>Wave 0 – Wave 3 混凝土多物理场全实算与本机 GUI 验证报告</h1>
+    <p>已完成全部 <strong>12 大算例套件、44 个非线性有限元真实求解工况</strong>，完整覆盖基础教学基准（B1–B4）、水化热/损伤塑性/三维围压 ASR（E1/E4/E7）、MAQBETH 热湿/约束圆环徐变/钢筋粘结滑移（E2/E3/E8），以及最新交付的<strong>准脆性相场内聚力断裂（E5）与骨料-砂浆-ITZ 三相细观尺寸效应（E6）</strong>，并在本机 macOS 通过 <strong>13/13 全量 CTest</strong> 与 <strong>GMP-ISE 桌面端 Qt6/VTK 实时加载验收</strong>。</p>
     <div class="kpi-row">
-      <div class="kpi"><div class="num ok">10 / 10 PASS</div><div class="lbl">Wave 0 + Wave 1 + Wave 2 套件通过率</div></div>
-      <div class="kpi"><div class="num">35 项</div><div class="lbl">真实非线性有限元收敛算例</div></div>
-      <div class="kpi"><div class="num ok">12 / 12</div><div class="lbl">本机 macOS 全量 CTest 通过（2.42 s）</div></div>
-      <div class="kpi"><div class="num">-51.7%</div><div class="lbl">E3 对数徐变松弛降低约束圆环峰值拉应力</div></div>
+      <div class="kpi"><div class="num ok">12 / 12 PASS</div><div class="lbl">Wave 0 – Wave 3 套件通过率</div></div>
+      <div class="kpi"><div class="num">44 项</div><div class="lbl">真实非线性有限元收敛算例</div></div>
+      <div class="kpi"><div class="num ok">13 / 13</div><div class="lbl">本机 macOS 全量 CTest 通过</div></div>
+      <div class="kpi"><div class="num">0.51%</div><div class="lbl">E5 PF-CZM 长度尺度解耦峰值偏差</div></div>
     </div>
   </section>
 
-  <h2 id="wave0" class="sec-title">Wave 0 · 四大基础模块教学基准（B1 – B4）</h2>
+  <h2 id="wave3" class="sec-title">Wave 3 · 准脆性断裂（E5）与三相细观混凝土尺寸效应（E6）</h2>
 
-  <article class="case-card" id="b1">
+  <article class="case-card" id="e5">
     <div class="case-head">
-      <h3>B1 · 混凝土板瞬态/稳态导热与内热源解析验证 <span class="tag">传热模块 · AD 自动微分</span></h3>
-      <span class="badge">✓ PASS · 稳态误差 0.000%</span>
+      <h3>E5 · 准脆性 Mode-I / Mode-II 双线性 CZM 与相场内聚力（PF-CZM）断裂 <span class="tag">5 工况 · 变分不可逆约束 · l=8mm vs 12mm</span></h3>
+      <span class="badge">✓ PASS · 能量误差 0.37% · 尺度偏差 0.51%</span>
     </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>VTK 真实温度场云图（稳态）</span><span>T ∈ [293.1, 461.3] K</span></div><img class="contour-img" src="{imgs['b1']}" alt="B1"></div>
-      <div class="panel"><div class="panel-title"><span>沿板厚稳态温度剖面：有限元 vs 解析解</span><span>x ∈ [0, 1.0] m</span></div><canvas class="plot" id="plot_b1"></canvas></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="b2">
-    <div class="case-head">
-      <h3>B2 · 多子域异质混凝土悬臂梁（QUAD8 锁定抑制） <span class="tag">固体力学 · E = 30 / 45 GPa</span></h3>
-      <span class="badge">✓ PASS · 端部挠度 -4.977 mm</span>
-    </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>VTK 弯曲正应力云图（25× 变形放大）</span><span>σ_xx ∈ [-13.06, +13.07] MPa</span></div><img class="contour-img" src="{imgs['b2']}" alt="B2"></div>
-      <div class="panel"><div class="panel-title"><span>梁轴线挠度分布：有限元 vs 分段欧拉理论</span><span>单位：mm</span></div><canvas class="plot" id="plot_b2"></canvas></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="b3">
-    <div class="case-head">
-      <h3>B3 · 钢压头-混凝土块界面接触与间隙闭合基准 <span class="tag">罚函数接触 · 0.5 mm 初始间隙</span></h3>
-      <span class="badge">✓ PASS · p_max = 45.67 MPa</span>
-    </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>VTK 等效应力云图（8× 变形放大）</span><span>σ_vM max = 51.74 MPa</span></div><img class="contour-img" src="{imgs['b3']}" alt="B3"></div>
-      <div class="panel"><div class="panel-title"><span>加载过程接触压强与 Mises 应力时程</span><span>t = 0.5 间隙闭合</span></div><canvas class="plot" id="plot_b3"></canvas></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="b4">
-    <div class="case-head">
-      <h3>B4 · 混凝土多孔热-湿-力（THM）全耦合基准 <span class="tag">KODUR-2004 · Mensi</span></h3>
-      <span class="badge">✓ PASS · 热应力 -16.557 MPa（12 位精度吻合）</span>
-    </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>VTK 10 天温度场分布云图</span><span>T ∈ [30, 120] °C</span></div><img class="contour-img" src="{imgs['b4']}" alt="B4"></div>
-      <div class="panel"><div class="panel-title"><span>10 天沿厚度温度、相对湿度与约束压应力剖面</span><span>x ∈ [0, 0.3] m</span></div><canvas class="plot" id="plot_b4"></canvas></div>
-    </div>
-  </article>
-
-  <h2 id="e1" class="sec-title">Wave 1 · 混凝土多物理场核心试验（E1、E4、E7）</h2>
-
-  <article class="case-card">
-    <div class="case-head">
-      <h3>E1 · 大体积混凝土水化温升与早龄期热应力温控对比 <span class="tag">Arrhenius 水化 · 3 工况</span></h3>
-      <span class="badge">✓ PASS · 保温降温差 -53.9%</span>
-    </div>
+    <p class="desc">先完成单界面双线性内聚力标定：Mode-I 峰值 <strong>3.26 MPa</strong>（积分断裂能 <strong>100.37 N/m</strong> vs 目标 100 N/m）、Mode-II 峰值 <strong>6.01 MPa</strong>（<strong>404.75 N/m</strong> vs 400 N/m）；再采用主/子应用交错求解 + 变分不等式不可逆约束复现单边缺口板 I/II 型裂纹扩展，验证 <code>l = 8 mm</code> 与 <code>l = 12 mm</code> 峰值载荷偏差仅 <strong>0.51%</strong>（完美解耦正则化长度尺度）。</p>
     <div class="grid-2">
       <div class="panel">
-        <div class="panel-title"><span>第 24 h 温度场对比：自然暴露（左）vs 保温养护（右）</span><span>T (K)</span></div>
-        <div class="dual-img"><img class="contour-img" src="{imgs['e1_exp']}" alt="E1 暴露"><img class="contour-img" src="{imgs['e1_ins']}" alt="E1 保温"></div>
+        <div class="panel-title"><span>相场裂纹路径云图：Mode-I 张开型（左）vs Mode-II 剪切型（右）</span><span>d ∈ [0, 1]</span></div>
+        <div class="dual-img"><img class="contour-img" src="{imgs['e5_m1']}" alt="E5 Mode-I 裂纹"><img class="contour-img" src="{imgs['e5_m2']}" alt="E5 Mode-II 裂纹"></div>
       </div>
-      <div class="panel"><div class="panel-title"><span>7 天心表温差 ΔT 时程对比</span><span>30.96 → 14.28 K</span></div><canvas class="plot" id="plot_e1"></canvas></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="e4">
-    <div class="case-head">
-      <h3>E4 · 混凝土 Mazars 标量损伤与损伤塑性（CDP）本构标定 <span class="tag">单单元 + 3D 拉伸杆 · 6 工况</span></h3>
-      <span class="badge">✓ PASS · 中心弱化带 d = 0.993</span>
-    </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>3D 混凝土拉伸杆 Mazars 损伤局部化带（VTK）</span><span>带内 0.993 vs 带外 0.005</span></div><img class="contour-img" src="{imgs['e4']}" alt="E4"></div>
-      <div class="panel"><div class="panel-title"><span>CDP 单压应力-应变与剪胀体积应变对比（0.23 vs 0.45）</span><span>额外膨胀 +10.70 ‰</span></div><canvas class="plot" id="plot_e4"></canvas></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="e7">
-    <div class="case-head">
-      <h3>E7 · 三维围压 ASR 膨胀、微裂纹步长收敛性与钢环圆柱 <span class="tag">围压重分布 + 钢环圆柱 · 8 工况</span></h3>
-      <span class="badge">✓ PASS · 双向 5 MPa 自由向放大 1.827×</span>
-    </div>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>2D 轴对称钢环约束 ASR 圆柱环向应力云图（VTK）</span><span>钢环受拉 +125.81 MPa</span></div><img class="contour-img" src="{imgs['e7']}" alt="E7"></div>
-      <div class="panel"><div class="panel-title"><span>365 天多围压工况 ASR 膨胀应变重分布对比</span><span>单位：‰</span></div><canvas class="plot" id="plot_e7"></canvas></div>
-    </div>
-  </article>
-
-  <h2 id="wave2" class="sec-title">Wave 2 · 湿热徐变开裂与配筋粘结约束（E2、E3、E8）</h2>
-
-  <article class="case-card" id="e2">
-    <div class="case-head">
-      <h3>E2 · MAQBETH 混凝土非线性热-湿耦合多模型横向对比 <span class="tag">KODUR / ASCE / EUROCODE × Mensi / Xi / Bazant · 5 工况</span></h3>
-      <span class="badge">✓ PASS · 5/5 算例通过</span>
-    </div>
-    <p class="desc">在 1D 轴对称混凝土圆筒（r = 0.5–1.1 m）内壁 200 °C 升温与蒸气压干燥边界下，横向对比 3 种规范热物性模型与 3 种湿扩散模型（含 Bazant 模型 T ≥ 25 °C 参数红线校验），定量揭示热导率与孔隙干燥前沿差异。</p>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>MAQBETH 终态温度场云图（KODUR-2004 + Mensi）</span><span>T ∈ [45.4, 200.0] °C</span></div><img class="contour-img" src="{imgs['e2']}" alt="E2 MAQBETH 温度场"></div>
-      <div class="panel"><div class="panel-title"><span>900,000 s 沿径向温度剖面：四大热-湿组合模型对比</span><span>r ∈ [0.5, 1.1] m</span></div><canvas class="plot" id="plot_e2"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>PF-CZM 载荷-位移软化曲线（Mode-I l=8/12mm &amp; Mode-II）</span><span>峰值高度重合</span></div><canvas class="plot" id="plot_e5"></canvas></div>
     </div>
     <div class="metrics-bar">
-      <div class="m-box"><div class="k">KODUR-2004 + Mensi 均温 / 均湿</div><div class="v">{v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_kodur_mensi']['T_avg_C']:.2f} °C / {v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_kodur_mensi']['rh_avg']*100:.1f}%</div></div>
-      <div class="m-box"><div class="k">ASCE-1992 + Mensi 均温 / 均湿</div><div class="v">{v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_asce_mensi']['T_avg_C']:.2f} °C / {v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_asce_mensi']['rh_avg']*100:.1f}%</div></div>
-      <div class="m-box"><div class="k">EUROCODE-2004 + Mensi 均温</div><div class="v">{v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_eurocode_mensi']['T_avg_C']:.2f} °C</div></div>
-      <div class="m-box"><div class="k">KODUR-2004 + Xi 均温 / 均湿</div><div class="v">{v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_kodur_xi']['T_avg_C']:.2f} °C / {v['E2_maqbeth_thermal_moisture']['cases']['e2_maqbeth_kodur_xi']['rh_avg']*100:.1f}%</div></div>
+      <div class="m-box"><div class="k">Mode-I CZM 峰值 / 断裂能</div><div class="v">{e5_v['cases']['e5_czm_mode1_unit']['peak_traction_MPa']:.2f} MPa / {e5_v['cases']['e5_czm_mode1_unit']['integrated_fracture_energy_N_m']:.1f} N/m</div></div>
+      <div class="m-box"><div class="k">Mode-II CZM 峰值 / 断裂能</div><div class="v">{e5_v['cases']['e5_czm_mode2_unit']['peak_traction_MPa']:.2f} MPa / {e5_v['cases']['e5_czm_mode2_unit']['integrated_fracture_energy_N_m']:.1f} N/m</div></div>
+      <div class="m-box"><div class="k">PF-CZM l=8mm vs 12mm 峰值差</div><div class="v" style="color:#4ade80">{e5_v['comparison']['pf_czm_l8_vs_l12_peak_diff_pct']:.2f} %</div></div>
+      <div class="m-box"><div class="k">Mode-II 终态相场 / 残余载荷比</div><div class="v">d = {e5_v['cases']['e5_pf_mode2_sen_main']['max_d']:.3f} / {e5_v['cases']['e5_pf_mode2_sen_main']['softening_ratio']*100:.1f}%</div></div>
     </div>
   </article>
 
-  <article class="case-card" id="e3">
+  <article class="case-card" id="e6">
     <div class="case-head">
-      <h3>E3 · 约束圆环干缩-老化对数徐变应力松弛试验（ASTM C1581） <span class="tag">单单元标定 + Invar 钢环约束圆环 · 4 工况</span></h3>
-      <span class="badge">✓ PASS · 徐变松弛降拉应力 51.7%</span>
+      <h3>E6 · 骨料-砂浆-ITZ 三相细观混凝土破坏与 Bažant 尺寸效应 <span class="tag">4 套真实非结构网格 · 4 工况全贯穿</span></h3>
+      <span class="badge">✓ PASS · 尺寸效应 R² = {e6_v['comparison']['bazant_size_effect']['R2']:.4f}</span>
     </div>
-    <p class="desc">先完成单单元干缩与干燥对数徐变解析校验，再构建内侧 Invar 钢环（E = 145 GPa）约束外侧干缩混凝土圆环（E = 30 GPa）。28 天干燥后，无徐变弹性工况峰值环向拉应力达 <strong>+5.34 MPa</strong>（超抗拉强度开裂），引入老化对数徐变后松弛至 <strong>+2.58 MPa</strong>（安全未裂）。</p>
+    <p class="desc">基于自主集成几何内核构建 <strong>粗骨料（E=60 GPa）+ 砂浆基体（E=25 GPa）+ 薄弱界面过渡区 ITZ（E=18 GPa, ft=1.8 MPa）</strong> 三相细观混凝土网格。4 个工况全部完成全贯穿断裂（<code>d_max = 1.000</code>），清晰再现裂纹沿 ITZ 萌生、绕行粗骨料并折转扩展的真实路径；随试件尺寸 D 由 50 mm 增至 200 mm，名义抗拉强度由 <strong>4.90 MPa</strong> 单调降至 <strong>3.64 MPa</strong>（-25.8%），吻合经典 Bažant 尺寸效应律。</p>
+    <div class="grid-3" style="margin-bottom:14px;">
+      <div class="panel"><div class="panel-title"><span>SENB 三相细观几何（蓝=骨料 绿=砂浆 橙=ITZ）</span><span>31 颗骨料</span></div><img class="contour-img" src="{imgs['e6_ph']}" alt="E6 三相细观网格"></div>
+      <div class="panel"><div class="panel-title"><span>100mm 单拉板绕骨料曲折裂纹（d_max=1.0）</span><span>ITZ 引导</span></div><img class="contour-img" src="{imgs['e6_t100']}" alt="E6 100mm 裂纹"></div>
+      <div class="panel"><div class="panel-title"><span>三点弯切口梁主裂纹避让骨料扩展（d_max=1.0）</span><span>软化至 13.2%</span></div><img class="contour-img" src="{imgs['e6_senb']}" alt="E6 三点弯裂纹"></div>
+    </div>
     <div class="grid-2">
-      <div class="panel">
-        <div class="panel-title"><span>统一色标 [-11.5, +5.5] MPa 环向应力对比：无徐变（左）vs 对数徐变（右）</span><span>60× 变形</span></div>
-        <div class="dual-img"><img class="contour-img" src="{imgs['e3_el']}" alt="E3 无徐变"><img class="contour-img" src="{imgs['e3_cr']}" alt="E3 含徐变"></div>
-      </div>
-      <div class="panel"><div class="panel-title"><span>28 天混凝土环向峰值拉应力演化：弹性 vs 徐变松弛</span><span>降幅 -51.7%</span></div><canvas class="plot" id="plot_e3"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>Bažant 尺寸效应曲线：名义抗拉强度 σ_N(D) 实算 vs 拟合</span><span>R² = {e6_v['comparison']['bazant_size_effect']['R2']:.4f}</span></div><canvas class="plot" id="plot_e6_size"></canvas></div>
+      <div class="panel"><div class="panel-title"><span>细观三相三点弯切口梁（SENB）载荷-挠度全过程曲线</span><span>峰值 72.35 kN</span></div><canvas class="plot" id="plot_e6_senb"></canvas></div>
     </div>
     <div class="metrics-bar">
-      <div class="m-box"><div class="k">无徐变弹性峰值环向拉应力</div><div class="v" style="color:#f87171">+{v['E3_restrained_ring_shrinkage_creep']['cases']['e3_ring_elastic_shrinkage']['final_conc_hoop_stress_Pa']/1e6:.2f} MPa</div></div>
-      <div class="m-box"><div class="k">含对数徐变峰值环向拉应力</div><div class="v" style="color:#4ade80">+{v['E3_restrained_ring_shrinkage_creep']['cases']['e3_ring_creep_shrinkage']['final_conc_hoop_stress_Pa']/1e6:.2f} MPa</div></div>
-      <div class="m-box"><div class="k">徐变应力松弛降幅</div><div class="v">{v['E3_restrained_ring_shrinkage_creep']['comparison']['creep_stress_relaxation_pct']:.1f} %</div></div>
-      <div class="m-box"><div class="k">Invar 钢环内壁压缩应变（弹性→徐变）</div><div class="v">-76.8 → -37.5 με</div></div>
-    </div>
-  </article>
-
-  <article class="case-card" id="e8">
-    <div class="case-head">
-      <h3>E8 · 钢筋-混凝土粘结滑移（0°/45°）与配筋约束 ASR 膨胀试验 <span class="tag">AD 自动微分粘结约束 · 4 工况</span></h3>
-      <span class="badge">✓ PASS · 旋转误差 0.04% · 配筋抑胀 9.0%</span>
-    </div>
-    <p class="desc">采用自动微分粘结滑移约束完成 0° 轴向与 45° 斜向钢筋循环拉拔（旋转不变性误差仅 0.04%，滑移对称残差 &lt; 10⁻¹⁰ m），并在 ASR 膨胀混凝土梁中嵌入 1D 钢筋桁架，量化钢筋受拉（+130.48 MPa）对混凝土膨胀变形的约束与预压应力贡献（-2.61 MPa）。</p>
-    <div class="grid-2">
-      <div class="panel"><div class="panel-title"><span>配筋约束 ASR 混凝土梁等效应力分布云图（VTK）</span><span>钢筋受拉 +130.48 MPa</span></div><img class="contour-img" src="{imgs['e8']}" alt="E8 配筋 ASR 梁"></div>
-      <div class="panel"><div class="panel-title"><span>365 天素混凝土 vs 配筋混凝土 ASR 轴向膨胀应变对比</span><span>抑制率 -9.0%</span></div><canvas class="plot" id="plot_e8"></canvas></div>
-    </div>
-    <div class="metrics-bar">
-      <div class="m-box"><div class="k">0° / 45° 拉拔峰值钢筋应力偏差</div><div class="v">{v['E8_rebar_bondslip_restraint']['comparison']['rotational_invariance_rel_err']*100:.3f} %</div></div>
-      <div class="m-box"><div class="k">素混凝土 vs 配筋 ASR 轴向应变</div><div class="v">1.097 → 0.998 ‰</div></div>
-      <div class="m-box"><div class="k">嵌入式钢筋轴向拉应力</div><div class="v">+{v['E8_rebar_bondslip_restraint']['cases']['e8_reinforced_asr_beam']['final_rebar_stress_Pa']/1e6:.2f} MPa</div></div>
-      <div class="m-box"><div class="k">混凝土约束压应力</div><div class="v">{v['E8_rebar_bondslip_restraint']['cases']['e8_reinforced_asr_beam']['final_conc_stress_xx_Pa']/1e6:.2f} MPa</div></div>
+      <div class="m-box"><div class="k">D = 50 / 100 / 200 mm 名义强度</div><div class="v">4.90 / 4.07 / 3.64 MPa</div></div>
+      <div class="m-box"><div class="k">尺寸效应强度降幅（50→200 mm）</div><div class="v" style="color:#f59e0b">-{baz['strength_drop_50_to_200_pct']:.1f} %</div></div>
+      <div class="m-box"><div class="k">Bažant 拟合参数 B·f_t / D_0</div><div class="v">{baz['B_ft_MPa']:.2f} MPa / {baz['D0_mm']:.1f} mm</div></div>
+      <div class="m-box"><div class="k">SENB 三点弯峰值 / 残余载荷比</div><div class="v">{e6_v['cases']['e6_meso_senb_main']['peak_force_kN']:.2f} kN / {e6_v['cases']['e6_meso_senb_main']['softening_ratio']*100:.1f}%</div></div>
     </div>
   </article>
 
@@ -361,17 +314,71 @@ def main():
 
   <article class="case-card">
     <div class="case-head">
-      <h3>本机 Qt6/VTK 桌面端实机加载 Exodus II 场输出与 12/12 CTest 验收 <span class="tag">macOS Apple Silicon · 实时 MCP 桥接</span></h3>
+      <h3>本机 Qt6/VTK 桌面端实时加载 Wave 2 &amp; Wave 3 场输出与 13/13 CTest 验收 <span class="tag">macOS Apple Silicon · 实时 MCP 桥接</span></h3>
       <span class="badge">✓ PASS · 本机实测全部通过</span>
     </div>
-    <p class="desc">在本机 macOS 上完成最新版本 <code>gmp_ise</code> 编译与全量 12/12 CTest（含 <code>concrete_wave0</code>、<code>concrete_wave1</code>、<code>concrete_wave2</code>），并通过实时 MCP 桥接将实算 Exodus II 结果直接载入 GMP-ISE Qt6/VTK 桌面视口，验证模型树、时间步滑块与标量云图无缝渲染。</p>
-    <div class="dual-img">
-      <div class="panel"><div class="panel-title"><span>本机 GMP-ISE 桌面端实时加载 E3 约束圆环环向应力</span><span>Step 28 · +5.34 MPa</span></div><img class="contour-img" src="{imgs['gui_e3']}" alt="本机 GUI E3"></div>
-      <div class="panel"><div class="panel-title"><span>本机 GMP-ISE 桌面端实时加载 E7 钢环约束 ASR 圆柱</span><span>Step 73 · +125.8 MPa</span></div><img class="contour-img" src="{imgs['gui_e7']}" alt="本机 GUI E7"></div>
+    <div class="grid-3">
+      <div class="panel"><div class="panel-title"><span>E3 约束圆环环向应力</span><span>+5.34 MPa</span></div><img class="contour-img" src="{imgs['gui_e3']}" alt="GUI E3"></div>
+      <div class="panel"><div class="panel-title"><span>E5 Mode-II 剪切斜裂纹</span><span>d_max = 0.804</span></div><img class="contour-img" src="{imgs['gui_e5']}" alt="GUI E5"></div>
+      <div class="panel"><div class="panel-title"><span>E6 细观三相三点弯折裂纹</span><span>d_max = 1.000</span></div><img class="contour-img" src="{imgs['gui_e6']}" alt="GUI E6"></div>
     </div>
   </article>
 
-  <footer>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0 + Wave 1 + Wave 2 全量实算与本机 GUI 验收报告）</footer>
+  <h2 id="wave0" class="sec-title">Wave 0 · 基础模块教学基准（B1 – B4）</h2>
+  <div class="grid-2" style="margin-bottom:22px;">
+    <article class="case-card" style="margin:0;">
+      <div class="case-head"><h3>B1 · 稳态/瞬态导热解析验证</h3><span class="badge">✓ 误差 0.000%</span></div>
+      <img class="contour-img" style="margin-bottom:10px;" src="{imgs['b1']}" alt="B1">
+      <canvas class="plot" id="plot_b1"></canvas>
+    </article>
+    <article class="case-card" style="margin:0;">
+      <div class="case-head"><h3>B2 · 异质悬臂梁（QUAD8）</h3><span class="badge">✓ -4.977 mm</span></div>
+      <img class="contour-img" style="margin-bottom:10px;" src="{imgs['b2']}" alt="B2">
+      <canvas class="plot" id="plot_b2"></canvas>
+    </article>
+    <article class="case-card" style="margin:0;">
+      <div class="case-head"><h3>B3 · 钢压头-混凝土接触</h3><span class="badge">✓ p=45.67 MPa</span></div>
+      <img class="contour-img" style="margin-bottom:10px;" src="{imgs['b3']}" alt="B3">
+      <canvas class="plot" id="plot_b3"></canvas>
+    </article>
+    <article class="case-card" style="margin:0;">
+      <div class="case-head"><h3>B4 · 混凝土热-湿-力 THM</h3><span class="badge">✓ -16.557 MPa</span></div>
+      <img class="contour-img" style="margin-bottom:10px;" src="{imgs['b4']}" alt="B4">
+      <canvas class="plot" id="plot_b4"></canvas>
+    </article>
+  </div>
+
+  <h2 id="e1" class="sec-title">Wave 1 · 混凝土核心试验（E1 / E4 / E7）</h2>
+  <article class="case-card">
+    <div class="case-head"><h3>E1 大体积水化热 · E4 Mazars/CDP 局部化 · E7 三维围压 ASR</h3><span class="badge">✓ 17/17 PASS</span></div>
+    <div class="grid-3" style="margin-bottom:12px;">
+      <div class="panel"><div class="panel-title"><span>E1 暴露温度场（24h）</span><span>ΔT=30.96K→14.28K</span></div><img class="contour-img" src="{imgs['e1_exp']}" alt="E1"></div>
+      <div class="panel"><div class="panel-title"><span>E4 3D 拉伸杆局部化</span><span>d=0.993 vs 0.005</span></div><img class="contour-img" src="{imgs['e4']}" alt="E4"></div>
+      <div class="panel"><div class="panel-title"><span>E7 钢环约束 ASR 圆柱</span><span>钢环 +125.81 MPa</span></div><img class="contour-img" src="{imgs['e7']}" alt="E7"></div>
+    </div>
+    <div class="grid-3">
+      <canvas class="plot" id="plot_e1"></canvas>
+      <canvas class="plot" id="plot_e4"></canvas>
+      <canvas class="plot" id="plot_e7"></canvas>
+    </div>
+  </article>
+
+  <h2 id="wave2" class="sec-title">Wave 2 · 湿热徐变与配筋粘结约束（E2 / E3 / E8）</h2>
+  <article class="case-card">
+    <div class="case-head"><h3>E2 MAQBETH 热湿 · E3 约束圆环徐变松弛 · E8 钢筋粘结滑移</h3><span class="badge">✓ 13/13 PASS</span></div>
+    <div class="grid-3" style="margin-bottom:12px;">
+      <div class="panel"><div class="panel-title"><span>E2 MAQBETH 温度场</span><span>5 模型全收敛</span></div><img class="contour-img" src="{imgs['e2']}" alt="E2"></div>
+      <div class="panel"><div class="panel-title"><span>E3 弹性 vs 对数徐变</span><span>松弛 -51.7%</span></div><div class="dual-img"><img class="contour-img" src="{imgs['e3_el']}" alt="E3 弹性"><img class="contour-img" src="{imgs['e3_cr']}" alt="E3 徐变"></div></div>
+      <div class="panel"><div class="panel-title"><span>E8 配筋约束 ASR 梁</span><span>钢筋 +130.48 MPa</span></div><img class="contour-img" src="{imgs['e8']}" alt="E8"></div>
+    </div>
+    <div class="grid-3">
+      <canvas class="plot" id="plot_e2"></canvas>
+      <canvas class="plot" id="plot_e3"></canvas>
+      <canvas class="plot" id="plot_e8"></canvas>
+    </div>
+  </article>
+
+  <footer>GMP-ISE 自主物理仿真软件 · 混凝土多物理场数值试验验证平台（Wave 0 – Wave 3 全量 12 套件 / 44 工况离线交互报告）</footer>
 </main>
 <script>
 const D = {json.dumps(payload)};
@@ -383,7 +390,7 @@ function drawChart(canvasId, series, opts) {{
   c.width = W * dpr; c.height = H * dpr;
   const ctx = c.getContext("2d");
   ctx.scale(dpr, dpr);
-  const pad = {{ l: 56, r: 22, t: 32, b: 38 }};
+  const pad = {{ l: 52, r: 18, t: 32, b: 36 }};
   const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
 
   let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity;
@@ -409,97 +416,118 @@ function drawChart(canvasId, series, opts) {{
     const yv = ymin + (ymax - ymin) * i / 4;
     const yy = sy(yv);
     ctx.beginPath(); ctx.moveTo(pad.l, yy); ctx.lineTo(W - pad.r, yy); ctx.stroke();
-    ctx.textAlign = "right"; ctx.fillText(yv.toFixed(opts.ydec ?? 1), pad.l - 7, yy + 4);
+    ctx.textAlign = "right"; ctx.fillText(yv.toFixed(opts.ydec ?? 1), pad.l - 6, yy + 4);
   }}
   for (let i = 0; i <= 4; i++) {{
     const xv = xmin + (xmax - xmin) * i / 4;
     const xx = sx(xv);
     ctx.beginPath(); ctx.moveTo(xx, pad.t); ctx.lineTo(xx, pad.t + ph); ctx.stroke();
-    ctx.textAlign = "center"; ctx.fillText(xv.toFixed(opts.xdec ?? 1), xx, pad.t + ph + 16);
+    ctx.textAlign = "center"; ctx.fillText(xv.toFixed(opts.xdec ?? 1), xx, pad.t + ph + 15);
   }}
   ctx.fillStyle = "#cbd5e1"; ctx.textAlign = "center";
-  ctx.fillText(opts.xlabel || "", pad.l + pw / 2, H - 6);
+  ctx.fillText(opts.xlabel || "", pad.l + pw / 2, H - 5);
 
   for (const s of series) {{
     ctx.save();
-    ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 2.3;
-    if (s.dash) ctx.setLineDash(s.dash);
-    ctx.beginPath();
-    for (let i = 0; i < s.x.length; i++) {{
-      const px = sx(s.x[i]), py = sy(s.y[i]);
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    if (s.pointsOnly) {{
+      ctx.fillStyle = s.color;
+      for (let i = 0; i < s.x.length; i++) {{
+        ctx.beginPath(); ctx.arc(sx(s.x[i]), sy(s.y[i]), 5.5, 0, Math.PI * 2); ctx.fill();
+      }}
+    }} else {{
+      ctx.strokeStyle = s.color; ctx.lineWidth = s.width || 2.3;
+      if (s.dash) ctx.setLineDash(s.dash);
+      ctx.beginPath();
+      for (let i = 0; i < s.x.length; i++) {{
+        const px = sx(s.x[i]), py = sy(s.y[i]);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }}
+      ctx.stroke();
     }}
-    ctx.stroke();
     ctx.restore();
   }}
   let lx = pad.l + 4, ly = 14;
   ctx.textAlign = "left";
   for (const s of series) {{
     const tw = ctx.measureText(s.name).width;
-    if (lx + tw + 24 > W - 12) {{ lx = pad.l + 4; ly += 14; }}
-    ctx.fillStyle = s.color; ctx.fillRect(lx, ly - 5, 11, 3.5);
-    ctx.fillStyle = "#e2e8f0"; ctx.fillText(s.name, lx + 15, ly);
-    lx += tw + 24;
+    if (lx + tw + 22 > W - 10) {{ lx = pad.l + 4; ly += 14; }}
+    ctx.fillStyle = s.color; ctx.fillRect(lx, ly - 5, 10, 3.5);
+    ctx.fillStyle = "#e2e8f0"; ctx.fillText(s.name, lx + 14, ly);
+    lx += tw + 22;
   }}
 }}
 
 function renderAll() {{
+  drawChart("plot_e5", [
+    {{ name: "Mode-I l=8mm (kN)", x: D.e5.m1_u, y: D.e5.m1_f, color: "#38bdf8", width: 2.6 }},
+    {{ name: "Mode-I l=12mm (kN)", x: D.e5.m12_u, y: D.e5.m12_f, color: "#f59e0b", width: 2.4, dash: [6, 3] }},
+    {{ name: "Mode-II 剪切 (kN)", x: D.e5.m2_u, y: D.e5.m2_f, color: "#f43f5e", width: 2.4 }}
+  ], {{ xlabel: "加载位移 (μm) · 载荷-位移软化曲线", xdec: 0, ydec: 0 }});
+
+  drawChart("plot_e6_size", [
+    {{ name: "Bažant 拟合曲线", x: D.e6.fit_x, y: D.e6.fit_y, color: "#38bdf8", width: 2.6 }},
+    {{ name: "三相细观实算点", x: D.e6.sizes, y: D.e6.sigma_n, color: "#f43f5e", pointsOnly: true }}
+  ], {{ xlabel: "试件尺寸 D (mm) · 名义抗拉强度 σ_N (MPa)", xdec: 0, ydec: 2 }});
+
+  drawChart("plot_e6_senb", [
+    {{ name: "SENB 载荷 (kN)", x: D.e6.senb_u, y: D.e6.senb_f, color: "#22c55e", width: 2.8 }}
+  ], {{ xlabel: "加载点挠度 (μm) · 三点弯载荷 (kN)", xdec: 0, ydec: 0 }});
+
   drawChart("plot_b1", [
-    {{ name: "有限元 T(x)", x: D.b1.x, y: D.b1.T_fem, color: "#38bdf8", width: 2.8 }},
-    {{ name: "抛物线解析解", x: D.b1.x, y: D.b1.T_ana, color: "#f59e0b", width: 2.0, dash: [6, 4] }}
-  ], {{ xlabel: "板厚 x (m) · 温度 (K)", xdec: 2, ydec: 0 }});
+    {{ name: "有限元 T(x)", x: D.b1.x, y: D.b1.T_fem, color: "#38bdf8", width: 2.6 }},
+    {{ name: "解析解", x: D.b1.x, y: D.b1.T_ana, color: "#f59e0b", width: 2.0, dash: [6, 4] }}
+  ], {{ xlabel: "板厚 x (m) · T (K)", xdec: 2, ydec: 0 }});
 
   drawChart("plot_b2", [
-    {{ name: "QUAD8 有限元", x: D.b2.x, y: D.b2.y_fem, color: "#38bdf8", width: 2.8 }},
-    {{ name: "欧拉梁解析解", x: D.b2.x, y: D.b2.y_ana, color: "#f59e0b", width: 2.0, dash: [6, 4] }}
-  ], {{ xlabel: "梁轴线 x (m) · 挠度 (mm)", xdec: 2, ydec: 2 }});
+    {{ name: "QUAD8", x: D.b2.x, y: D.b2.y_fem, color: "#38bdf8", width: 2.6 }},
+    {{ name: "欧拉梁解", x: D.b2.x, y: D.b2.y_ana, color: "#f59e0b", width: 2.0, dash: [6, 4] }}
+  ], {{ xlabel: "x (m) · 挠度 (mm)", xdec: 2, ydec: 2 }});
 
   drawChart("plot_b3", [
-    {{ name: "峰值 Mises (MPa)", x: D.b3.t, y: D.b3.vm_mpa, color: "#38bdf8", width: 2.6 }},
-    {{ name: "接触压强 (MPa)", x: D.b3.t, y: D.b3.p_mpa, color: "#f43f5e", width: 2.4 }}
-  ], {{ xlabel: "伪时间 t（t = 0.5 间隙闭合）", xdec: 1, ydec: 1 }});
+    {{ name: "Mises", x: D.b3.t, y: D.b3.vm_mpa, color: "#38bdf8", width: 2.4 }},
+    {{ name: "接触压强", x: D.b3.t, y: D.b3.p_mpa, color: "#f43f5e", width: 2.2 }}
+  ], {{ xlabel: "伪时间 t", xdec: 1, ydec: 1 }});
 
   drawChart("plot_b4", [
-    {{ name: "温度 (°C)", x: D.b4.x, y: D.b4.T, color: "#f97316", width: 2.6 }},
-    {{ name: "相对湿度 (%)", x: D.b4.x, y: D.b4.rh, color: "#38bdf8", width: 2.4 }},
-    {{ name: "|σ_yy| (MPa)", x: D.b4.x, y: D.b4.syy_mpa.map(v => -v), color: "#a78bfa", width: 2.2 }}
-  ], {{ xlabel: "深度 x (m) · 10 天热湿力剖面", xdec: 2, ydec: 0 }});
+    {{ name: "T (°C)", x: D.b4.x, y: D.b4.T, color: "#f97316", width: 2.4 }},
+    {{ name: "RH (%)", x: D.b4.x, y: D.b4.rh, color: "#38bdf8", width: 2.2 }},
+    {{ name: "|σ_yy|", x: D.b4.x, y: D.b4.syy_mpa.map(v => -v), color: "#a78bfa", width: 2.0 }}
+  ], {{ xlabel: "深度 x (m)", xdec: 2, ydec: 0 }});
 
   drawChart("plot_e1", [
-    {{ name: "自然暴露 ΔT (K)", x: D.e1.t_h, y: D.e1.dT_exp, color: "#f43f5e", width: 2.8 }},
-    {{ name: "保温养护 ΔT (K)", x: D.e1.t_h, y: D.e1.dT_ins, color: "#22c55e", width: 2.8 }}
-  ], {{ xlabel: "龄期 (小时) · 心表温差 ΔT (K)", xdec: 0, ydec: 1 }});
+    {{ name: "暴露 ΔT", x: D.e1.t_h, y: D.e1.dT_exp, color: "#f43f5e", width: 2.4 }},
+    {{ name: "保温 ΔT", x: D.e1.t_h, y: D.e1.dT_ins, color: "#22c55e", width: 2.4 }}
+  ], {{ xlabel: "龄期 (h)", xdec: 0, ydec: 1 }});
 
   drawChart("plot_e4", [
-    {{ name: "CDP 单压 (MPa)", x: D.e4.cc_eps, y: D.e4.cc_sig, color: "#38bdf8", width: 2.6 }},
-    {{ name: "剪胀 0.23 (‰)", x: D.e4.cc_eps, y: D.e4.cc_vol, color: "#22c55e", width: 2.2 }},
-    {{ name: "剪胀 0.45 (‰)", x: D.e4.cc_eps, y: D.e4.cd_vol, color: "#f59e0b", width: 2.4, dash: [5, 3] }}
-  ], {{ xlabel: "轴向压应变 ε (‰)", xdec: 1, ydec: 1 }});
+    {{ name: "CDP 单压", x: D.e4.cc_eps, y: D.e4.cc_sig, color: "#38bdf8", width: 2.4 }},
+    {{ name: "剪胀0.23", x: D.e4.cc_eps, y: D.e4.cc_vol, color: "#22c55e", width: 2.0 }},
+    {{ name: "剪胀0.45", x: D.e4.cc_eps, y: D.e4.cd_vol, color: "#f59e0b", width: 2.0, dash: [4, 3] }}
+  ], {{ xlabel: "压应变 (‰)", xdec: 1, ydec: 1 }});
 
   drawChart("plot_e7", [
-    {{ name: "双向5MPa z向", x: D.e7.days, y: D.e7.b5_z, color: "#f43f5e", width: 2.8 }},
-    {{ name: "单向5MPa z向", x: D.e7.days, y: D.e7.u5_z, color: "#f59e0b", width: 2.4 }},
-    {{ name: "自由膨胀", x: D.e7.days, y: D.e7.free_z, color: "#38bdf8", width: 2.4 }},
-    {{ name: "单向5MPa x向", x: D.e7.days, y: D.e7.u5_x, color: "#22c55e", width: 2.2 }},
-    {{ name: "单向50MPa x向", x: D.e7.days, y: D.e7.u50_x, color: "#a78bfa", width: 2.0, dash: [5, 3] }}
-  ], {{ xlabel: "服役龄期 (天) · ASR 膨胀应变 (‰)", xdec: 0, ydec: 2 }});
+    {{ name: "双向5MPa z", x: D.e7.days, y: D.e7.b5_z, color: "#f43f5e", width: 2.4 }},
+    {{ name: "自由膨胀", x: D.e7.days, y: D.e7.free_z, color: "#38bdf8", width: 2.2 }},
+    {{ name: "单向5MPa x", x: D.e7.days, y: D.e7.u5_x, color: "#22c55e", width: 2.0 }},
+    {{ name: "单向50MPa x", x: D.e7.days, y: D.e7.u50_x, color: "#a78bfa", width: 2.0, dash: [4, 3] }}
+  ], {{ xlabel: "龄期 (d)", xdec: 0, ydec: 2 }});
 
   drawChart("plot_e2", [
-    {{ name: "KODUR+Mensi", x: D.e2.x, y: D.e2.km_T, color: "#38bdf8", width: 2.6 }},
-    {{ name: "ASCE+Mensi", x: D.e2.x, y: D.e2.am_T, color: "#f59e0b", width: 2.4 }},
-    {{ name: "EUROCODE+Mensi", x: D.e2.x, y: D.e2.em_T, color: "#22c55e", width: 2.4 }},
-    {{ name: "KODUR+Xi", x: D.e2.x, y: D.e2.kx_T, color: "#f43f5e", width: 2.2, dash: [5, 3] }}
-  ], {{ xlabel: "径向半径 r (m) · 终态温度 T (°C)", xdec: 2, ydec: 0 }});
+    {{ name: "KODUR+Mensi", x: D.e2.x, y: D.e2.km_T, color: "#38bdf8", width: 2.4 }},
+    {{ name: "ASCE+Mensi", x: D.e2.x, y: D.e2.am_T, color: "#f59e0b", width: 2.0 }},
+    {{ name: "EUROCODE", x: D.e2.x, y: D.e2.em_T, color: "#22c55e", width: 2.0 }},
+    {{ name: "KODUR+Xi", x: D.e2.x, y: D.e2.kx_T, color: "#f43f5e", width: 2.0, dash: [4, 3] }}
+  ], {{ xlabel: "半径 r (m)", xdec: 2, ydec: 0 }});
 
   drawChart("plot_e3", [
-    {{ name: "无徐变弹性环向拉应力 (MPa)", x: D.e3.d, y: D.e3.el_s, color: "#f43f5e", width: 2.8 }},
-    {{ name: "含对数徐变环向拉应力 (MPa)", x: D.e3.d, y: D.e3.cr_s, color: "#22c55e", width: 2.8 }}
-  ], {{ xlabel: "干燥龄期 (天) · 混凝土峰值环向拉应力 (MPa)", xdec: 0, ydec: 1 }});
+    {{ name: "无徐变 (MPa)", x: D.e3.d, y: D.e3.el_s, color: "#f43f5e", width: 2.5 }},
+    {{ name: "对数徐变 (MPa)", x: D.e3.d, y: D.e3.cr_s, color: "#22c55e", width: 2.5 }}
+  ], {{ xlabel: "龄期 (d)", xdec: 0, ydec: 1 }});
 
   drawChart("plot_e8", [
-    {{ name: "素混凝土 ASR 轴向膨胀 (‰)", x: D.e8.days, y: D.e8.pl_e, color: "#f59e0b", width: 2.8 }},
-    {{ name: "嵌入式钢筋约束 ASR 膨胀 (‰)", x: D.e8.days, y: D.e8.rf_e, color: "#38bdf8", width: 2.8 }}
-  ], {{ xlabel: "服役龄期 (天) · 混凝土轴向膨胀应变 (‰)", xdec: 0, ydec: 2 }});
+    {{ name: "素混凝土 (‰)", x: D.e8.days, y: D.e8.pl_e, color: "#f59e0b", width: 2.5 }},
+    {{ name: "配筋约束 (‰)", x: D.e8.days, y: D.e8.rf_e, color: "#38bdf8", width: 2.5 }}
+  ], {{ xlabel: "龄期 (d)", xdec: 0, ydec: 2 }});
 }}
 window.addEventListener("load", renderAll);
 window.addEventListener("resize", renderAll);
@@ -514,15 +542,15 @@ window.addEventListener("resize", renderAll);
     assert re.search(r"moose", html_no_b64, re.I) is None, "WHITE-LABEL VIOLATION in index.html!"
     print(f"Wrote {out_html} ({len(html)/1024:.1f} KB), white-label: CLEAN")
 
-    readme = """# GMP-ISE 自主物理仿真软件 · 混凝土多物理场算例验证库（Wave 0 – Wave 2）
+    readme = """# GMP-ISE 自主物理仿真软件 · 混凝土多物理场算例验证库（Wave 0 – Wave 3）
 
-本目录沉淀了面向 **GMP-ISE（hcGmsh）自主物理仿真软件** 的 **10 大类、35 个全实算有限元验证算例**，完整覆盖基础模块教学基准（Wave 0：`B1–B4`）、混凝土多物理场核心试验（Wave 1：`E1`、`E4`、`E7`）与湿热徐变/钢筋粘结约束试验（Wave 2：`E2`、`E3`、`E8`），并已完成本机 macOS 全量 12/12 CTest 与 GMP-ISE Qt6/VTK 桌面端实机加载验证。
+本目录沉淀了面向 **GMP-ISE（hcGmsh）自主物理仿真软件** 的 **12 大类、44 个全实算有限元验证算例**，完整覆盖基础教学基准（Wave 0：`B1–B4`）、混凝土核心多物理场试验（Wave 1：`E1`、`E4`、`E7`）、湿热徐变与钢筋粘结约束（Wave 2：`E2`、`E3`、`E8`）以及准脆性相场内聚力与细观三相混凝土尺寸效应（Wave 3：`E5`、`E6`），并已完成本机 macOS 全量 **13/13 CTest** 与 **GMP-ISE Qt6/VTK 桌面端实机加载验证**。
 
 ## 交互式离线验收看板
 
-直接用浏览器打开 [index.html](index.html)（零外部 CDN 依赖，内嵌 12 幅真实 VTK 云图、2 幅本机桌面端实测截图与 10 组交互式工程曲线）。
+直接用浏览器打开 [index.html](index.html)（零外部 CDN 依赖，内嵌全部 VTK 云图、3 幅本机桌面端实测截图与 13 组交互式工程曲线）。
 
-## 算例总览与实算验收结论（10/10 套件 · 35/35 算例全通过）
+## 算例总览与实算验收结论（12/12 套件 · 44/44 算例全通过）
 
 | 阶段 | 算例目录 | 物理场与工程主题 | 实算工况数 | 核心实算验证结论 | 验收状态 |
 | :--- | :--- | :--- | :---: | :--- | :---: |
@@ -536,6 +564,8 @@ window.addEventListener("resize", renderAll);
 | **Wave 2** | [E2_maqbeth_thermal_moisture](E2_maqbeth_thermal_moisture/) | MAQBETH 非线性热-湿耦合多模型对比 | 5 | KODUR/ASCE/EUROCODE × Mensi/Xi/Bazant 5 组全收敛（含 `T ≥ 25 °C` 红线） | **PASS** |
 | **Wave 2** | [E3_restrained_ring_shrinkage_creep](E3_restrained_ring_shrinkage_creep/) | 约束圆环干缩-老化对数徐变松弛 | 4 | 无徐变拉应力 `+5.34 MPa` → 含徐变松弛至 `+2.58 MPa`（**-51.7%**） | **PASS** |
 | **Wave 2** | [E8_rebar_bondslip_restraint](E8_rebar_bondslip_restraint/) | 钢筋粘结滑移（0°/45°）与配筋约束 ASR | 4 | 旋转不变性误差 `0.04%`；配筋抑胀 `-9.0%`，钢筋受拉 `+130.48 MPa` | **PASS** |
+| **Wave 3** | [E5_quasibrittle_fracture_pf_czm](E5_quasibrittle_fracture_pf_czm/) | 准脆性 Mode-I/II 双线性 CZM 与 PF-CZM | 5 | `GI_c=100.37` / `GII_c=404.75 N/m`；`l=8 vs 12mm` 峰值差 **`0.51%`** | **PASS** |
+| **Wave 3** | [E6_mesoscale_aggregate_itz](E6_mesoscale_aggregate_itz/) | 骨料-砂浆-ITZ 三相细观破坏与尺寸效应 | 4 | 4 工况全贯穿（`d=1.0`）；`σ_N: 4.90→4.07→3.64 MPa`（Bažant `R²=0.9357`） | **PASS** |
 
 ## 本机快速复核
 

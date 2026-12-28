@@ -1,0 +1,61 @@
+{
+  "case": "E6_mesoscale_aggregate_itz",
+  "passed": true,
+  "cases": {
+    "e6_meso_tension_50mm_main": {
+      "size_D_mm": 50,
+      "peak_force_kN": 245.22065044546,
+      "final_force_kN": 1.6778377894772,
+      "nominal_strength_MPa": 4.9044130089091995,
+      "max_d": 1.0,
+      "avg_d_itz": 0.2514136856123,
+      "avg_d_mortar": 0.33920690139824,
+      "max_d_agg": 0.7638578529562
+    },
+    "e6_meso_tension_100mm_main": {
+      "size_D_mm": 100,
+      "peak_force_kN": 406.69389355229,
+      "final_force_kN": 61.303257415503005,
+      "nominal_strength_MPa": 4.0669389355228995,
+      "max_d": 1.0,
+      "avg_d_itz": 0.095134246389448,
+      "avg_d_mortar": 0.24474123154999,
+      "max_d_agg": 0.64540741874138
+    },
+    "e6_meso_tension_200mm_main": {
+      "size_D_mm": 200,
+      "peak_force_kN": 728.0906300824901,
+      "final_force_kN": 145.01890402036,
+      "nominal_strength_MPa": 3.64045315041245,
+      "max_d": 1.0,
+      "avg_d_itz": 0.063981582192617,
+      "avg_d_mortar": 0.20537372453081,
+      "max_d_agg": 0.095526904704628
+    },
+    "e6_meso_senb_main": {
+      "peak_force_kN": 72.353262750372,
+      "final_force_kN": 9.5255191758949,
+      "softening_ratio": 0.1316529319314757,
+      "max_d": 1.0,
+      "avg_d_itz": 0.012751291143937
+    }
+  },
+  "comparison": {
+    "bazant_size_effect": {
+      "sizes_mm": [
+        50,
+        100,
+        200
+      ],
+      "nominal_strengths_MPa": [
+        4.9044130089091995,
+        4.0669389355228995,
+        3.64045315041245
+      ],
+      "strength_drop_50_to_200_pct": 25.77188862766412,
+      "B_ft_MPa": 5.417165776792368,
+      "D0_mm": 158.475784840303,
+      "R2": 0.9357323993046455
+    }
+  }
+}
