@@ -1,0 +1,37 @@
+{
+  "passed": true,
+  "cases": {
+    "e4_mazars_tension_unit": {
+      "peak_abs_stress_Pa": 3000000.0,
+      "final_damage": 0.97370814751372
+    },
+    "e4_mazars_compression_unit": {
+      "peak_abs_stress_Pa": 18338375.89374,
+      "final_damage": 0.89828771910384
+    },
+    "e4_mazars_tensile_bar": {
+      "peak_reaction_N": 677.01467868036,
+      "band_damage": 0.99322559240513,
+      "outer_damage": 0.0053379813258002
+    },
+    "e4_cdp_uniaxial_tension": {
+      "peak_abs_stress_MPa": 3.4946693596017,
+      "final_damage": 0.73999083806555,
+      "volumetric_strain": 0.0033001356634412
+    },
+    "e4_cdp_uniaxial_compression": {
+      "peak_abs_stress_MPa": 28.451219893474,
+      "final_damage": 0.87697814244817,
+      "volumetric_strain": 0.004484471838974
+    },
+    "e4_cdp_comp_dilatancy_high": {
+      "peak_abs_stress_MPa": 28.451223495282,
+      "final_damage": 0.87697813038365,
+      "volumetric_strain": 0.015180565779621
+    }
+  },
+  "comparison": {
+    "extra_volumetric_strain": 0.010696093940647
+  },
+  "errors": {}
+}

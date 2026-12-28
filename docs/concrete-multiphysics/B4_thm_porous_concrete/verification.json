@@ -1,0 +1,10 @@
+{
+  "case": "B4_thm_porous_concrete",
+  "passed": true,
+  "metrics": {
+    "mean_T_C": 74.150823521282,
+    "mean_rh": 0.92563946703683,
+    "mean_stress_yy_Pa": -16556558.820481,
+    "reference_stress_yy_Pa": -16556558.820480753
+  }
+}

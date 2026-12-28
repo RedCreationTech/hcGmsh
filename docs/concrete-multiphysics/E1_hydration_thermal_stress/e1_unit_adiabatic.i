@@ -1,0 +1,134 @@
+# E1 | Adiabatic QUAD4. Insulated on all sides by natural zero flux.
+# The common source gives rho cp (T - T0) = Q_total * hydration at every step.
+[Mesh]
+  type = GeneratedMesh
+  dim = 2
+  elem_type = QUAD4
+  nx = 1
+  ny = 1
+  xmax = 1.0
+  ymax = 0.5
+[]
+
+[Variables]
+  [T]
+    initial_condition = 293.15
+  []
+  [hydration]
+    initial_condition = 0
+    scaling = 1.05e8
+  []
+[]
+
+[Functions]
+  # u exp(-u) peaks at u = 1. The rate also depends on local temperature
+  # and the remaining cement fraction. tau = 43200 s.
+  [envelope]
+    type = ParsedFunction
+    expression = '(t/43200)*exp(-t/43200)/43200'
+  []
+[]
+
+[Kernels]
+  [storage]
+    type = ADHeatConductionTimeDerivative
+    variable = T
+    use_displaced_mesh = false
+  []
+  [diffusion]
+    type = ADHeatConduction
+    variable = T
+    use_displaced_mesh = false
+  []
+  [heat_release]
+    type = ADMatHeatSource
+    variable = T
+    material_property = hydration_rate
+    scalar = 1.05e8  # J/m^3 at complete hydration
+    use_displaced_mesh = false
+  []
+  [degree_dt]
+    type = ADTimeDerivative
+    variable = hydration
+  []
+  [reaction]
+    type = ADMatHeatSource
+    variable = hydration
+    material_property = hydration_rate
+  []
+[]
+
+[Materials]
+  [thermal_properties]
+    type = ADGenericConstantMaterial
+    prop_names = 'density specific_heat thermal_conductivity'
+    prop_values = '2400 950 2.2'
+  []
+  [decay]
+    type = ADGenericFunctionMaterial
+    prop_names = decay_fn
+    prop_values = envelope
+  []
+  [arrhenius]
+    type = ADArrheniusMaterialProperty
+    temperature = T
+    initial_temperature = 293.15
+    property_name = arrh_factor
+    frequency_factor = 1.0
+    activation_energy = 33257.84
+    gas_constant = 8.31446
+  []
+  [kinetics]
+    type = ADParsedMaterial
+    property_name = hydration_rate
+    coupled_variables = hydration
+    material_property_names = 'arrh_factor decay_fn'
+    expression = 'exp(4000/293.15)*arrh_factor*decay_fn*(1-hydration)'
+  []
+[]
+
+[Postprocessors]
+  [rise_exact]
+    type = ParsedPostprocessor
+    pp_names = degree_core
+    expression = '1.05e8*degree_core/(2400*950)'
+  []
+  [error_K]
+    type = ParsedPostprocessor
+    pp_names = 'T_core rise_exact'
+    expression = 'T_core - 293.15 - rise_exact'
+  []
+  [T_core]
+    type = PointValue
+    variable = T
+    point = '0 0.25 0'
+  []
+  [degree_core]
+    type = PointValue
+    variable = hydration
+    point = '0 0.25 0'
+  []
+[]
+
+[Preconditioning/smp]
+  type = SMP
+  full = true
+[]
+
+[Executioner]
+  type = Transient
+  scheme = implicit-euler
+  solve_type = NEWTON
+  line_search = none
+  petsc_options_iname = '-pc_type'
+  petsc_options_value = 'lu'
+  dt = 14400
+  end_time = 604800
+  nl_rel_tol = 1e-10
+  nl_abs_tol = 1e-7
+[]
+
+[Outputs]
+  exodus = true
+  csv = true
+[]
