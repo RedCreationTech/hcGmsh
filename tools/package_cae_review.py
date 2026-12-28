@@ -142,6 +142,7 @@ VOLUMES = [
     ("p0-e06aw", "E06AW", "按铺层选择截面点", "筛选铺层名称，核对最底部、中间、最顶部和双面取值，对比两个结果库的共有层与独立选择。"),
     ("p0-e06ax", "E06AX", "壳单元探查与报告", "悬停预览、按实例键入或从显示组探查。核对底部和顶部、三种取值位置、直接分量与主值，标注并输出报告。"),
     ("p0-e06ay", "E06AY", "节点探查与结果平均", "按实例探查同号节点，核对原始与变形后坐标、共享单元、截面边界、平均顺序和主值，追加节点报告。"),
+    ("p0-e06az", "E06AZ", "壳节点探查与特征角", "比较折角与共面壳的节点外推值，核对上下表面、材料轴、直接分量、主值及缺帧恢复。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -314,6 +315,8 @@ def build():
                   ROOT / "tests/verify_element_probe.py", DOCS / "p0-e06ax/probe.rpt",
                   DOCS / "p0-e06ax/odb.sections", DOCS / "p0-e06ax/odb.envelope",
                   ROOT / "tests/verify_node_probe.py", DOCS / "p0-e06ay/nodes.rpt", DOCS / "p0-e06ay/odb.contributions",
+                  ROOT / "tests/verify_shell_probe.py", DOCS / "p0-e06az/shell-nodes.rpt", DOCS / "p0-e06az/odb.contributions",
+                  DOCS / "p0-e06az/odb.sections", DOCS / "p0-e06az/odb.envelope",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
     archive = DOCS / "GMP-ISE-Review.zip"
     with ZipFile(archive, "w") as out:

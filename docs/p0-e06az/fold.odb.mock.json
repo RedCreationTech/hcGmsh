@@ -1,0 +1,10 @@
+{
+  "fixture": "Simulated odbAccess. Each instance has two adjacent S4s. Fold in degrees, second material rotation, second S11 offset.",
+  "instances": ["West-1", "East-1"],
+  "labels": [101,102,103,104,105,106,107,108],
+  "shells": {"Laminate-A": {"1":"SNEG, Ply = Skin-A","3":"Ply = Web","5":"SPOS, Ply = Skin-B"},
+             "Laminate-B": {"2":"SNEG, Ply = Skin-A","8":"SPOS, Ply = Skin-B"}},
+  "fold": [[40,0,4],[0,90,4]],
+  "affine": {"1":[10,0.5773502691896258],"3":[-10,0],"5":[20,0],"2":[2,0.5773502691896258],"8":[6,0]},
+  "steps": {"Load":[[0,0],[0.5,1],[1,-2]],"Release":[[0,3],[1,4]]}
+}

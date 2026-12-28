@@ -130,6 +130,9 @@ def add_envelope(f, instances, amp, affine):
                     if amp == 3 and pt.description.startswith("SPOS"):
                         continue
                     axes = orientation(10 * pt.number + amp)
+                    if hasattr(cell, "axes"):
+                        axes = cell.axes
+                        a += cell.offset
                     if position == "CENTROID":
                         sites = [(0, 0.)]
                     elif position == "INTEGRATION_POINT":
@@ -296,6 +299,23 @@ def open_odb(path, readOnly):
             cell.connectivity = cell.connectivity[:4]
             cell.sectionCategory = Obj(name=name, sectionPoints=[
                 Obj(number=int(n), description=v) for n, v in pts.items()])
+            if "fold" in data:
+                # Two S4s share one edge. The second face can rotate about
+                # that edge while its material axes rotate in its own plane.
+                i = list(instances).index(part.name)
+                angle, spin, shift = data["fold"][i]
+                c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+                x = 2.3 * i
+                part.nodes[1].coordinates = (x + 1, 0, 0)
+                part.nodes[2].coordinates = (x + 1, 1, 0)
+                part.nodes.extend(Obj(label=105+y, coordinates=(x+1+c, y, s)) for y in (0, 1))
+                cell.axes = orientation(0)
+                cell.offset = 0
+                basis = [(a*c, b, a*s) for a, b, _ in orientation(spin)[:2]] + [(-s, 0., c)]
+                other = Obj(label=41, type="S4", connectivity=[102,105,106,103],
+                            sectionCategory=cell.sectionCategory, axes=basis, offset=shift)
+                part.elements.append(other)
+                part.sectionAssignments[0].region.elements.append(other)
     steps = {k: Obj(description="模拟接口", domain="TIME", timePeriod=1.,
                     frames=[frame(t, a, instances) for t, a in rows])
              for k, rows in data["steps"].items()}

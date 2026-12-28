@@ -209,6 +209,7 @@ add_executable(gmp_ise
   src/CaeResultGroups.cpp
   src/CaeGroupPicker.cpp
   src/CaeResultValue.cpp
+  src/CaeShellProbe.cpp
   src/CaeSymbolPlot.cpp
   src/CaeTensorSymbols.cpp
   src/CaeShapePlot.cpp

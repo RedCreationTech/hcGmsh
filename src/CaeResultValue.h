@@ -60,6 +60,8 @@ struct Options {
   int threshold = 75;
   bool after = false;
   bool displayedOnly = false;
+  bool featureEdges = true;
+  int featureAngle = 20;
 };
 bool connectedNodes(const CaeOdbReader &odb, const QSet<QString> &elements,
                     QSet<QString> &members);

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06AZ　壳节点探查、截面点与特征边界 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06AZ</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06AZ　壳节点探查、截面点与特征边界</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06AZ.mp4", "sha256": "a66212121e5d5505aa49d1beb74d66972b9aa6aa1b650bd75ee4550f70a7e1f8", "groups": [{"id": "shell_probe", "title": "壳节点探查", "start": 0.0}], "rows": [{"id": "E06AZ-01", "group": "shell_probe", "title": "文件 → 打开。选择模拟双实例数据库，勾选项锁定为只读。本例使用模拟接口", "start": 0.0, "end": 3.95}, {"id": "E06AZ-02", "group": "shell_probe", "title": "Load 步 0.5，S11。西侧两片壳折角 40°，东侧共面，均共享 102 号节点", "start": 3.95, "end": 6.35}, {"id": "E06AZ-03", "group": "shell_probe", "title": "顶部和底部同时显示。工具 → 查询 → 探查值，选择节点", "start": 6.35, "end": 11.9}, {"id": "E06AZ-04", "group": "shell_probe", "title": "按实例各键入 102。双面取底部，西侧截面点 1，东侧截面点 2", "start": 11.9, "end": 19.8}, {"id": "E06AZ-05", "group": "shell_probe", "title": "关闭平均。东侧也逐行显示来自 31 和 41 的外推值 3 和 5", "start": 19.8, "end": 27.9}, {"id": "E06AZ-06", "group": "shell_probe", "title": "开启平均，保留截面边界，关闭特征边界。西侧合并为 12", "start": 27.9, "end": 36.9}, {"id": "E06AZ-07", "group": "shell_probe", "title": "重新计入特征边界。默认 20° 小于西侧折角，恢复两项贡献", "start": 36.9, "end": 40.4}, {"id": "E06AZ-08", "group": "shell_probe", "title": "视图 → ODB 显示选项 → 常规。特征角调至 40° 并应用，西侧合并", "start": 40.4, "end": 42.9}, {"id": "E06AZ-09", "group": "shell_probe", "title": "改到 10° 后取消，先前应用的 40° 仍有效", "start": 42.9, "end": 48.8}, {"id": "E06AZ-10", "group": "shell_probe", "title": "停用区域边界。阈值 0 不合并，阈值 100 再次合并", "start": 48.8, "end": 56.1}, {"id": "E06AZ-11", "group": "shell_probe", "title": "只选顶部。西侧截面点 5 平均为 22，东侧截面点 8 平均为 8", "start": 56.1, "end": 63.6}, {"id": "E06AZ-12", "group": "shell_probe", "title": "全部直接分量。东侧的材料轴相差 90°，平均后为 −1、1、0", "start": 63.6, "end": 68.7}, {"id": "E06AZ-13", "group": "shell_probe", "title": "全部主值。先统一材料方向并平均，再计算主值", "start": 68.7, "end": 74.55}, {"id": "E06AZ-14", "group": "shell_probe", "title": "选铺层 Web。仅西侧有这一层，东侧不得回填其他层或形心值", "start": 74.55, "end": 82.3}, {"id": "E06AZ-15", "group": "shell_probe", "title": "Release 末帧无节点外推输出，两侧均清空。返回 Load 后恢复 Web", "start": 82.3, "end": 89.65}, {"id": "E06AZ-16", "group": "shell_probe", "title": "按类别恢复底部，检查两个实例的底部值与源文件", "start": 89.65, "end": 99.2}, {"id": "E06AZ-17", "group": "shell_probe", "title": "MCP 回读当前帧与归档作业，再通过交换面板执行只读自测", "start": 99.2, "end": 104.25}]}, docs={"shell_probe": "<h1 id=\"e06az-壳节点探查截面点与特征边界\">E06AZ　壳节点探查、截面点与特征边界<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"fold.odb.mock.json\">折角样件<\/a> · <a href=\"shell-nodes.rpt\">探查报告<\/a> · <a href=\"odb.e\">网格及位移<\/a> · <a href=\"odb.sections\">形心<\/a> · <a href=\"odb.envelope\">积分点与节点外推<\/a> · <a href=\"odb.contributions\">节点材料方向及其他单元场<\/a> · <a href=\"checks.txt\">自测回执<\/a><\/p>\n<p>在可视化模块中，从「工具 → 查询 → 探查值」选择「节点」。对照 Abaqus/CAE 2026 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-probeunderstand.htm\">探查取值规则<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-probenodes.htm\">节点探查<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-resaverage.htm\">结果平均<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-genfeatureframe.htm\">特征角<\/a>。<\/p>\n<h2 id=\"逐段核验\">逐段核验<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作<\/th>\n<th>读数与判据<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E06AZ-01\">01～04<\/a><\/td>\n<td>只读打开模拟库，选 Load 步时间 0.5 的 S11。显示顶部和底部，分别键入 West-1 和 East-1 的 102。<\/td>\n<td>两个节点都连接 31 和 41。双面显示时探查取底部，截面点分别为 1、2，铺层均为 Skin-A。西侧折角 40°，列出 11 与 13。东侧共面，合并得 4。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AZ-05\">05～07<\/a><\/td>\n<td>结果 → 选项 → 计算。关闭节点平均，再开启平均并分别关闭和启用特征边界。<\/td>\n<td>关闭平均时东侧分列为 3 和 5。关闭特征边界时西侧合并为 12，重新计入特征边界后分列。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AZ-08\">08～10<\/a><\/td>\n<td>视图 → ODB 显示选项 → 常规。将特征角从 20° 改为 40°，应用。调至 10° 后取消。再关闭区域边界，比较平均阈值 0 和 100。<\/td>\n<td>用未变形几何计算夹角。等于 40° 时可合并，取消后仍为 40°。不分区域时阈值 0 保留两项，100 合并。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AZ-11\">11～13<\/a><\/td>\n<td>选择顶部，依次读取已选分量、全部直接分量及全部主值。<\/td>\n<td>截面点 5 和 8 对应 Skin-B。先提取 S11 再平均得 22 和 8。全部直接分量及主值先统一材料方向再平均。东侧材料轴相差 90°，平均方向下直接分量为 −1、1、0，主值为 √5、0、−√5。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AZ-14\">14～16<\/a><\/td>\n<td>按铺层选 Web。切至 Release 末帧，返回 Load，再按类别选底部。<\/td>\n<td>Web 仅西侧有值，3 号点为 −8。缺少节点外推输出时两行场值均为「—」，保留坐标及邻接单元。返回后恢复，底部读数为 12、4。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E06AZ-17\">17<\/a><\/td>\n<td>退出探查并从交换面板执行 MCP 只读自测。<\/td>\n<td>核对原始文件、当前帧、模型版本及归档作业，确认未写模型或发起新求解。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"复算与实机验证\">复算与实机验证<\/h2>\n<p>在仓库或总包解压根目录运行 <code>python3 tests/verify_shell_probe.py<\/code>。脚本从模拟输入的折角、材料轴旋转、单元偏移及应力系数重建两侧应力张量。直接分量在平均方向上投影，主值按大小顺序和特征多项式的三个系数核对。检查 10 段追加报告共 23 行，其中 3 行缺值，计 28 个数值。回归用例 <code>cae_ui_e06_node_probe<\/code> 复核实体节点报告，主用例为 <code>cae_ui_e06_shell_probe<\/code>。<\/p>\n<p>本轮在 macOS 用模拟 odbAccess 和 S4 实数面内应力验证。JSON 仅供测试启动器使用。特征角在当前会话中控制壳节点平均，尚未将这个设置同步到所有绘图状态的特征边显示。膜、翘曲和非流形壳网格、截面点包络探查、复数、用户坐标系、真实库和超大模型另验。按 E01 第 119 项准备真实壳库，在 Windows 和 Abaqus 各导出报告，并保存截面选择和计算选项截图。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+data.sha256;
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+v.src=data.movie;
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

@@ -604,7 +604,8 @@ bool NodalProbe::load(const CaeOdbReader &odb, int frame, QString field,
                       int component, int requested, const QString &deform,
                       Options options, history::NumericForm form,
                       const ComplexGeometry *geometry,
-                      const QSet<QString> *displayed) {
+                      const QSet<QString> *displayed,
+                      const CaeSectionState *state) {
   *this = {};
   const auto &mesh = odb.elements;
   auto labels = mesh["node_labels"].toArray(),
@@ -619,6 +620,16 @@ bool NodalProbe::load(const CaeOdbReader &odb, int frame, QString field,
   for (int k = 0; k < 3; ++k)
     if (!readValues(file, coords.at(k).toInteger(-1), count, original[k]))
       return false;
+  QJsonObject section;
+  if (state && field.startsWith("C:")) {
+    auto frames = mesh["section_points"].toObject()["frames"].toArray();
+    for (auto entry : frames.at(frame).toArray())
+      for (auto col : entry.toObject()["arrays"].toArray())
+        if (col.toArray().at(0).toString() == field.mid(2))
+          section = entry.toObject();
+  }
+  layered = !section.isEmpty();
+  QVector<QVector<quint32>> connectivity;
   adjacent.resize(count);
   for (int b = 0; b < cells.size(); ++b) {
     auto info = links.at(b).toArray(), rows = cells.at(b).toArray();
@@ -636,6 +647,8 @@ bool NodalProbe::load(const CaeOdbReader &odb, int frame, QString field,
           return false;
         adjacent[node] << label.toInt();
       }
+    if (layered)
+      connectivity.append(std::move(ids));
   }
   auto fields = mesh["value_fields"].toObject();
   auto displacement = fields["P:" + deform].toObject();
@@ -655,6 +668,12 @@ bool NodalProbe::load(const CaeOdbReader &odb, int frame, QString field,
     deformed = std::move(xyz);
   }
   title = field.mid(2);
+  if (layered) {
+    if (geometry && geometry->displayAxes)
+      return false;
+    return loadSection(odb, *state, section, connectivity, component, requested,
+                       options, displayed);
+  }
   Rule rule{};
   rule.nodes = true;
   rule.field = field;

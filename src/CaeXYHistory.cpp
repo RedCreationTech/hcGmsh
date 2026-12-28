@@ -302,6 +302,21 @@ void CaeXYWorkspace::resultOptions(
   threshold->setValue(panes->valueOptions.threshold);
   form->addRow(average);
   form->addRow(regions);
+  auto edges = new QCheckBox("包括壳和膜的特征边界");
+  edges->setObjectName("resultFeatureEdges");
+  edges->setChecked(panes->valueOptions.featureEdges);
+  auto edgeRow = new QHBoxLayout;
+  edgeRow->addSpacing(18);
+  edgeRow->addWidget(edges);
+  auto editAngle = new QToolButton;
+  editAngle->setText("特征角…");
+  editAngle->setObjectName("resultEditFeatureAngle");
+  edgeRow->addWidget(editAngle);
+  form->addRow(edgeRow);
+  connect(editAngle, &QToolButton::clicked, computation, [this] {
+    if (auto action = host->findChild<QAction *>("odbDisplayOptions"))
+      action->trigger();
+  });
   auto displayed = new QCheckBox("仅对显示的单元求平均");
   displayed->setObjectName("resultDisplayedOnly");
   displayed->setChecked(panes->valueOptions.displayedOnly);
@@ -322,6 +337,8 @@ void CaeXYWorkspace::resultOptions(
   auto updateOrder = [=] {
     const bool enabled = average->isChecked();
     regions->setEnabled(enabled);
+    edges->setEnabled(enabled && regions->isChecked());
+    editAngle->setEnabled(edges->isEnabled() && edges->isChecked());
     displayed->setEnabled(enabled);
     before->setEnabled(enabled);
     after->setEnabled(enabled);
@@ -332,6 +349,8 @@ void CaeXYWorkspace::resultOptions(
                       : "先计算标量，再按阈值平均。");
   };
   connect(average, &QCheckBox::toggled, computation, updateOrder);
+  connect(regions, &QCheckBox::toggled, computation, updateOrder);
+  connect(edges, &QCheckBox::toggled, computation, updateOrder);
   connect(after, &QRadioButton::toggled, computation, updateOrder);
   updateOrder();
   if (database.contains("block_instances"))
@@ -396,9 +415,10 @@ void CaeXYWorkspace::resultOptions(
     if (error.isEmpty()) {
       auto options = panes->valueOptions;
       if (database.contains("block_instances"))
-        options = {average->isChecked(), regions->isChecked(),
-                   threshold->value(), after->isChecked(),
-                   displayed->isChecked()};
+        options = {average->isChecked(),   regions->isChecked(),
+                   threshold->value(),     after->isChecked(),
+                   displayed->isChecked(), edges->isChecked(),
+                   options.featureAngle};
       panes->setValueOptions(options);
     }
     msg->setText(error);

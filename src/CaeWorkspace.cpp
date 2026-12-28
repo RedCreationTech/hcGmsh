@@ -7635,6 +7635,66 @@ public:
     activeAction->setObjectName("resultActiveFramesAction");
     connect(activeAction, &QAction::triggered, panes,
             &CaeViewports::editFrames);
+    auto displayOptions = w->view_menu_->addAction("ODB 显示选项…");
+    displayOptions->setObjectName("odbDisplayOptions");
+    connect(displayOptions, &QAction::triggered, this, [this] {
+      auto dialog = new QDialog(QApplication::activeModalWidget()
+                                    ? QApplication::activeModalWidget()
+                                    : w);
+      dialog->setWindowTitle("ODB 显示选项");
+      dialog->setAttribute(Qt::WA_DeleteOnClose);
+      auto layout = new QVBoxLayout(dialog);
+      auto tabs = new QTabWidget;
+      auto general = new QWidget;
+      auto form = new QFormLayout(general);
+      auto angle = new QSlider(Qt::Horizontal);
+      angle->setRange(0, 180);
+      angle->setTickInterval(20);
+      angle->setTickPosition(QSlider::TicksBelow);
+      angle->setObjectName("odbFeatureAngle");
+      angle->setValue(panes->valueOptions.featureAngle);
+      auto value = new QSpinBox;
+      value->setRange(0, 180);
+      value->setSuffix("°");
+      value->setValue(angle->value());
+      auto row = new QHBoxLayout;
+      row->addWidget(angle);
+      row->addWidget(value);
+      form->addRow(
+          new QLabel("按未变形网格的相邻壳单元法向夹角划分节点平均区域。"));
+      form->addRow("特征角", row);
+      tabs->addTab(general, "常规");
+      layout->addWidget(tabs);
+      auto buttons =
+          new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Apply |
+                               QDialogButtonBox::Cancel);
+      layout->addWidget(buttons);
+      auto apply = buttons->button(QDialogButtonBox::Apply);
+      apply->setObjectName("odbAngleApply");
+      apply->setText("应用");
+      buttons->button(QDialogButtonBox::Ok)->setText("确定");
+      buttons->button(QDialogButtonBox::Cancel)->setText("取消");
+      buttons->button(QDialogButtonBox::Cancel)
+          ->setObjectName("odbAngleCancel");
+      QObject::connect(angle, &QSlider::valueChanged, value,
+                       &QSpinBox::setValue);
+      QObject::connect(value, &QSpinBox::valueChanged, angle,
+                       &QSlider::setValue);
+      auto commit = [this, angle] {
+        auto next = panes->valueOptions;
+        next.featureAngle = angle->value();
+        panes->setValueOptions(next);
+      };
+      QObject::connect(apply, &QPushButton::clicked, dialog, commit);
+      QObject::connect(buttons, &QDialogButtonBox::accepted, dialog,
+                       [dialog, commit] {
+                         commit();
+                         dialog->accept();
+                       });
+      QObject::connect(buttons, &QDialogButtonBox::rejected, dialog,
+                       &QDialog::reject);
+      dialog->open();
+    });
     auto options = resultMenu->addAction("选项…");
     options->setObjectName("resultOptionsAction");
     connect(options, &QAction::triggered, this, [this] {
@@ -7646,6 +7706,7 @@ public:
                                     : QMap<QString, SessionFrame>{});
     });
     auto updateMenu = [=](int tab) {
+      displayOptions->setVisible(tab == 11);
       axesMenu->menuAction()->setVisible(tab == 11);
       fields->setVisible(tab == 11);
       resultMenu->menuAction()->setVisible(tab == 11 || tab == 12);

@@ -436,7 +436,7 @@ class SectionData:
         return dict(categories=categories, frames=self.frames) if categories else {}
 
 
-def section_samples(field, spec, sections, output, position):
+def section_samples(field, spec, sections, output, position, directions=None):
     """Keep signed values and the original IP or node label. Never average
     across neighbouring elements, instances or section points."""
     _, labels, vector, _, tensor = spec
@@ -444,6 +444,7 @@ def section_samples(field, spec, sections, output, position):
     stride = 3 if vector else width
     record = struct.Struct(">IIII%dd" % (stride + (6 if tensor else 0)))
     start = output.tell()
+    axis_start = directions.tell() if directions is not None else None
     seen = set()
     try:
         samples = field.getSubset(position=position, readOnly=True).values
@@ -468,10 +469,16 @@ def section_samples(field, spec, sections, output, position):
             if len(values) != width or not all(map(math.isfinite, values)):
                 raise ValueError("Invalid section point components")
             values.extend([0.] * (stride - width))
-            if tensor:
+            if tensor or directions is not None:
                 matrix = getattr(item, "localCoordSystemDouble" if double else "localCoordSystem", None)
                 axes = check_axes(matrix, key)
-                values.extend(x for axis in axes[:2] for x in axis)
+                components = [x for axis in axes[:2] for x in axis]
+                if tensor:
+                    values.extend(components)
+                elif directions is not None:
+                    # Keep planar directions aligned with the node samples
+                    # without changing the envelope record layout.
+                    directions.write(struct.pack(">6d", *components))
             output.write(record.pack(*identity, *values))
     except InterruptedError:
         raise
@@ -480,6 +487,9 @@ def section_samples(field, spec, sections, output, position):
         # without keeping any partial range or substituting centroid samples.
         output.seek(start)
         output.truncate()
+        if directions is not None:
+            directions.seek(axis_start)
+            directions.truncate()
     return [start, output.tell()]
 
 
@@ -1114,7 +1124,12 @@ def convert(odb, target, deck=None):
                         entry = section_frame[-1]
                         entry["centroid"] = [start, layers.tell()]
                         entry["ip"] = section_samples(field, spec, sections, envelope, INTEGRATION_POINT)
-                        entry["node"] = section_samples(field, spec, sections, envelope, ELEMENT_NODAL)
+                        planar = str(field.type) in ("TENSOR_3D_PLANAR", "TENSOR_2D_PLANAR")
+                        if planar:
+                            entry["node_axes"] = contributions.tell()
+                        entry["engineering"] = bool(getattr(field, "isEngineeringTensor", False))
+                        entry["node"] = section_samples(field, spec, sections, envelope, ELEMENT_NODAL,
+                                                         contributions if planar else None)
                     unavailable.add(name)
                     catalog.pop("C:" + name, None)
                 point, labels, vector, complex_field, tensor = spec
