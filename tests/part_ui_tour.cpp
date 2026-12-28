@@ -95,10 +95,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   auto sketches = find_root_item("Sketches");
   const bool shellHistory = batchB == 40;
   const bool shellMerge = batchB == 41;
-  const bool shellNormal = batchB == 44;
+  const bool sides = batchB == 58;
+  const bool arrows = batchB == 59;
+  const bool shellNormal = batchB == 44 || sides;
   const bool missingWire = batchB == 56;
   const bool missingMixed = batchB == 57;
-  const bool beamQuery = batchB == 54 || missingWire;
+  const bool beamQuery = batchB == 54 || missingWire || arrows;
   const bool axisLabels = batchB == 55;
   const bool properties = batchB == 13 || shellNormal || beamQuery;
   const bool conePoles = batchB == 52;
@@ -115,7 +117,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -301,7 +303,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (missingWire || missingMixed ? "E07BM" : beamQuery || axisLabels ? "E07BL" : conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
+      qInfo().noquote() << (sides || arrows ? "E07BN" : missingWire || missingMixed ? "E07BM" : beamQuery || axisLabels ? "E07BL" : conePoles || trimPoles ? "E07BK" : shellDatum || pieceDatum ? "E07BJ" : polarAxes ? "E07BI" : datumPick ? "E07BH" : solidAxes ? "E07BG" : shellCone || shellCurved ? "E07BF" : shellNormal ? "E07BE" : shellFrame ? "E07BD" : shellSupport ? "E07BC" : shellMerge ? "E07BB" : shellHistory ? "E07BA" : recut ? "E07AZ" : batchB == 38 ? "E07AY" : batchB == 37 ? "E03O" : batchB == 36 ? "E03N" : batchB == 35 ? "E07AX" : batchB == 34 ? "E07AW" : batchB == 33 ? "E07AV" : batchB == 32   ? "E04K"
                             : batchB == 31 ? "E03M"
                             : batchB == 30 ? "E03L"
                             : batchB == 29 ? "E03K"
@@ -2679,6 +2681,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
             matched &= twist->isVisible() && radio("Planar")->isChecked();
             twist->click();
             size->setValue(320);
+          } else if (choice == "AxisWire") {
+            radio("Axisymmetric")->click();
+            radio("Wire")->click();
+            matched &= radio("Wire")->isChecked() && radio("Planar")->isChecked();
           } else if (choice == "Cylinder") {
             radio("Shell")->click();
             radio("Extrude")->click();
@@ -2740,6 +2746,63 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto select = [&](QString id, int i) {
         combo(id)->setCurrentIndex(i);
         wait(540);
+      };
+      auto queryDirections = [&](bool normals) {
+        auto rev = model_session_.revision();
+        auto menu = findChild<QMenu *>("toolsMenu");
+        auto action = findChild<QAction *>("propertyQueryAction");
+        check(action && action->isVisible() && action->isEnabled(), "query unavailable");
+        menu->popup(mapToGlobal(QPoint(185, 42)));
+        menu->setActiveAction(action);
+        wait(800);
+        click(menu, menu->actionGeometry(action).center());
+        wait(930);
+        auto list = visibleList("generalDirections");
+        auto hits = list->findItems(normals ? "壳单元法向" : "梁单元切向", Qt::MatchExactly);
+        check(hits.size() == 1, "missing general query");
+        click(list->viewport(), list->visualItemRect(hits.first()).center());
+        wait(950);
+        auto hint = findChild<QLabel *>("operationHint")->text();
+        check(rev == model_session_.revision() && hint.contains("Esc"), "read only query " + hint);
+      };
+      auto meshDirections = [&](bool normals, const QString &id) {
+        const auto path = viewer_->current_file();
+        module_tabs_->setCurrentIndex(9);
+        wait(800);
+        check(active_part_item() && key(active_part_item()) == id && viewer_->current_file() == path,
+              "mesh context " + path + " -> " + viewer_->current_file());
+        auto mesh = findChild<QMenu *>("meshMenu");
+        auto menu = findChild<QMenu *>("meshOrientation");
+        auto action = findChild<QAction *>(normals ? "meshElementNormal" : "meshElementTangent");
+        check(menu && menu->menuAction()->isVisible() && action && action->isEnabled() &&
+                  !action->icon().isNull(), "mesh orientation menu");
+        bool invoked = false;
+        const auto hook = connect(action, &QAction::triggered, this, [&] { invoked = true; });
+        const auto cleanup = qScopeGuard([&] { disconnect(hook); });
+        mesh->popup(mapToGlobal(QPoint(220, 43)));
+        mesh->setActiveAction(menu->menuAction());
+        wait(720);
+        if (!menu->isVisible())
+          menu->popup(mesh->mapToGlobal(mesh->actionGeometry(menu->menuAction()).topRight()));
+        menu->setActiveAction(action);
+        wait(750);
+        click(menu, menu->actionGeometry(action).center());
+        wait(850);
+        auto prompt = findChild<QLabel *>("operationHint");
+        qInfo().noquote() << "E07BN mesh" << action->objectName() << invoked << prompt->isVisible()
+                          << prompt->text() << module_tabs_->currentIndex() << viewer_->current_file();
+        check(invoked && prompt->isVisible() && prompt->text().contains("反向"), "mesh orientation prompt");
+      };
+      auto planarCamera = [&](bool front) {
+        auto r = viewer_->renderer_;
+        auto camera = r->GetActiveCamera();
+        camera->SetPosition(0., 0., front ? 350. : -350.);
+        camera->SetFocalPoint(0., 0., 0.);
+        camera->SetViewUp(0., 1., 0.);
+        camera->ParallelProjectionOn();
+        r->ResetCamera();
+        viewer_->render_window_->Render();
+        wait(850);
       };
       auto createPart = [&](QString shape) {
         module_tabs_->setCurrentIndex(1);
@@ -2899,7 +2962,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("previewClose");
       };
       if (beamQuery) {
-        record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+        record = !arrows && qEnvironmentVariableIsSet("GMP_PART_RECORD");
         if (record) {
           vertical_split_->setSizes({height() - 205, 170});
           main_split_->setSizes({246, width() - 246, 0});
@@ -3063,6 +3126,136 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         button("directionOk");
         wait(1600);
         button("directionConfirm");
+        if (arrows) {
+          record = qEnvironmentVariableIsSet("GMP_PART_RECORD");
+          if (record) {
+            vertical_split_->setSizes({height() - 205, 170});
+            main_split_->setSizes({246, width() - 246, 0});
+            recordTourWindow(this, recorder, clock, pointer, clip);
+          }
+          auto layer = findChild<QWidget *>("partOperationOverlay");
+          auto screen = [&](double x, double y) {
+            auto r = viewer_->renderer_;
+            r->SetWorldPoint(x, y, 0., 1.);
+            r->WorldToDisplay();
+            auto xy = r->GetDisplayPoint();
+            auto size = viewer_->render_window_->GetSize();
+            return QPointF(xy[0] * layer->width() / size[0],
+                           (size[1] - 1 - xy[1]) * layer->height() / size[1]);
+          };
+          auto inspectArrows = [&](QString stage, int straight, int arc) {
+            wait(1150);
+            auto image = layer->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            check(image.save(dir + "/" + stage + ".png"), "arrow pixels");
+            // Compare cyan arrowhead ink in the two halves of the shaft.
+            auto sign = [&](QPointF center, bool horizontal) {
+              int negative = 0, positive = 0;
+              double scale = image.devicePixelRatio();
+              for (int y = 0; y < image.height(); ++y) {
+                if (std::abs(y/scale - center.y()) > 30.) continue;
+                for (int x = 0; x < image.width(); ++x) {
+                  if (std::abs(x/scale - center.x()) > 30.) continue;
+                  const auto c = image.pixelColor(x,y);
+                  if (c.alpha() < 128 || c.red() > 25 || c.green() < 230 || c.blue() < 230)
+                    continue;
+                  auto d = horizontal ? x/scale - center.x() : center.y() - y/scale;
+                  if (d < -1) ++negative;
+                  if (d > 1) ++positive;
+                }
+              }
+              qInfo().noquote() << "E07BN ink" << stage << center << positive << negative;
+              check(std::abs(positive - negative) > 8, "no arrow " + stage);
+              return positive > negative ? 1 : -1;
+            };
+            if (straight)
+              check(sign(screen(-40,-16), false) == straight, "straight " + stage);
+            if (arc)
+              check(sign(screen(0,40), true) == arc, "arc " + stage);
+            if (!straight && !arc)
+              check(sign(screen(30,0), true) == (stage == "axial" ? -1 : 1), "normal " + stage);
+          };
+          mark("常规查询梁单元切向，检查直边和半圆弧");
+          planarCamera(true);
+          queryDirections(false);
+          inspectArrows("initial", 1, -1);
+          button("opCancel");
+          mark("指派单元切向，点选直边，中键反转");
+          button("elementTangent");
+          click(surface, screen(-40,-16).toPoint());
+          wait(850);
+          doneTool();
+          inspectArrows("single", -1, -1);
+          const auto before = rpcFields("Parts", wireId);
+          auto ids = before["region_groups"].toString().split(' ', Qt::SkipEmptyParts);
+          auto flips = before["beam_tangent_reversed"].toObject();
+          check(ids.size() == 2 && flips.size() == 1 && flips[ids.first()].toBool(), "wire reversal");
+          mark("继续通过集合选择圆弧，反转曲梁切向");
+          edges(1);
+          inspectArrows("both", -1, 1);
+          mark("保持集选择，切回视口后点完成");
+          check(visibleList("regionSets")->count() == 2, "repeat sets");
+          button("chooseSets");
+          wait(900);
+          button("opDone");
+          mark("核对反向后的梁局部第二轴");
+          auto report = queryBeam("changed", -1).replace("-0.0000", "0.0000");
+          check(report.contains("n₂ (-1.0000,") && report.contains("n₂ (0.0000, -0.7071, 0.7071)"),
+                "beam basis " + report);
+          mark("保存重开，检查两条切向和梁方向记录");
+          const auto path = dir + "/wire-arrows.gmp.yaml";
+          check(save_project(path) && load_project(path), "wire reopen");
+          model_tree_->setCurrentItem(wire());
+          module_tabs_->setCurrentIndex(2);
+          wait(700);
+          planarCamera(true);
+          auto state = rpcFields("Parts", wireId);
+          check(state["beam_tangent_reversed"].toObject().size() == 2 &&
+                    state["beam_axes"] == before["beam_axes"], "beam axes overwritten");
+          queryDirections(false);
+          inspectArrows("reloaded", -1, 1);
+          button("opCancel");
+          mark("网格 → 方向 → 切向，多选两条边恢复原切向");
+          meshDirections(false, wireId);
+          planarCamera(true);
+          edges(-1);
+          inspectArrows("reset", 1, -1);
+          button("chooseSetOkCancel");
+          doneTool();
+          check(rpcFields("Parts", wireId)["beam_tangent_reversed"].toObject().isEmpty(), "reset");
+          mark("建立轴对称线部件，在对称轴右侧画竖线");
+          module_tabs_->setCurrentIndex(1);
+          partDialog(false, "AxisWire");
+          tool("line");
+          coord(30, -35);
+          coord(30, 35);
+          button("sketchDone");
+          wait(820);
+          auto axisPart = find_root_item("Parts")->child(2);
+          check(axisPart && params(axisPart)["modeling_space"] == "Axisymmetric", "no axial wire");
+          const auto axisId = key(axisPart);
+          model_tree_->setCurrentItem(axisPart);
+          module_tabs_->setCurrentIndex(2);
+          wait(750);
+          planarCamera(true);
+          mark("查询壳单元法向，向上的线对应向左的法向");
+          queryDirections(true);
+          inspectArrows("axial", 0, 0);
+          button("opCancel");
+          mark("反转轴对称法向，核对向右的青色箭头");
+          button("elementNormal");
+          click(surface, screen(30,0).toPoint());
+          wait(780);
+          doneTool();
+          inspectArrows("axialReverse", 0, 0);
+          button("opDone");
+          auto data = rpcFields("Parts", axisId);
+          check(data["shell_normal_reversed"].toObject().size() == 1 &&
+                    !data.contains("beam_tangent_reversed"), "axial flags");
+          qInfo("E07BN PASS beam tangent pixels, local axes, repeated selection, reload and axial normal");
+          mcpCheck();
+          qInfo("part_ui_e07_wire_arrows PASS");
+          return;
+        }
         mark("保存重开，查询全部梁方向及沿程局部轴");
         const auto path = dir + "/beams.gmp.yaml";
         check(save_project(path) && load_project(path), "beam reopen");
@@ -3207,6 +3400,119 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           wait(2200);
           button("directionConfirm");
         };
+        if (sides) {
+          mark("给平壳指定材料方向，绕第三轴旋转三十度");
+          openDirection();
+          apply(3, 30);
+          const auto original = page(flatId);
+          auto readNormal = [&](bool flip) {
+            auto face = page(flatId);
+            auto n = face["shell_normal"].toArray();
+            check(face["shell_normal_reversed"].isBool() &&
+                      face["shell_normal_reversed"].toBool() == flip &&
+                      n.size() == 3 && n[2].toDouble() == (flip ? -1. : 1.) &&
+                      face["normal"] == original["normal"] &&
+                      face["material_direction_1"] == original["material_direction_1"],
+                  "geometry or axis changed " + QString::fromUtf8(QJsonDocument(face).toJson()));
+            auto second = face["material_direction_2"].toArray();
+            auto expected = original["material_direction_2"].toArray();
+            check(second.size() == 3 && expected.size() == 3, "missing material axis");
+            for (int i = 0; i < 3; ++i)
+              check(std::abs(second[i].toDouble() - expected[i].toDouble() *
+                                 (flip ? -1 : 1)) < 1.e-7, "normal did not drive material");
+            qInfo("E07BN shell normal Z %d material second %.6f %.6f",
+                  flip ? -1 : 1, second[0].toDouble(), second[1].toDouble());
+          };
+          auto tint = [&](QString stage, bool brown) {
+            wait(780);
+            auto image = viewer_->vtk_widget_->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+            check(image.save(dir + "/" + stage + ".png"), "shell framebuffer");
+            auto c = image.pixelColor(image.width()/2, image.height()/2);
+            qInfo().noquote() << "E07BN shell tint" << stage << c.name();
+            check(brown ? c.red() > c.green() + 40 && c.green() > c.blue() + 20
+                        : c.blue() > c.red() + 25 && c.red() > c.green() + 40,
+                  stage + " side " + c.name());
+          };
+          readNormal(false);
+          planarCamera(true);
+          const auto count = viewer_->renderer_->GetActors()->GetNumberOfItems();
+          auto visible = viewer_->actor_->GetVisibility();
+          auto restored = [&] {
+            check(viewer_->actor_->GetVisibility() == visible &&
+                      viewer_->renderer_->GetActors()->GetNumberOfItems() == count,
+                  "render style not restored");
+          };
+          mark("工具 → 查询 → 壳单元法向，查看棕色正面");
+          queryDirections(true);
+          tint("front", true);
+          mark("转到背面，检查紫色着色");
+          planarCamera(false);
+          tint("back", false);
+          mark("退出查询，恢复原显示和视角控制");
+          button("opCancel");
+          restored();
+          planarCamera(true);
+          mark("指派单元法向，点选壳面，中键反向");
+          button("elementNormal");
+          click(surface, surface->rect().center());
+          wait(950);
+          doneTool();
+          tint("reverse", false);
+          readNormal(true);
+          mark("空选时中键结束，检查材料局部轴已更新");
+          doneTool();
+          restored();
+          wait(1350);
+          mark("保存重开，核对几何法向和单元法向");
+          auto path = dir + "/sides.gmp.yaml";
+          check(save_project(path) && load_project(path), "sides reopen");
+          model_tree_->setCurrentItem(shellPart());
+          module_tabs_->setCurrentIndex(2);
+          wait(780);
+          planarCamera(true);
+          readNormal(true);
+          queryDirections(true);
+          tint("reloaded", false);
+          button("opCancel");
+          mark("通过集合选择同一壳面，继续后再次反向");
+          button("elementNormal");
+          set();
+          tint("reset", true);
+          readNormal(false);
+          check(visibleList("regionSets")->count() == 1, "repeat shell selection");
+          button("chooseSetOkCancel");
+          button("opDone");
+          mark("网格 → 方向 → 法向，检查另一入口");
+          meshDirections(true, flatId);
+          planarCamera(true);
+          tint("mesh", true);
+          click(surface, surface->rect().center());
+          wait(780);
+          doneTool();
+          tint("meshReverse", false);
+          readNormal(true);
+          mark("再次点选壳面反向，中键结束");
+          click(surface, surface->rect().center());
+          wait(720);
+          doneTool();
+          tint("meshRestore", true);
+          doneTool();
+          readNormal(false);
+          module_tabs_->setCurrentIndex(2);
+          wait(600);
+          planarCamera(true);
+          mark("复查正面，并验证退出时未修改模型");
+          auto rev = model_session_.revision();
+          queryDirections(true);
+          tint("checked", true);
+          button("opCancel");
+          check(rev == model_session_.revision() && page(flatId) == original,
+                "normal roundtrip");
+          qInfo("E07BN PASS brown and purple framebuffer, viewport and set, section basis, MCP, reload");
+          mcpCheck();
+          qInfo("part_ui_e07_shell_sides PASS");
+          return;
+        }
         mark("水平壳选择全局坐标系，核对默认法向轴三");
         openDirection();
         auto checked = [&](int a) {

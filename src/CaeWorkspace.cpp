@@ -160,6 +160,8 @@ class CaeWorkspace : public QObject {
       show();
       return;
     }
+    if (w->end_element_directions_)
+      w->end_element_directions_();
     if (w->end_mesh_controls_)
       w->end_mesh_controls_();
     if (w->end_mesh_verification_)

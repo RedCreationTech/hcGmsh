@@ -3197,6 +3197,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               update_command_availability();
               return;
             }
+            // A property selection (e.g. Material) can hide the part in the
+            // tree. Keep its displayed geometry when entering Mesh, instead
+            // of silently replacing it with the first mesh in the project.
+            QString meshOwner;
+            if (index == mesh_tab && viewer_ &&
+                (active_ui_context_.module_index == 1 || active_ui_context_.module_index == 2)) {
+              auto* parts = find_root_item("Parts");
+              const auto source = viewer_->current_file();
+              for (int n = 0; parts && !source.isEmpty() && n < parts->childCount(); ++n) {
+                auto* part = parts->child(n);
+                if (part->data(0, PropertyEditor::kParamsRole).toMap().value("mesh").toString() == source) {
+                  if (!meshOwner.isEmpty()) {
+                    meshOwner.clear();
+                    break;
+                  }
+                  meshOwner = part->data(0, PropertyEditor::kObjectIdRole).toString();
+                }
+              }
+            }
             remember_active_object_for_module(active_ui_context_.module_index);
             active_ui_context_.module_index = index;
             // 页签顺序: Sketch, Part, Property, Material, Section, Assembly,
@@ -3246,7 +3265,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
               stage_left_toolbar_->set_context(stage_context);
             }
             apply_toolbar_actions(index);
-            restore_active_object_for_module(index);
+            auto* part = meshOwner.isEmpty() ? nullptr :
+                model_tree_adapter_->item_for_id(core::ObjectId(meshOwner));
+            if (part && part->parent() == find_root_item("Parts")) {
+              const QScopedValueRollback<bool> sync(active_ui_context_.synchronizing, true);
+              model_tree_->setCurrentItem(part);
+              const auto mesh = part->data(0, PropertyEditor::kParamsRole).toMap()
+                                    .value("mesh").toString();
+              if (viewer_->current_file() != mesh)
+                viewer_->set_mesh_file(mesh);
+            } else {
+              restore_active_object_for_module(index);
+            }
             refresh_work_context();
             sync_active_ui_context();
             update_command_availability();
@@ -22371,6 +22401,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"part_ui_e07_axis_labels", [this, dir] { run_part_ui_contract(false, dir, 55); }, this});
   steps.append({"part_ui_e07_missing_wire", [this, dir] { run_part_ui_contract(false, dir, 56); }, this});
   steps.append({"part_ui_e07_missing_mixed", [this, dir] { run_part_ui_contract(false, dir, 57); }, this});
+  steps.append({"part_ui_e07_shell_sides", [this, dir] { run_part_ui_contract(false, dir, 58); }, this});
+  steps.append({"part_ui_e07_wire_arrows", [this, dir] { run_part_ui_contract(false, dir, 59); }, this});
   steps.append({"part_ui_e07_cone_poles", [this, dir] { run_part_ui_contract(false, dir, 52); }, this});
   steps.append({"part_ui_e07_trim_poles", [this, dir] { run_part_ui_contract(false, dir, 53); }, this});
   steps.append({"part_ui_e07_shell_datum", [this, dir] { run_part_ui_contract(false, dir, 50); }, this});

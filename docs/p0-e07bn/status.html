@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GMP-ISE · CAE 开发与验收进度 · E07BN</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1100px;padding:4vw 5vw;background:#f6f8f9;color:#1b3443;font:16px/1.65 system-ui,sans-serif}
+header{border-top:5px solid #127065;padding-top:1em}h1,h2{line-height:1.3;margin:.55em 0}h2{font-size:1.28rem;margin-top:1.7em}
+aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:12px}aside p{background:white;padding:1em;margin:0;border:1px solid #d4dfe4;border-radius:8px}
+b{display:block;font-size:1.65em;color:#096959;font-variant-numeric:tabular-nums}a{color:#005e93;text-underline-offset:3px}
+small,footer{color:#485e6b}section{display:grid;grid-template-columns:1fr 1.7fr 2fr;gap:1em;padding:.9em 0;border-top:1px solid #cddadf}
+li{padding:.32em}nav a{display:inline-block;margin:0 1.2em .55em 0}footer{margin-top:1em}
+@media(max-width:680px){section{grid-template-columns:1fr;gap:.35em}section span:before{content:'已验证 · ';color:#096959}section div:before{content:'待完善 · ';color:#934815}.head{display:none}}
+@media print{body{padding:0;background:white;font-size:11pt}section,li,aside{break-inside:avoid}h2{break-after:avoid}}
+</style>
+<header><small>GMP-ISE　/　2026-12-29　/　截至 E07BN</small>
+<h1>CAE 开发与验收进度</h1>
+<p>已有从草图、部件、网格到提交和读回结果的样例，可以开展客户试用。复杂工程的计算一致性、生产恢复和 Windows 与 Abaqus 双端交互仍需逐项验证。</p></header>
+<aside><p><b>25 / 25</b>客户任务已有实现记录</p><p><b>0 / 25</b>客户任务完整签收记录</p><p><b>452</b>本机通过的对照表行数</p><p><b>187</b>双端手册复核项</p></aside>
+<p><small>452 行的双端对照和签收栏均待填。187 项按操作组织，可覆盖多条记录。25 项按客户需求组织。三种口径不可相加。本机通过沿用各批当时的定向记录，本次仅复测 E07BN 两例。</small></p>
+<h2>七个方向还差什么</h2>
+<section class="head"><strong>范围</strong><strong>已有证据</strong><strong>待完善或补证据</strong></section>
+<section><strong>E01　实机验收</strong><span>提供 <a href="../E01-Windows与Abaqus双端验收.md">Windows 与 Abaqus 操作手册</a>及复核脚本。</span><div>同版双程序、两档缩放、中文路径、旧工程、入口和取消行为，记录双方录像与差异。</div></section>
+<section><strong>E02　草图与特征</strong><span>11 批。样条约束、支承面重选、放样和失败回滚。</span><div>密集相切、多解约束、极短曲段、空间导向与自由曲面重绑。</div></section>
+<section><strong>E03　属性与装配</strong><span>15 批。嵌套装配、跨实例引用和混合维度选区。</span><div>重合实例消歧，反复改形后集、接触面和载荷引用保持正确。</div></section>
+<section><strong>E04　网格</strong><span>32 批。曲边播种、分区扫掠、共节点、百万 QUAD4 文件回读。</span><div>混阶连接、多源扫掠过渡、质量阈值对照和百万级非结构网格性能。</div></section>
+<section><strong>E05　分析与载荷</strong><span>16 批。<a href="../p0-e05b/index.html">三步热膨胀</a>和<a href="../p0-e05c/index.html">集中力与力矩</a>已实算。</span><div>非线性状态传递、变幅载荷、接触与约束写入求解输入，复查反力和时程。</div></section>
+<section><strong>E06　作业与后处理</strong><span>53 批。帧切换、场值探查、坐标变换与显示组。部分用例采用模拟结果接口。</span><div>有许可的真实 ODB、积分点与铺层、生产断点续算和完整求解逐帧比对。</div></section>
+<section><strong>E07　工程与自动化</strong><span>66 批。<a href="../p0-e07d/index.html">双实例实算</a>、INP 编辑、MCP 原生建模、材料轴与<a href="index.html">壳梁方向</a>。</span><div>孤立网格法向、连接顺序与导出、复合材料、复杂 INP 往返、跨服务队列与授权。</div></section>
+<h2>建议优先验证的五件事</h2>
+<ol>
+<li>用客户 Windows 包重放一个真实工程，确认文字和图标完整，核对旧工程重开及 MCP 编辑权限。</li>
+<li>对同一模型反转壳法向、梁切向，逐项核对显示、网格连接、导出文件和求解方向。</li>
+<li>用客户载荷与接触实例复算，核对步间状态、反力平衡及关键点时程。</li>
+<li>比较完整求解和中断续算的各帧结果，用真实 ODB 复核场值、方向与截面点。</li>
+<li>对多实例客户模型改形、重划网格、保存重开，检查引用和材料指派，再做大模型性能测试。</li>
+</ol>
+<h2>AI 直接建模</h2>
+<p>当前 MCP 公布 54 项工具。可在当前工程<a href="../p0-e07ad/index.html">画狗骨头试样、拉伸并重开</a>。原生接口使用桌面建模逻辑，外部 Gmsh 模板用于另建算例。历史 48 例覆盖当时 45 项工具，新增接口分批验证。仍需在客户同版双程序上复核。</p>
+<p><small>本页可独立阅读。其余批次的录像和配套文档请在完整离线包中打开。</small></p><nav><a href="../CAE交互与MCP验收.html">验收总览</a><a href="../CAE交互改造剩余任务清单.md">25 项需求</a><a href="../CAE现有交互补齐清单.md">193 批记录与遗留</a><a href="../CAE手册交互实施清单.md">112 条手册对标</a><a href="../MCP跨AI会话使用手册.md">MCP 手册</a><a href="verification.md">本轮复测</a></nav>
+<footer>统计依据为仓库内各批验收记录及《CAE 下一阶段 Abaqus/CAE 交互优化清单》第三节。批次和手册条目存在交叉。尚无覆盖全部 Abaqus 功能的范围与权重，无法由此推算整体复刻百分比。</footer>
+</html>

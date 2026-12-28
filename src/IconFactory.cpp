@@ -482,6 +482,29 @@ QIcon get(const QString& key, Size size) {
   if (!g_awesome) {
     init();
   }
+  if (key == "stage_elementNormal" || key == "stage_elementTangent") {
+    QPixmap image(64, 64);
+    image.fill(Qt::transparent);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.scale(2, 2);
+    p.setPen(QPen(QColor("#523460"), 1.5));
+    if (key == "stage_elementNormal") {
+      p.setBrush(QColor("#bd713b"));
+      p.drawPolygon(QPolygonF{{2, 22}, {12, 15}, {30, 20}, {20, 28}});
+      p.translate(16, 20);
+      p.rotate(-90);
+    } else {
+      p.drawArc(QRectF(-6, 16, 44, 30), 42 * 16, 96 * 16);
+      p.translate(6, 12);
+    }
+    p.setPen(QPen(QColor("#008da8"), 3, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(0, 0, 16, 0);
+    p.drawLine(16, 0, 11, -5);
+    p.drawLine(16, 0, 11, 5);
+    p.end();
+    return QIcon(image);
+  }
   const auto png = pngOverrides().constFind(key);
   if (png != pngOverrides().constEnd()) {
     return QIcon(":/icons/abaqus/" + png.value());

@@ -1152,6 +1152,8 @@ class MeshControls final : public QObject {
       tell("请先结束当前操作");
       return;
     }
+    if (w->end_element_directions_)
+      w->end_element_directions_();
     if (w->end_mesh_verification_)
       w->end_mesh_verification_();
     if (w->end_display_group_)

@@ -1004,6 +1004,8 @@ class MeshVerification final : public QObject {
       tell("请先载入 Gmsh 的 .msh 网格");
       return;
     }
+    if (w->end_element_directions_)
+      w->end_element_directions_();
     if (w->end_mesh_controls_)
       w->end_mesh_controls_();
     if (w->end_display_group_)

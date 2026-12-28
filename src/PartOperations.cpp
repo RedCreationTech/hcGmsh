@@ -1,5 +1,6 @@
 #include "StageCommandIcon.h"
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+#include "CaeGeometry.h"
 #include "MachiningProfile.h"
 #include "InstanceBoundary.h"
 #include "PlasticEditor.h"
@@ -67,6 +68,9 @@
 #include <vtkDataSetMapper.h>
 #include <vtkExtractCells.h>
 #include <vtkProperty.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkPolyData.h>
+#include <vtkCellArray.h>
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkRenderer.h>
 #include <vtkUnstructuredGrid.h>
@@ -317,6 +321,28 @@ class PartOperations final : public QWidget {
   ShellRegions pieces;
   int regionDim = 3, replaceIndex = -1;
   bool orienting = false;
+  enum class ElementDisplay { Off, Shell, Axial, Beam };
+  ElementDisplay elementDisplay = ElementDisplay::Off;
+  bool directionSetMode = false;
+  void selectInViewport() {
+    directionSetMode = false;
+    dismiss();
+    sets->setText("集…");
+    selected.clear();
+    say("在视口中选择要反向的区域 · 中键反向 · 空选时中键结束");
+    update();
+  }
+  void rejectForm() {
+    if (elementDisplay != ElementDisplay::Off && phase == Assign && dialog)
+      selectInViewport();
+    else
+      cancel();
+  }
+  vtkSmartPointer<vtkUnstructuredGrid> directionGrid;
+  QList<vtkSmartPointer<vtkActor>> directionActors;
+  QList<QPair<vtkSmartPointer<vtkActor>, int>> hiddenActors;
+  QVector<int> shellFaceIndex;
+  qint64 directionRevision = -1;
   enum class PropertyQuery { Inactive, Sections, Materials, Beams };
   PropertyQuery propertyQuery = PropertyQuery::Inactive;
   QVariantList editingRecords;
@@ -396,7 +422,9 @@ class PartOperations final : public QWidget {
     datumList->setVisible(datumList->count());
     pickDatum->setVisible(datumList->count());
     sets->setVisible(p == Assign);
-    topology->setVisible(p == Assign && mixed());
+    sets->setText(elementDisplay != ElementDisplay::Off && directionSetMode
+                      ? "在视口中选择" : "集…");
+    topology->setVisible(p == Assign && mixed() && elementDisplay == ElementDisplay::Off);
     bool fragments = p == Assign && regionDim == 2 && !pieces.byGroup.isEmpty();
     shellScope->setVisible(fragments);
     if (fragments)
@@ -448,6 +476,17 @@ class PartOperations final : public QWidget {
   vtkSmartPointer<vtkActor> missingActor;
   int priorOffsetMode = 0;
   void cancel() {
+    if (elementDisplay != ElementDisplay::Off) {
+      directionSetMode = false;
+      elementDisplay = ElementDisplay::Off;
+      clearDirectionActors();
+      directionGrid = nullptr;
+      shellFaceIndex.clear();
+      for (const auto &[actor, visible] : std::as_const(hiddenActors))
+        actor->SetVisibility(visible);
+      hiddenActors.clear();
+      v->render_window_->Render();
+    }
     missingShapes.clear();
     if (missingActor) {
       v->renderer_->RemoveActor(missingActor);
@@ -493,7 +532,7 @@ class PartOperations final : public QWidget {
     marks.clear();
     phaseTo(Idle);
   }
-  bool load(bool forReplay = false, Row *explicitPart = nullptr,
+  bool load(bool allowNonSolid = false, Row *explicitPart = nullptr,
             bool meshProperty = false, bool present = true) {
     siteCache.clear();
     poleCache.clear();
@@ -567,7 +606,7 @@ class PartOperations final : public QWidget {
     if (regionDim != 3)
       TopExp::MapShapes(shape, regionDim == 2 ? TopAbs_FACE : TopAbs_EDGE,
                         regions);
-    if (!regionCount() || (!forReplay && regionDim != 3 &&
+    if (!regionCount() || (!allowNonSolid && regionDim != 3 &&
                            w->module_tabs_->currentIndex() != 2)) {
       say("所选部件没有可用实体");
       return false;
@@ -1001,6 +1040,10 @@ class PartOperations final : public QWidget {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     try {
+      if (elementDisplay != ElementDisplay::Off) {
+        paintElementDirections(p);
+        return;
+      }
       if (!missingShapes.isEmpty()) {
         p.setBrush(QColor(255, 68, 36, 75));
         for (const auto &region : missingShapes) {
@@ -1886,7 +1929,7 @@ class PartOperations final : public QWidget {
           const auto prior = representative.value(child);
           require(history.value(prior) == history.value(source),
                   "多个原壳片的截面指派或抑制状态不同，请先统一后再合并");
-          for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes"})
+          for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes", "shell_normal_reversed"})
             require(orientationValue(field, prior) == orientationValue(field, source),
                     "多个原壳片的材料方向或角度不同，请先统一后再合并");
         } else {
@@ -1957,7 +2000,7 @@ class PartOperations final : public QWidget {
         undo << patch(section, {{"block", before}});
       }
     }
-    for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes"}) {
+    for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes", "shell_normal_reversed"}) {
       const auto prior = data.value(field).toMap();
       if (prior.isEmpty())
         continue;
@@ -2446,7 +2489,7 @@ class PartOperations final : public QWidget {
       bool assigned = false;
       for (const auto &v : records())
         assigned |= pieces.names.contains(v.toMap().value("region").toString());
-      for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes"})
+      for (const auto &field : {"material_axes", "material_angles", "material_frames", "material_datums", "material_normal_axes", "shell_normal_reversed"})
         for (const auto &region : pieces.names)
           assigned |= orientationValue(field, region).isValid();
       if (assigned || (!split.names.isEmpty() && pieces.names.size() != split.names.size())) {
@@ -3592,6 +3635,14 @@ class PartOperations final : public QWidget {
               const auto map = data.value(field).toMap();
               return map.value(region, map.value(sheetNames[j]));
             };
+            const bool flipped = property("shell_normal_reversed").toBool();
+            item["shell_normal_reversed"] = flipped;
+            if (item["type"] == "plane") {
+              auto n = normal(TopoDS::Face(faces(i)));
+              if (flipped)
+                n.Reverse();
+              item["shell_normal"] = jsonXYZ(n);
+            }
             const auto axis = property("material_axes").toList();
             if (axis.size() == 3) {
               item["material_axis"] = QJsonArray::fromVariantList(axis);
@@ -3608,10 +3659,10 @@ class PartOperations final : public QWidget {
                 item["material_normal_axis"] = number;
               // A stale assignment must not hide other faces from a client.
               try {
-                if (number || !datum.isEmpty() || item["type"] != "plane") {
+                if (flipped || number || !datum.isEmpty() || item["type"] != "plane") {
                   const double angle = item["material_angle"].toDouble();
                   auto field = datumFrame(r, datum, number ? number : 3, angle);
-                  const auto points = shellSites(TopoDS::Face(faces(i)), field.varying());
+                  const auto points = shellSites(TopoDS::Face(faces(i)), field.varying(), flipped);
                   require(!points.isEmpty(), "壳面无有效内部采样点");
                   if (!datum.isEmpty()) {
                     require(number != 0, "基准坐标系缺少法向轴");
@@ -4949,7 +5000,7 @@ class PartOperations final : public QWidget {
     dialog = new QDialog(w, Qt::Tool);
     dialog->setWindowTitle(title);
     dialog->setWindowModality(Qt::NonModal);
-    connect(dialog, &QDialog::rejected, this, [this] { cancel(); });
+    connect(dialog, &QDialog::rejected, this, [this] { rejectForm(); });
     auto layout = new QFormLayout(dialog);
     auto head = new QLabel("<b>" + title + "</b>");
     layout->addRow(head);
@@ -4978,7 +5029,7 @@ class PartOperations final : public QWidget {
     error->setWordWrap(true);
     error->setStyleSheet("color:#ad341a;");
     layout->addRow(error);
-    connect(box, &QDialogButtonBox::rejected, this, [this] { cancel(); });
+    connect(box, &QDialogButtonBox::rejected, this, [this] { rejectForm(); });
     connect(box, &QDialogButtonBox::accepted, this, [this, callback, error] {
       safe(callback);
       if (dialog && dialog == error->window() && error->isVisible())
@@ -6297,6 +6348,11 @@ class PartOperations final : public QWidget {
           (w->module_tabs_->currentIndex() == 1 && root("Datums") &&
            root("Datums")->childCount()))
         update();
+    if (elementDisplay != ElementDisplay::Off && e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+      cancel();
+      return true;
+    }
     if (phase == Sketch || phase == Idle || phase == Inspect || phase == Limit)
       return false;
     if (e->type() == QEvent::KeyPress &&
@@ -7094,7 +7150,10 @@ class PartOperations final : public QWidget {
   };
   // A split face only occupies part of its UV bounds. Keep preview and
   // inspection on the retained face, even when a slot removed its UV center.
-  static QList<SurfaceSite> shellSites(const TopoDS_Face &face, bool multiple = false) {
+  static QList<SurfaceSite> shellSites(TopoDS_Face face, bool multiple = false,
+                                      bool flipped = false) {
+    if (flipped)
+      face.Reverse();
     BRepAdaptor_Surface s(face);
     if (!multiple && s.GetType() == GeomAbs_Plane) {
       auto point = center(face);
@@ -7147,7 +7206,8 @@ class PartOperations final : public QWidget {
   const QList<SurfaceSite> &sites(int i, bool multiple = false) const {
     const int key = multiple ? -i : i;
     if (!siteCache.contains(key))
-      siteCache.insert(key, shellSites(TopoDS::Face(regions(i)), multiple));
+      siteCache.insert(key, shellSites(TopoDS::Face(regions(i)), multiple,
+          orientationValue("shell_normal_reversed", groups.at(i - 1)).toBool()));
     const auto &points = siteCache.constFind(key).value();
     require(!points.isEmpty(), "找不到可用的壳面内部采样点，请复核几何");
     return points;
@@ -7161,6 +7221,8 @@ class PartOperations final : public QWidget {
                  double across = .5) const {
     if (regionDim == 2) {
       auto face = TopoDS::Face(regions(i));
+      if (orientationValue("shell_normal_reversed", groups.at(i - 1)).toBool())
+        face.Reverse();
       BRepAdaptor_Surface s(face);
       if (s.GetType() == GeomAbs_Plane) {
         pt = center(face);
@@ -7184,7 +7246,8 @@ class PartOperations final : public QWidget {
     c.D1(c.FirstParameter() +
              (c.LastParameter() - c.FirstParameter()) * fraction,
          pt, t);
-    if (e.Orientation() == TopAbs_REVERSED)
+    if ((e.Orientation() == TopAbs_REVERSED) !=
+        orientationValue("beam_tangent_reversed", groups.at(i - 1)).toBool())
       t.Reverse();
     return t.Normalized();
   }
@@ -7735,13 +7798,221 @@ class PartOperations final : public QWidget {
       featureMessage("已创建部件集合 " + edit.name + " · " + count);
     });
   }
+  void clearDirectionActors() {
+    for (const auto &actor : std::as_const(directionActors))
+      v->renderer_->RemoveActor(actor);
+    directionActors.clear();
+  }
+  // Use the CAD display tessellation, including interior trims. Reverse only
+  // the selected shell triangles, never the CAD face used for machining.
+  void shadeElementSides() {
+    vtkNew<vtkCellArray> shells, solidsOnly;
+    auto tags = directionGrid->GetCellData()->GetArray("entity_tag");
+    const auto flipped = dataOf(part())["shell_normal_reversed"].toMap();
+    vtkNew<vtkIdList> nodes;
+    for (vtkIdType k = 0; k < directionGrid->GetNumberOfCells(); ++k) {
+      if (directionGrid->GetCellType(k) != VTK_TRIANGLE)
+        continue;
+      const int i = shellFaceIndex.value(int(tags->GetTuple1(k)));
+      directionGrid->GetCellPoints(k, nodes);
+      vtkIdType ids[] = {nodes->GetId(0), nodes->GetId(1), nodes->GetId(2)};
+      if (i) {
+        const auto &name = groups.at(i - 1);
+        if (flipped.value(name, flipped.value(pieces.parent.value(name))).toBool())
+          std::swap(ids[1], ids[2]);
+        shells->InsertNextCell(3, ids);
+      } else {
+        solidsOnly->InsertNextCell(3, ids);
+      }
+    }
+    clearDirectionActors();
+    auto add = [&](vtkCellArray *cells, bool shell) {
+      if (!cells->GetNumberOfCells())
+        return;
+      vtkNew<vtkPolyData> surface;
+      surface->SetPoints(directionGrid->GetPoints());
+      surface->SetPolys(cells);
+      vtkNew<vtkPolyDataMapper> mapper;
+      mapper->SetInputData(surface);
+      auto actor = vtkSmartPointer<vtkActor>::New();
+      actor->SetMapper(mapper);
+      actor->PickableOff();
+      if (shell) {
+        actor->GetProperty()->LightingOff();
+        actor->GetProperty()->SetColor(.68, .34, .14);
+        vtkNew<vtkProperty> back;
+        back->LightingOff();
+        back->SetColor(.63, .26, .83);
+        actor->SetBackfaceProperty(back);
+      } else
+        actor->GetProperty()->SetColor(.72, .8, .88);
+      v->renderer_->AddActor(actor);
+      directionActors << actor;
+    };
+    add(solidsOnly, false);
+    add(shells, true);
+    v->render_window_->Render();
+  }
+  void paintElementDirections(QPainter &p) {
+    for (int i = 1; i <= regions.Extent(); ++i) {
+      const bool chosen = selected.contains(i);
+      const QColor line = chosen ? QColor("#ffaf18") : QColor("#ffff96");
+      if (elementDisplay == ElementDisplay::Shell) {
+        if (chosen || hover == i) {
+          p.setPen(QPen(line, 3));
+          p.drawPath(outline(TopoDS::Face(regions(i))));
+        }
+        continue;
+      }
+      const auto edge = TopoDS::Edge(regions(i));
+      if (chosen || hover == i) {
+        p.setPen(QPen(line, 5));
+        p.drawPolyline(projectedEdge(edge));
+      }
+      const bool axial = elementDisplay == ElementDisplay::Axial;
+      const bool reverse = axial &&
+          orientationValue("shell_normal_reversed", groups.at(i - 1)).toBool();
+      gp_Pnt pt;
+      auto t = tangent(i, pt);
+      if (axial) {
+        t = gp_Vec(-t.Y(), t.X(), 0);
+        if (reverse)
+          t.Reverse();
+      }
+      const auto a = project(pt);
+      QLineF shaft(a, project(pt.Translated(t * (.08 * span))));
+      p.setPen(QPen(QColor("#00ffff"), 2.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+      if (shaft.length() < 1.) {
+        p.drawEllipse(a, 5, 5);
+        auto view = v->renderer_->GetActiveCamera()->GetDirectionOfProjection();
+        if (t.Dot(gp_Vec(view[0], view[1], view[2])) < 0)
+          p.drawPoint(a);
+        else {
+          p.drawLine(a - QPointF(3, 3), a + QPointF(3, 3));
+          p.drawLine(a - QPointF(3, -3), a + QPointF(3, -3));
+        }
+        continue;
+      }
+      shaft.setLength(std::clamp(shaft.length(), 17., 44.));
+      if (!axial)
+        shaft.translate(a - shaft.center());
+      p.drawLine(shaft);
+      for (double d : {150., 210.})
+        p.drawLine(shaft.p2(), shaft.p2() + QLineF::fromPolar(9., shaft.angle() + d).p2());
+    }
+    if (dragStart) {
+      p.setPen(QPen(QColor("#fff59c"), 1.5, Qt::DashLine));
+      p.drawRect(QRectF(*dragStart, cursor).normalized());
+    }
+  }
+  void beginElementDirections(bool normals, bool edit) {
+    if (mixed())
+      selectDimension(2);
+    const bool axial = regionDim == 1 && dataOf(part())["modeling_space"] == "Axisymmetric";
+    require(normals ? (regionDim == 2 || axial) : (regionDim == 1 && !axial),
+            normals ? "请选择壳部件或轴对称线部件" : "请选择梁或桁架线部件");
+    require(!groups.isEmpty() && regions.Extent() == groups.size(), "请先恢复区域");
+    if (v->current_file() != dataOf(part())["mesh"].toString()) {
+      const auto dim = regionDim;
+      if (!load(true, part()))
+        return;
+      selectDimension(dim);
+    }
+    const auto rev = w->model_session_.revision();
+    if (regionDim == 2) {
+      CaeGeometry display;
+      CaeProgress progress;
+      const auto path = file;
+      const auto id = owner;
+      if (!progress.run(w, "壳单元法向", part()->text(0),
+                        [&] { display.read(path, progress, true); })) {
+        say(progress.stop ? QString("已取消") : progress.error);
+        return;
+      }
+      require(part() && owner == id && file == path && rev == w->model_session_.revision(),
+              "模型已改变，请重新查询");
+      TopTools_IndexedMapOfShape faces;
+      TopExp::MapShapes(shape, TopAbs_FACE, faces);
+      require(display.faces == faces.Extent(), "面编号已变化，请重新载入");
+      shellFaceIndex.fill(0, display.faces + 1);
+      for (int i = 1; i <= regions.Extent(); ++i) {
+        const auto at = faces.FindIndex(regions(i));
+        require(at > 0, "无法定位壳面");
+        shellFaceIndex[at] = i;
+      }
+      directionGrid = display.grid;
+      elementDisplay = ElementDisplay::Shell;
+      for (auto actor : {v->actor_, v->part_edges_, v->nodes_actor_, v->outline_actor_}) {
+        if (actor) {
+          hiddenActors.append({actor, actor->GetVisibility()});
+          actor->VisibilityOff();
+        }
+      }
+      shadeElementSides();
+    } else
+      elementDisplay = axial ? ElementDisplay::Axial : ElementDisplay::Beam;
+    directionRevision = rev;
+    phaseTo(edit ? Assign : Inspect,
+            edit ? "选择要反向的区域 · 中键反向 · 无选择时中键结束"
+                 : (regionDim == 2 ? "壳单元法向 · 棕色为正面，紫色为背面 · Esc 退出"
+                                   : axial ? "青色箭头表示轴对称壳法向 · Esc 退出"
+                                           : "青色箭头表示梁单元切向 · Esc 退出"));
+    parentWidget()->setFocus(Qt::OtherFocusReason);
+  }
+  void reverseElements() {
+    require(part() && dataOf(part())["brep"] == file &&
+                directionRevision == w->model_session_.revision(),
+            "模型已改变，请退出后重新选择");
+    const bool beam = elementDisplay == ElementDisplay::Beam;
+    const QString field = beam ? "beam_tangent_reversed" : "shell_normal_reversed";
+    auto state = dataOf(part())[field].toMap();
+    QStringList flipped;
+    for (int i = 1; i <= groups.size(); ++i) {
+      if (!selected.contains(i))
+        continue;
+      const auto &name = groups.at(i - 1);
+      const bool parent = state.value(pieces.parent.value(name)).toBool();
+      if (state.value(name, parent).toBool() == parent)
+        state[name] = !parent;
+      else
+        state.remove(name);
+      flipped << name;
+    }
+    require(!flipped.isEmpty(), "请选择有效区域");
+    auto result = w->apply_model_edits({patch(part(), {{field, state}})}, ModelSession::Draft);
+    require(result.ok, result.error);
+    directionRevision = w->model_session_.revision();
+    selected.clear();
+    siteCache.clear();
+    dismiss();
+    if (elementDisplay == ElementDisplay::Shell)
+      shadeElementSides();
+    featureMessage((beam ? QString("反转单元切向 · ") : QString("反转单元法向 · ")) +
+                   flipped.join(", "));
+    phaseTo(Assign, "继续选择要反向的区域 · 无选择时中键或“完成”结束");
+    if (directionSetMode)
+      chooseSet();
+  }
   void propertyQueryDialog() {
     auto layout = form("查询");
     auto list = new QListWidget;
+    auto general = new QListWidget;
+    general->setObjectName("generalDirections");
+    general->addItems({"壳单元法向", "梁单元切向"});
+    general->setFixedHeight(general->sizeHintForRow(0) * general->count() +
+                            2 * general->frameWidth());
+    layout->addRow("常规查询", general);
+    auto show = [this, general](QListWidgetItem *row) {
+      if (general->isVisible())
+        safe([&] { start(general->row(row) ? "queryTangents" : "queryNormals"); });
+    };
+    connect(general, &QListWidget::itemClicked, this, show);
+    connect(general, &QListWidget::itemActivated, this, show);
     list->setObjectName("propertyQueries");
     list->addItems({"截面指派", "材料方向", "梁方向", "缺失截面的区域"});
     list->setFixedHeight(list->sizeHintForRow(0) * list->count() + 2 * list->frameWidth());
     layout->addRow("属性模块查询", list);
+    layout->setRowVisible(list, w->module_tabs_->currentIndex() == 2);
     auto close = new QPushButton("关闭");
     close->setObjectName("propertyQueryClose");
     layout->addRow(close);
@@ -8555,6 +8826,17 @@ class PartOperations final : public QWidget {
     }
     if (phase != Cells && phase != Assign)
       return;
+    if (phase == Assign && elementDisplay != ElementDisplay::Off) {
+      if (directionSetMode && selected.isEmpty()) {
+        selectInViewport();
+        return;
+      }
+      if (selected.isEmpty())
+        cancel();
+      else
+        reverseElements();
+      return;
+    }
     require(!selected.isEmpty(), "请至少选择一个区域");
     if (phase == Cells && shellSelection) {
       QStringList targets;
@@ -8615,6 +8897,10 @@ class PartOperations final : public QWidget {
     accept(l, "assignOk", [=] { assignTo(c->currentText()); });
   }
   void chooseSet() {
+    if (elementDisplay != ElementDisplay::Off) {
+      directionSetMode = true;
+      sets->setText("在视口中选择");
+    }
     auto l = form("选择区域");
     auto list = new QListWidget;
     list->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -8725,7 +9011,7 @@ class PartOperations final : public QWidget {
       }
       require(!selected.empty(), "请选择区域");
       completeSelection();
-    });
+    }, elementDisplay == ElementDisplay::Off ? "确定" : "继续…");
   }
   bool mixed() const {
     return solids.Extent() &&
@@ -9209,6 +9495,20 @@ class PartOperations final : public QWidget {
       sectionDialog();
       return;
     }
+    if (id == "queryTangents" || id == "queryNormals" ||
+        id == "elementNormal" || id == "elementTangent") {
+      require(!w->active_ui_context_.mesh_running && !w->active_ui_context_.job_running,
+              "请先结束网格或作业操作");
+      if (w->module_tabs_->currentIndex() == 9) {
+        if (w->end_mesh_controls_) w->end_mesh_controls_();
+        if (w->end_mesh_verification_) w->end_mesh_verification_();
+      }
+      if (w->end_display_group_) w->end_display_group_();
+      if (load(true, nullptr, false, false))
+        beginElementDirections(id == "queryNormals" || id == "elementNormal",
+                               id.startsWith("element"));
+      return;
+    }
     if (!load(false, nullptr,
               id == "sectionManager" || id == "assignSection" || id == "queryMissing" ||
                   id == "previewInput"))
@@ -9466,7 +9766,12 @@ public:
       }
       split();
     });
-    sets = button("chooseSets", "集…", [this] { chooseSet(); });
+    sets = button("chooseSets", "集…", [this] {
+      if (directionSetMode)
+        selectInViewport();
+      else
+        chooseSet();
+    });
     done = button("opDone", "完成", [this] { completeSelection(); });
     shapeMenu = w->menuBar()->addMenu("形状");
     matMenu = w->menuBar()->addMenu("材料");
@@ -9520,10 +9825,27 @@ public:
         ->setObjectName("cutExtrude");
     variants(cutMenu, "cut");
     auto toolsMenu = w->findChild<QMenu *>("toolsMenu");
+    auto mesh = w->findChild<QMenu *>("meshMenu");
+    auto orientationMenu = mesh->addMenu("方向");
+    orientationMenu->setObjectName("meshOrientation");
+    for (bool normal : {true, false}) {
+      auto action = orientationMenu->addAction(normal ? "法向" : "切向");
+      action->setObjectName(normal ? "meshElementNormal" : "meshElementTangent");
+      action->setIcon(icons::toolbar(normal ? "stage_elementNormal" : "stage_elementTangent"));
+      connect(action, &QAction::triggered, this, [this, normal] {
+        safe([&] { start(normal ? "elementNormal" : "elementTangent"); });
+      });
+    }
+    w->end_element_directions_ = [this] {
+      if (elementDisplay != ElementDisplay::Off)
+        cancel();
+    };
+    connect(v, &VtkViewer::viewportSourceChanging, this, w->end_element_directions_);
     auto query = toolsMenu->addAction("查询…");
     query->setObjectName("propertyQueryAction");
     connect(query, &QAction::triggered, this, [this] {
-      if (w->module_tabs_->currentIndex() != 2 || w->active_sketch_doc_)
+      const int tab = w->module_tabs_->currentIndex();
+      if ((tab != 2 && tab != 9) || w->active_sketch_doc_)
         return;
       cancel();
       propertyQueryDialog();
@@ -9544,6 +9866,8 @@ public:
     command(secMenu, "指派管理器…", "sectionManager", true, "管理");
     command(assignMenu, "材料方向…", "materialOrientation", true, "局部");
     command(assignMenu, "梁截面方向…", "beamOrientation", true, "方向");
+    command(assignMenu, "单元法向", "elementNormal", true, "法向");
+    command(assignMenu, "单元切向", "elementTangent", true, "切向");
     command(assignMenu, "属性关键字…", "previewInput", true, "输入");
     auto notice = new QWidget;
     summaryBar = notice;
@@ -9653,8 +9977,9 @@ public:
     };
     connect(w->action_undo_, &QAction::triggered, this,
             [this] { safe([&] { undoCreation(); }); });
-    auto context = [this, notice, features, query](int tab) {
-      query->setVisible(tab == 2);
+    auto context = [this, notice, features, query, orientationMenu](int tab) {
+      query->setVisible(tab == 2 || tab == 9);
+      orientationMenu->menuAction()->setVisible(tab == 9);
       features->menuAction()->setVisible(tab == 1);
       if (phase != Sketch)
         cancel();

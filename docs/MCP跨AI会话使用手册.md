@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-28 · E07BM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E07BN · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -289,6 +289,15 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 - 在桌面的属性模块选择“工具 → 查询 → 缺失截面的区域”。可以勾选保存并改名。该操作保存当时的区域，后续补齐截面不会清空集合。未新增写集合的 MCP 工具。
 - 用 `cae_session_get` 校验工程和模型。用 `cae_model_read` 分别读取 `Selections`、`Parts`、`Sections`。确认读取前后模型版本相同。在 `Selections` 中筛选 `params.type=PartSet`，按 `part_id` 匹配部件的 `object_id`。读取 `part_regions` 的键 `1`、`2`、`3`，分别对应边、面、体。各键只在包含该维度成员时出现。切分后的壳片存几何引用，按指派中的 `shell_ref` 匹配，不按显示次序推断。
 - 对每个区域按顺序取最后一条未抑制的 `section_assignments`，确认 `section_id` 存在且截面维度匹配。缺少材料、方向或求解参数需另行检查。旧工程如果只有截面的 `block` 映射，需结合桌面查询复核。参见 [Repair 建集](p0-e07bm/index.html#E07BM-15) 和 [修复后重开](p0-e07bm/index.html#E07BM-21)。
+
+**核对壳单元法向和梁单元切向（E07BN）**
+
+> 只读检查当前部件的单元方向。列出每片壳的几何法向、生效的单元法向和材料方向。按边标出梁切向或轴对称法向是否反转。说明哪些信息还需要在视口或求解输入中核对。
+
+- 先用 `cae_session_get` 核对会话。通过 `cae_model_read` 读取 Parts。沿用同一工程、模型和版本，比较编辑前后两份返回值。单元反向由桌面完成。
+- 对壳使用 `cae_part_faces`，按 `shell_region` 对照。`normal` 是平面几何法向，供定位和面上加工使用。`shell_normal_reversed` 描述是否反向，平壳的 `shell_normal` 为当前有效单元法向。曲面结合 `material_samples[].normal` 核对局部值，未返回采样时不要假定为固定向量。示例的第一材料轴不变，第二材料轴随法向反转。参见[平壳复测](p0-e07bn/index.html#E07BN-07)。
+- 对线部件，按 `region_groups` 的区域名查 `beam_tangent_reversed`。值为 true 时切向与原几何边相反，未设置则沿原始方向。`beam_axes` 仍是近似 n₁。轴对称线的单元法向标志存放在 `shell_normal_reversed`。若未取得有向几何，不能只凭布尔值断言绝对方向。见[梁切向和局部轴](p0-e07bn/index.html#E07BN-13)。这些字段不能证明求解网格节点顺序已经改变。
+
 
 
 

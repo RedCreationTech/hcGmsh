@@ -1,0 +1,62 @@
+part_ui_e07_shell_sides
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+E07BN PASS brown and purple framebuffer, viewport and set, section basis, MCP, reload
+MCP 只读自测通过 · 握手、工具清单、会话和 6 个对象一致 · 版本 11
+part_ui_e07_shell_sides PASS
+part_ui_e07_wire_arrows
+R19 PASS legacy shell migrated into a separate mesh, original unchanged
+E07BN PASS beam tangent pixels, local axes, repeated selection, reload and axial normal
+MCP 只读自测通过 · 握手、工具清单、会话和 13 个对象一致 · 版本 14
+part_ui_e07_wire_arrows PASS
+E07BN PASS stdio 2025-03-26 54 tools
+E07BN PASS axis on draw, edit and revolve
+E07BN PASS construction_line on draw and axis_entity_id on revolve
+E07BN PASS keep_changes_for advertises failure details and exact IDs
+E07BN PASS machining parent IDs advertised
+E07BN PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E07BN PASS pitch, flip_pitch, normal_to_path optional
+E07BN PASS optional shape Solid/Shell
+E07BN PASS cae_part_machine supports revolve, shell and 6 optional controls
+E07BN PASS mixed face groups and shell area advertised
+E07BN PASS optional allow_shell_split and shell_face_count
+E07BN PASS stdio face identity, effective section and change map advertised
+E07BN PASS stdio regeneration shell region list and migration map advertised
+E07BN PASS shell conflict rule advertised
+E07BN PASS reference axis, additional rotation and linked feature advertised
+E07BN PASS pure shell query, normal and projected directions advertised
+E07BN PASS curved shell reference samples, local axes and material_error advertised
+E07BN PASS cell orientation, datum, rotation and material diagnostics advertised
+E07BN PASS three datum system types and defining axes advertised
+E07BN PASS optional material_probe accepts 1 to 32 triples on read only
+E07BN PASS shell datum link, system and varying reference axes advertised
+E07BN PASS face-level polar contacts and segment endpoints advertised
+E07BN PASS effective shell normal and original geometry advertised
+E07BN shell normal Z 1 material second -0.500000 0.866025
+E07BN shell tint front #ad5724
+E07BN shell tint back #a142d4
+E07BN shell tint reverse #a142d4
+E07BN shell normal Z -1 material second 0.500000 -0.866025
+E07BN shell normal Z -1 material second 0.500000 -0.866025
+E07BN shell tint reloaded #a142d4
+E07BN shell tint reset #ad5724
+E07BN shell normal Z 1 material second -0.500000 0.866025
+E07BN shell tint mesh #ad5724
+E07BN shell tint meshReverse #a142d4
+E07BN shell normal Z -1 material second 0.500000 -0.866025
+E07BN shell tint meshRestore #ad5724
+E07BN shell normal Z 1 material second -0.500000 0.866025
+E07BN shell tint checked #ad5724
+E07BN ink initial QPointF(306.929,266.285) 351 184
+E07BN ink initial QPointF(451.5,63.8864) 182 349
+E07BN ink single QPointF(306.929,266.285) 189 347
+E07BN ink single QPointF(451.5,63.8864) 182 349
+E07BN ink both QPointF(306.929,266.285) 189 347
+E07BN ink both QPointF(451.5,63.8864) 343 188
+E07BN ink reloaded QPointF(306.929,266.285) 189 347
+E07BN ink reloaded QPointF(451.5,63.8864) 343 188
+E07BN ink reset QPointF(306.929,266.285) 351 184
+E07BN ink reset QPointF(451.5,63.8864) 182 349
+E07BN ink axial QPointF(451.5,194) 0 506
+E07BN ink axialReverse QPointF(451.5,194) 508 2
