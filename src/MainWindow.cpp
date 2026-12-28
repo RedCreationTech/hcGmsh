@@ -22414,6 +22414,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"cae_ui_e05_selection_shapes", [this, dir] { run_cae_contract(dir, 24); }, this});
   steps.append({"cae_ui_e05_selection_depth", [this, dir] { run_cae_contract(dir, 25); }, this});
   steps.append({"cae_ui_e05_tet10_nodes", [this, dir] { run_cae_contract(dir, 26); }, this});
+  steps.append({"cae_ui_e04_partial_rims", [this, dir] { run_cae_contract(dir, 100); }, this});
   steps.append({"cae_ui_e04_curved_fan", [this, dir] { run_cae_contract(dir, 99); }, this});
   steps.append({"cae_ui_e04_feature_edges", [this, dir] { run_cae_contract(dir, 98); }, this});
   steps.append({"cae_ui_e05_hex20_nodes", [this, dir] { run_cae_contract(dir, 27); }, this});

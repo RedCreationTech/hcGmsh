@@ -68,7 +68,8 @@
 | A62 | P1 [指定扫掠路径](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnattributessweeppath.htm) · [种子约束](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-mgnseedconstraintedge.htm) | 按区确认或翻转路径，对照分段与约束。扩展项单独核对弧长方向、指定位置和非等距分层。 | [E04U 复测](p0-e04u/verification.md) · 双孔五层、重开与三种冲突通过，分段孔见 A63，双端待核 |
 | A63 | P1 [播种选区](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-mgnconcseedtowhat.htm) · [按角度选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 在提示区选边或面，按角度沿相邻几何扩选，转角达到阈值时停止。 | [E04V 复测](p0-e04v/verification.md) · 四段圆弧与椭圆弧、四片孔壁、0° 与 90° 通过，网格特征边见 A64，双端待核 |
 | A64 | P1 [按角度和按特征边选择](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 先输入角度，再点单元边或节点。核对夹角严格大于阈值、相交截断及逐个加减选。 | [E04W 复测](p0-e04w/verification.md) · 二次六面体直棱与共面接缝通过，曲面与四面共边见 A65，双端待核 |
-| A65 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 曲面公共边分别比较按角度和特征边判据。多面共边或重合实例时检查提示、旧选区和区域归属。 | [E04X 复测](p0-e04x/verification.md) · 曲面九点采样为本项目实现。实测 14.036° 阈值、实例消歧和四面共边，双端待核 |
+| A65 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 曲面公共边分别比较按角度和特征边判据。多面共边或重合实例时检查提示、旧选区和区域归属。 | [E04X 复测](p0-e04x/verification.md) · 当时使用九点采样，后续改动见 A66。实测 14.036° 阈值、实例消歧和四面共边，双端待核 |
+| A66 | P1 [按角度与特征边扩选](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-picbyangle.htm) | 比较接缝峰值两侧的阈值，点选两个实例的重合段及外露段。 | [E04Y 复测](p0-e04y/verification.md) · 二次曲面的转角上界细分与局部重合提示为本项目实现。双端待核 |
 
 ## 后续核验范围
 

@@ -1,0 +1,12 @@
+cae_ui_e04_partial_rims
+E04Y PASS 26.4/26.6 faces and ridge, partial overlap from both sides, exposed rim
+E04Y PASS blocked node and segment, 23 24 29 vs 37 40 48 56 62, RIGHT.BODY -40 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+cae_ui_e04_partial_rims PASS
+E04Y PASS old nine samples 26.28460418 deg, peak 26.56505118 at y=0.875
+E04Y PASS long edge [23, 24, 29] RIGHT.BODY [37, 40, 48, 56, 62] CF3 total -40 N (input only)
+cae_ui_e04_curved_fan
+E04X PASS at 14 and 14.1 deg, surface IDs 1 then 1 2 3, feature 1 2, nonmanifold stop
+E04X PASS coincident labels 35 36 41 vs 96 97 102, branch, 8 and 18 nodes, LEFT.BODY, 7 points -56 N and reload
+MCP 只读自测通过 · 握手、工具清单、会话和 8 个对象一致 · 版本 1
+cae_ui_e04_curved_fan PASS

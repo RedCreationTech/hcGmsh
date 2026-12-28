@@ -300,7 +300,7 @@ public:
       return;
     auto tag = candidates.at(current).tag;
     clearChoice();
-    applyNode(tag, field, message);
+    applyNode(tag, field, message, true);
   }
   void setPrompt(QWidget *row, QComboBox *mode, QDoubleSpinBox *limit) {
     prompt = row;
@@ -603,7 +603,8 @@ public:
   }
 
 private:
-  void applyNode(qint64 tag, QLineEdit *field, QString &message) {
+  void applyNode(qint64 tag, QLineEdit *field, QString &message,
+                 bool confirmed = false) {
     const int m = method ? method->currentIndex() : 0;
     if (!m) {
       applyHits({tag}, field, message);
@@ -612,7 +613,7 @@ private:
     if (!surface)
       surface = std::make_unique<MeshSurfaceSelection>(mesh, physicalTags);
     const auto result = surface->fromNode(mesh, ids.value(tag, -1), m == 2,
-                                          angle->value(), direction);
+                                          angle->value(), direction, confirmed);
     applyExpansion(result, field, message);
   }
   void applyExpansion(const MeshSurfaceSelection::Selection &result,

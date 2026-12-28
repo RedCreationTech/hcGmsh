@@ -4,6 +4,7 @@
 #include <QList>
 #include <QSet>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -16,7 +17,7 @@
 #include <vtkMath.h>
 #include <vtkNew.h>
 #include <vtkProperty.h>
-#include <vtkStaticPointLocator.h>
+#include <vtkStaticCellLocator.h>
 #include <vtkUnstructuredGrid.h>
 
 namespace gmp {
@@ -99,32 +100,100 @@ class MeshSurfaceSelection {
     auto cell = mesh->GetCell(f.cell);
     return f.local < 0 ? cell : cell->GetFace(f.local);
   }
-  // A quadratic edge may be tangent at its midpoint but sharply folded
-  // elsewhere. Sample endpoints and interior, and use the largest turn
-  // for both stopping a face selection and identifying a feature edge.
+  // Along a linear/quadratic triangle or quadrilateral edge the unnormalized
+  // normal is cubic at most (a linear tangent crossed with a quadratic one).
+  // Interpolate in the Bernstein basis so subdivision bounds the entire turn.
+  using Normals = std::array<Direction, 4>;
+  static Normals normals(vtkCell *face, const Nodes &nodes) {
+    Normals n;
+    for (int i = 0; i <= 3; ++i)
+      n[i] = normal(face, nodes, i / 3.);
+    for (int j = 0; j < 3; ++j) {
+      const double a = n[0].v[j], b = n[1].v[j], c = n[2].v[j], d = n[3].v[j];
+      n[1].v[j] = (-5 * a + 18 * b - 9 * c + 2 * d) / 6;
+      n[2].v[j] = (2 * a - 9 * b + 18 * c - 5 * d) / 6;
+    }
+    return n;
+  }
+  struct Turn {
+    Direction cross;
+    double dot = 0;
+    double angle() const {
+      const double norm = vtkMath::Norm(cross.v);
+      if (!std::isfinite(norm) || !std::isfinite(dot) || (!norm && !dot))
+        return -1;
+      return vtkMath::DegreesFromRadians(std::atan2(norm, dot));
+    }
+  };
+  using Turns = std::array<Turn, 7>;
+  static constexpr double eps = 1.e-7;
+  static double peak(Turns t, double best, int depth = 0) {
+    const double left = t.front().angle(), right = t.back().angle();
+    if (left < 0 || right < 0)
+      return -1;
+    best = std::max({best, left, right});
+    // Thresholds stop at 90 degrees. For positive dot products the ratio
+    // |cross| / dot cannot exceed the largest control ratio (convexity).
+    if (best > 90 + eps)
+      return best;
+    double bound = 0;
+    double minDot = 0;
+    for (const auto &v : t) {
+      minDot = std::min(minDot, v.dot);
+      bound = std::max(bound, v.angle());
+    }
+    // For a negative dot, bound |cross| from below instead. This also
+    // terminates on constant right angles with roundoff on either side.
+    if (minDot < 0) {
+      Direction axis = t.front().cross;
+      double lower = vtkMath::Normalize(axis.v);
+      for (const auto &v : t)
+        lower = std::min(lower, vtkMath::Dot(axis.v, v.cross.v));
+      bound = lower <= 0
+                  ? 180
+                  : vtkMath::DegreesFromRadians(std::atan2(lower, minDot));
+    }
+    if (bound <= best + eps * .1 || (best >= 90 - eps && bound <= 90 + eps) ||
+        depth == 24)
+      return best;
+    Turns second;
+    second[6] = t[6];
+    for (int i = 1; i <= 6; ++i) {
+      for (int k = 6; k >= i; --k) {
+        t[k].dot = .5 * (t[k].dot + t[k - 1].dot);
+        for (int j = 0; j < 3; ++j)
+          t[k].cross.v[j] = .5 * (t[k].cross.v[j] + t[k - 1].cross.v[j]);
+      }
+      second[6 - i] = t[6];
+    }
+    best = peak(t, best, depth + 1);
+    return best < 0 ? -1 : peak(second, best, depth + 1);
+  }
   double edgeFold(vtkUnstructuredGrid *mesh, const Edge &e) const {
     if (e.faces.size() != 2)
       return -1;
-    constexpr int intervals = 8;
     if (faces[e.faces[0]].nodes.size() == 3 &&
         faces[e.faces[1]].nodes.size() == 3) {
       const auto n = normal(part(mesh, faces[e.faces[0]]), e.nodes, .5);
       return n.angle(normal(part(mesh, faces[e.faces[1]]), e.nodes, .5));
     }
-    auto a = part(mesh, faces[e.faces[0]]);
-    Direction first[intervals + 1];
-    for (int i = 0; i <= intervals; ++i)
-      first[i] = normal(a, e.nodes, double(i) / intervals);
-    // GetCell may recycle its internal storage. Finish using a before b.
-    auto b = part(mesh, faces[e.faces[1]]);
-    double angle = 0;
-    for (int i = 0; i <= intervals; ++i) {
-      auto value = first[i].angle(normal(b, e.nodes, double(i) / intervals));
-      if (value < 0 || !std::isfinite(value))
-        return -1;
-      angle = std::max(angle, value);
-    }
-    return angle;
+    // GetCell can recycle storage. Finish each side before fetching the next.
+    const auto a = normals(part(mesh, faces[e.faces[0]]), e.nodes);
+    const auto b = normals(part(mesh, faces[e.faces[1]]), e.nodes);
+    // Product of two cubic Bernstein polynomials has degree six.
+    constexpr int cubic[] = {1, 3, 3, 1}, sextic[] = {1, 6, 15, 20, 15, 6, 1};
+    Turns t{};
+    for (int i = 0; i <= 3; ++i)
+      for (int j = 0; j <= 3; ++j) {
+        const double w = double(cubic[i] * cubic[j]) / sextic[i + j];
+        auto &v = t[i + j];
+        v.dot += w * vtkMath::Dot(a[i].v, b[j].v);
+        double cross[3];
+        vtkMath::Cross(a[i].v, b[j].v, cross);
+        for (int k = 0; k < 3; ++k)
+          v.cross.v[k] += w * cross[k];
+      }
+    return peak(t, 0);
   }
   Direction outgoing(vtkUnstructuredGrid *mesh, int index, Id vertex) const {
     const auto &p = edges[index].nodes;
@@ -140,48 +209,119 @@ class MeshSurfaceSelection {
     }
     return d;
   }
-  // A segment hit has no node candidate dialog. Detect other complete
-  // edges at the same position, without joining their topology. Restrict
-  // the search to the same graph as the chosen region.
-  mutable vtkSmartPointer<vtkStaticPointLocator> locator;
-  bool coincident(vtkUnstructuredGrid *mesh, int index) const {
+  // Parabolic arc in the form p(t) = origin + chord*t + bend*t*(1-t).
+  struct Arc {
+    Direction origin, chord, bend;
+    Arc(vtkUnstructuredGrid *mesh, const Nodes &n) {
+      mesh->GetPoint(n[0], origin.v);
+      double end[3];
+      mesh->GetPoint(n[1], end);
+      vtkMath::Subtract(end, origin.v, chord.v);
+      if (n.size() == 3) {
+        double m[3];
+        mesh->GetPoint(n[2], m);
+        for (int j = 0; j < 3; ++j)
+          bend.v[j] = 4 * (m[j] - origin.v[j]) - 2 * chord.v[j];
+      }
+    }
+    Direction point(double t) const {
+      Direction p;
+      for (int j = 0; j < 3; ++j)
+        p.v[j] = origin.v[j] + t * (chord.v[j] + (1 - t) * bend.v[j]);
+      return p;
+    }
+    // Project onto a direction perpendicular to bend, so the parameter
+    // varies linearly even on a reversed or differently partitioned arc.
+    bool overlaps(const Arc &other, double hit, double tol) const {
+      Direction axis = chord;
+      double bendLength = vtkMath::Norm(bend.v);
+      if (bendLength > tol) {
+        const double ratio =
+            vtkMath::Dot(chord.v, bend.v) / (bendLength * bendLength);
+        for (int j = 0; j < 3; ++j)
+          axis.v[j] -= ratio * bend.v[j];
+      }
+      const bool straight = bendLength <= tol || vtkMath::Norm(axis.v) <= tol;
+      if (straight)
+        axis = chord;
+      const auto length = vtkMath::Normalize(axis.v);
+      if (length <= tol)
+        return false;
+      auto project = [&](const Direction &p) {
+        double d[3];
+        vtkMath::Subtract(p.v, origin.v, d);
+        return vtkMath::Dot(d, axis.v) / length;
+      };
+      const double a = project(other.origin), b = project(other.point(1));
+      const double low = std::max(0., std::min(a, b)),
+                   high = std::min(1., std::max(a, b));
+      const double t = straight ? project(point(hit)) : hit;
+      if (high - low <= tol / length || t < low - tol / length ||
+          t > high + tol / length)
+        return false;
+      // Three matching positions prove equality of quadratic polynomials
+      // under affine reparameterization. For a line only collinearity matters.
+      for (double u : {0., .5, 1.}) {
+        auto p = other.point(u);
+        auto expected = point(a + (b - a) * u);
+        if (straight) {
+          const double s = project(p);
+          for (int j = 0; j < 3; ++j)
+            expected.v[j] = origin.v[j] + s * chord.v[j];
+        }
+        if (vtkMath::Distance2BetweenPoints(p.v, expected.v) > tol * tol)
+          return false;
+      }
+      return true;
+    }
+  };
+  // Use the convex hull of the Bezier controls for broad-phase bounds.
+  // Nodal bounds alone can miss a curved edge between its three nodes.
+  mutable vtkSmartPointer<vtkStaticCellLocator> locator;
+  bool coincident(vtkUnstructuredGrid *mesh, int index, double t) const {
     if (index < 0)
       return false;
-    const auto &n = edges[index].nodes;
-    double anchor[3], end[3];
-    mesh->GetPoint(n[0], anchor);
-    mesh->GetPoint(n[1], end);
-    const double tol2 = vtkMath::Distance2BetweenPoints(anchor, end) * 1.e-20;
     if (!locator) {
-      locator = vtkSmartPointer<vtkStaticPointLocator>::New();
-      locator->SetDataSet(mesh);
+      vtkNew<vtkUnstructuredGrid> hulls;
+      vtkNew<vtkPoints> points;
+      points->SetDataTypeToDouble();
+      hulls->SetPoints(points);
+      hulls->Allocate(edges.size());
+      for (const auto &e : edges) {
+        Arc arc(mesh, e.nodes);
+        auto control = arc.point(.5);
+        for (int j = 0; j < 3; ++j)
+          control.v[j] += .25 * arc.bend.v[j];
+        Id path[] = {points->InsertNextPoint(arc.origin.v),
+                     points->InsertNextPoint(control.v),
+                     points->InsertNextPoint(arc.point(1).v)};
+        hulls->InsertNextCell(VTK_POLY_LINE, 3, path);
+      }
+      locator = vtkSmartPointer<vtkStaticCellLocator>::New();
+      locator->SetDataSet(hulls);
       locator->BuildLocator();
     }
+    const Arc source(mesh, edges[index].nodes);
+    const double tol = vtkMath::Norm(source.chord.v) * 1.e-9;
+    const auto p = source.point(t);
+    double bounds[6];
+    for (int j = 0; j < 3; ++j) {
+      bounds[2 * j] = p.v[j] - tol;
+      bounds[2 * j + 1] = p.v[j] + tol;
+    }
     vtkNew<vtkIdList> candidates;
-    locator->FindPointsWithinRadius(std::sqrt(tol2), anchor, candidates);
-    auto same = [&](Id a, Id b) {
-      double x[3], y[3];
-      mesh->GetPoint(a, x);
-      mesh->GetPoint(b, y);
-      return vtkMath::Distance2BetweenPoints(x, y) <= tol2;
-    };
-    for (Id j = 0; j < candidates->GetNumberOfIds(); ++j) {
-      Id id = candidates->GetId(j);
-      for (int k : atNode.value(id)) {
-        if (k == index)
-          continue;
-        const auto &other = edges[k].nodes;
-        if (n.size() != other.size() ||
-            (n.size() == 3 && !same(n[2], other[2])))
-          continue;
-        if ((id == other[0] && same(n[1], other[1])) ||
-            (id == other[1] && same(n[1], other[0])))
-          return true;
-      }
+    locator->FindCellsWithinBounds(bounds, candidates);
+    for (Id i = 0; i < candidates->GetNumberOfIds(); ++i) {
+      auto k = candidates->GetId(i);
+      if (k != index && source.overlaps(Arc(mesh, edges[k].nodes), t, tol))
+        return true;
     }
     return false;
   }
-  static constexpr double eps = 1.e-7;
+  double edgeParameter(int index, vtkCell *edge, double t) const {
+    return index < 0 || edges[index].nodes[0] == edge->GetPointId(0) ? t
+                                                                     : 1 - t;
+  }
 
 public:
   struct Selection {
@@ -284,6 +424,7 @@ public:
   Selection fromCell(vtkUnstructuredGrid *mesh, Id id, const double *hit,
                      bool feature, double degrees) const {
     int start = -1;
+    double parameter = 0;
     double best = std::numeric_limits<double>::infinity();
     for (int f : atCell.value(id)) {
       auto face = part(mesh, faces[f]);
@@ -296,10 +437,12 @@ public:
             d < best) {
           best = d;
           start = feature ? faces[f].edges[j] : f;
+          if (feature)
+            parameter = edgeParameter(start, target, uv[0]);
         }
       }
     }
-    if (feature && coincident(mesh, start))
+    if (feature && coincident(mesh, start, parameter))
       return {{}, {}, false, true};
     return expand(mesh, start, feature, degrees, true);
   }
@@ -310,6 +453,7 @@ public:
                         double degrees) const {
     double best = tolerance * tolerance;
     int start = -1;
+    double parameter = 0;
     for (int j = 0; j < cell->GetNumberOfEdges(); ++j) {
       auto edge = cell->GetEdge(j);
       double p[3], uv[3], d = 0;
@@ -324,15 +468,17 @@ public:
       for (int k : atNode.value(edge->GetPointId(0)))
         if (sorted(edges[k].nodes) == key) {
           start = k;
+          parameter = edgeParameter(start, edge, uv[0]);
           break;
         }
     }
-    if (coincident(mesh, start))
+    if (coincident(mesh, start, parameter))
       return {{}, {}, false, true};
     return expand(mesh, start, true, degrees);
   }
   Selection fromNode(vtkUnstructuredGrid *mesh, Id id, bool feature,
-                     double degrees, const double *view) const {
+                     double degrees, const double *view,
+                     bool confirmed = false) const {
     int start = -1;
     if (feature) {
       // A corner shared by different ridges does not specify a direction.
@@ -347,6 +493,11 @@ public:
                 180 - outgoing(mesh, start, id).angle(outgoing(mesh, k, id));
             if (turn > degrees + eps)
               return {};
+          }
+          if (!confirmed) {
+            const auto &n = edges[k].nodes;
+            if (coincident(mesh, k, id == n[0] ? 0. : id == n[1] ? 1. : .5))
+              return {{}, {}, false, true};
           }
           start = k;
         }
