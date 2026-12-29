@@ -112,6 +112,20 @@ int main(int argc, char** argv) {
           deck.generated.interactions.contains("normalize_penalty = true") &&
           deck.generated.interactions.contains("normalize_penalty = false"));
     auto &b = in.entries[1].params;
+    b["model"] = "coulomb";
+    for (QString value : {"", "-0.1", "nan", "inf", "not-a-number"}) {
+      b["friction_coefficient"] = value;
+      auto invalid = preview();
+      CHECK(invalid.text.isEmpty() &&
+            invalid.errors.join("").contains("摩擦系数"));
+    }
+    b["friction_coefficient"] = "0.35";
+    CHECK(preview().generated.interactions.count(
+              "friction_coefficient = 0.35") == 1);
+    b["model"] = "frictionless";
+    CHECK(!preview().generated.interactions.contains("friction_coefficient"));
+    qInfo("E05AN PASS reject invalid Coulomb coefficients and omit "
+          "frictionless values");
     b["normalize_penalty"] = "bad";
     CHECK(preview().text.isEmpty() &&
           preview().errors.join("").contains("归一化"));
@@ -430,6 +444,26 @@ int main(int argc, char** argv) {
           "frequency,U.real,U.real,U.imag", "time,.real,.imag", "time,A,A",
           "freq,A"}) {
       CHECK(!history::Columns(header.split(',')).error.isEmpty());
+    }
+    {
+      QTemporaryFile file;
+      CHECK(file.open());
+      file.write("time,force\n");
+      for (int i = 0; i < 10000; ++i)
+        file.write(QByteArray::number(i) + "," + QByteArray::number(2 * i) +
+                   "\n");
+      file.close();
+      history::Reader reader(file.fileName(), "force");
+      const auto plot = reader.plot({0, 5001, 5001.5, 9999, 11000});
+      CHECK(plot.size() < 3000 && reader.frameSamples.size() == 3 &&
+            reader.frameSamples.value(1) == QPointF(5001, 10002) &&
+            !reader.frameSamples.contains(2) &&
+            !reader.frameSamples.contains(4));
+      history::Reader repeated(file.fileName(), "force");
+      CHECK(!repeated.plot({0, 1, 1, 2}).empty() &&
+            repeated.frameSamples.empty());
+      qInfo("E05AN PASS exact frame history under decimation and missing "
+            "samples");
     }
     history::Columns schema({"frequency", "X.imag", "Y", "X.real"});
     CHECK(schema.error.isEmpty() && schema.frequency() &&

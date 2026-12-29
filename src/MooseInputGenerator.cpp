@@ -1830,6 +1830,13 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
                               " 重复";
           contactPairs.insert(pair, e.name);
         }
+        if (p.value("model") == "coulomb") {
+          bool ok = false;
+          const double mu =
+              p.value("friction_coefficient").toString().toDouble(&ok);
+          if (!ok || !std::isfinite(mu) || mu < 0.)
+            out.errors << e.name + " · 摩擦系数必须是有限的非负数";
+        }
         if (p.contains("normalize_penalty")) {
           auto scale =
               p.value("normalize_penalty").toString().trimmed().toLower();

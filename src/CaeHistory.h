@@ -241,7 +241,17 @@ struct Reader {
     if (file.error() != QFileDevice::NoError)
       error = "读取 CSV 失败";
   }
-  QList<QPointF> plot() {
+  // Keep frame readouts separately from the decimated polyline. Merge the
+  // two ordered axes once, without interpolating across a missing increment.
+  QMap<int, QPointF> frameSamples;
+  QList<QPointF> plot(const std::vector<double> &frameTimes = {}) {
+    frameSamples.clear();
+    size_t frame = 0;
+    const bool align = !frequency && !frameTimes.empty() &&
+                       std::adjacent_find(frameTimes.begin(), frameTimes.end(),
+                                          [](double a, double b) {
+                                            return !(a < b);
+                                          }) == frameTimes.end();
     QList<QPointF> points;
     // Keep extrema in file order per byte range, and preserve both endpoints.
     const auto width = qMax<qint64>(1, file.size() / 1024);
@@ -261,6 +271,21 @@ struct Reader {
       }
     };
     while (valid) {
+      if (align) {
+        while (frame < frameTimes.size() && frameTimes[frame] < point.x() &&
+               !qFuzzyCompare(frameTimes[frame], point.x()))
+          ++frame;
+        if (frame < frameTimes.size() &&
+            qFuzzyCompare(frameTimes[frame], point.x())) {
+          // Avoid selecting between indistinguishable neighbouring frames.
+          if ((frame == 0 ||
+               !qFuzzyCompare(frameTimes[frame - 1], point.x())) &&
+              (frame + 1 == frameTimes.size() ||
+               !qFuzzyCompare(frameTimes[frame + 1], point.x())))
+            frameSamples.insert(int(frame), point);
+          ++frame;
+        }
+      }
       auto group = file.pos() / width;
       if (bucket != group) {
         if (bucket < 0)
@@ -276,8 +301,10 @@ struct Reader {
         hi = point;
       next();
     }
-    if (!error.isEmpty() || bucket < 0)
+    if (!error.isEmpty() || bucket < 0) {
+      frameSamples.clear();
       return {};
+    }
     flush();
     push(point);
     return points;

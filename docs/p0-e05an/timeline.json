@@ -1,0 +1,417 @@
+{
+  "movie": "E05AN.mp4",
+  "sha256": "476983e411c2ac82347ccfd1bcafa9f37a112eab33f2ad3ce3108cf04066b54b",
+  "groups": [
+    {
+      "id": "friction_slide",
+      "title": "库仑摩擦、滑移与切向反力反向",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05AN-01",
+      "group": "friction_slide",
+      "title": "打开相互作用管理器，新建表面与表面接触",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E05AN-02",
+      "group": "friction_slide",
+      "title": "命名 PairA，创建步选 Initial",
+      "start": 2.4,
+      "end": 4.85
+    },
+    {
+      "id": "E05AN-03",
+      "group": "friction_slide",
+      "title": "主面选择下方实体顶面 MainA",
+      "start": 4.85,
+      "end": 7.25
+    },
+    {
+      "id": "E05AN-04",
+      "group": "friction_slide",
+      "title": "从面选择上方实体底面 SecondaryA",
+      "start": 7.25,
+      "end": 9.65
+    },
+    {
+      "id": "E05AN-05",
+      "group": "friction_slide",
+      "title": "打开接触属性，从力学菜单选择切向行为",
+      "start": 9.65,
+      "end": 12.05
+    },
+    {
+      "id": "E05AN-06",
+      "group": "friction_slide",
+      "title": "摩擦公式选罚函数，检查负系数提示",
+      "start": 12.05,
+      "end": 14.9
+    },
+    {
+      "id": "E05AN-07",
+      "group": "friction_slide",
+      "title": "在各向同性表格输入 0.2 并确认",
+      "start": 14.9,
+      "end": 17.65
+    },
+    {
+      "id": "E05AN-08",
+      "group": "friction_slide",
+      "title": "设罚刚度一亿，切向容差 0.01",
+      "start": 17.65,
+      "end": 20.05
+    },
+    {
+      "id": "E05AN-09",
+      "group": "friction_slide",
+      "title": "按节点分摊面积归一化罚刚度",
+      "start": 20.05,
+      "end": 22.45
+    },
+    {
+      "id": "E05AN-10",
+      "group": "friction_slide",
+      "title": "创建第二对接触 PairB",
+      "start": 22.45,
+      "end": 24.85
+    },
+    {
+      "id": "E05AN-11",
+      "group": "friction_slide",
+      "title": "先复选第一对主从面",
+      "start": 24.85,
+      "end": 27.45
+    },
+    {
+      "id": "E05AN-12",
+      "group": "friction_slide",
+      "title": "拒绝重复的主从面，保留编辑内容",
+      "start": 27.45,
+      "end": 29.85
+    },
+    {
+      "id": "E05AN-13",
+      "group": "friction_slide",
+      "title": "改选 MainB 与 SecondaryB",
+      "start": 29.85,
+      "end": 32.25
+    },
+    {
+      "id": "E05AN-14",
+      "group": "friction_slide",
+      "title": "为 PairB 单独编辑切向行为",
+      "start": 32.25,
+      "end": 34.65
+    },
+    {
+      "id": "E05AN-15",
+      "group": "friction_slide",
+      "title": "罚函数，摩擦系数改为 0.35",
+      "start": 34.65,
+      "end": 37.95
+    },
+    {
+      "id": "E05AN-16",
+      "group": "friction_slide",
+      "title": "复核第二对参数与切向搜索容差",
+      "start": 37.95,
+      "end": 40.35
+    },
+    {
+      "id": "E05AN-17",
+      "group": "friction_slide",
+      "title": "取消面积归一化，逐节点施加罚刚度",
+      "start": 40.35,
+      "end": 43.1
+    },
+    {
+      "id": "E05AN-18",
+      "group": "friction_slide",
+      "title": "重开第二对，检查原摩擦系数",
+      "start": 43.1,
+      "end": 46.0
+    },
+    {
+      "id": "E05AN-19",
+      "group": "friction_slide",
+      "title": "试改为无摩擦，取消后保留 0.35",
+      "start": 46.0,
+      "end": 48.95
+    },
+    {
+      "id": "E05AN-20",
+      "group": "friction_slide",
+      "title": "交换主从面，取消整次编辑",
+      "start": 48.95,
+      "end": 52.05
+    },
+    {
+      "id": "E05AN-21",
+      "group": "friction_slide",
+      "title": "保存并重开，核对两个独立接触定义",
+      "start": 52.05,
+      "end": 56.15
+    },
+    {
+      "id": "E05AN-22",
+      "group": "friction_slide",
+      "title": "创建完整分析作业，指定求解程序",
+      "start": 56.15,
+      "end": 58.55
+    },
+    {
+      "id": "E05AN-23",
+      "group": "friction_slide",
+      "title": "核对两组摩擦系数和罚刚度",
+      "start": 58.55,
+      "end": 61.8
+    },
+    {
+      "id": "E05AN-24",
+      "group": "friction_slide",
+      "title": "提交预压、往复滑移与卸载作业",
+      "start": 61.8,
+      "end": 65.35
+    },
+    {
+      "id": "E05AN-25",
+      "group": "friction_slide",
+      "title": "查看九个增量及初始帧",
+      "start": 65.35,
+      "end": 67.8
+    },
+    {
+      "id": "E05AN-26",
+      "group": "friction_slide",
+      "title": "第一秒，两对接触同时预压",
+      "start": 67.8,
+      "end": 70.6
+    },
+    {
+      "id": "E05AN-27",
+      "group": "friction_slide",
+      "title": "第二秒，切换切向反力与水平位移",
+      "start": 70.6,
+      "end": 73.5
+    },
+    {
+      "id": "E05AN-28",
+      "group": "friction_slide",
+      "title": "第三秒，两对接触仍粘着",
+      "start": 73.5,
+      "end": 75.95
+    },
+    {
+      "id": "E05AN-29",
+      "group": "friction_slide",
+      "title": "第四秒，达到摩擦极限并滑移",
+      "start": 75.95,
+      "end": 78.4
+    },
+    {
+      "id": "E05AN-30",
+      "group": "friction_slide",
+      "title": "第七秒，FixedB 切向反力先反向",
+      "start": 78.4,
+      "end": 81.5
+    },
+    {
+      "id": "E05AN-31",
+      "group": "friction_slide",
+      "title": "第八秒，FixedA 切向反力也反向",
+      "start": 81.5,
+      "end": 84.55
+    },
+    {
+      "id": "E05AN-32",
+      "group": "friction_slide",
+      "title": "第九秒，法向卸载后接触压力归零",
+      "start": 84.55,
+      "end": 88.95
+    },
+    {
+      "id": "E05AN-33",
+      "group": "friction_slide",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 88.95,
+      "end": 93.35
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "908b0e4ef27bea9e12760f2e9681296eff4b6ac01215b0de65316c0497f00520",
+    "cues": [
+      [
+        0.1,
+        1.94,
+        "打开相互作用管理器"
+      ],
+      [
+        2.5,
+        4.44,
+        "第一对，在初始步创建"
+      ],
+      [
+        4.95,
+        6.75,
+        "先选下方实体顶面"
+      ],
+      [
+        7.35,
+        9.06,
+        "再选上方实体底面"
+      ],
+      [
+        9.75,
+        12.05,
+        "力学菜单，选择切向行为"
+      ],
+      [
+        12.15,
+        13.91,
+        "罚函数拒绝负系数"
+      ],
+      [
+        15.0,
+        16.16,
+        "填入零点二"
+      ],
+      [
+        17.75,
+        18.95,
+        "罚刚度一亿"
+      ],
+      [
+        20.15,
+        21.77,
+        "按节点面积归一化"
+      ],
+      [
+        22.55,
+        24.04,
+        "创建第二对接触"
+      ],
+      [
+        24.95,
+        26.61,
+        "重复选择第一对面"
+      ],
+      [
+        27.55,
+        29.09,
+        "重复定义被拦截"
+      ],
+      [
+        29.95,
+        31.59,
+        "改选第二组主从面"
+      ],
+      [
+        32.35,
+        34.14,
+        "编辑第二对切向行为"
+      ],
+      [
+        34.75,
+        36.51,
+        "系数设为零点三五"
+      ],
+      [
+        38.05,
+        39.47,
+        "核对搜索容差"
+      ],
+      [
+        40.45,
+        41.93,
+        "取消面积归一化"
+      ],
+      [
+        43.2,
+        44.69,
+        "查看第二组参数"
+      ],
+      [
+        46.1,
+        47.63,
+        "取消无摩擦修改"
+      ],
+      [
+        49.05,
+        50.17,
+        "取消交换"
+      ],
+      [
+        52.15,
+        54.49,
+        "保存重开，检查两对接触"
+      ],
+      [
+        56.25,
+        57.96,
+        "创建完整分析作业"
+      ],
+      [
+        58.65,
+        60.37,
+        "核对两组摩擦系数"
+      ],
+      [
+        61.9,
+        63.52,
+        "提交往复滑移作业"
+      ],
+      [
+        65.45,
+        66.87,
+        "查看十帧结果"
+      ],
+      [
+        67.9,
+        69.32,
+        "第一秒同时预压"
+      ],
+      [
+        70.7,
+        72.28,
+        "橙点跟随当前帧"
+      ],
+      [
+        73.6,
+        75.07,
+        "第三秒仍然粘着"
+      ],
+      [
+        76.05,
+        77.58,
+        "第四秒开始滑移"
+      ],
+      [
+        78.5,
+        79.99,
+        "第二组反力转正"
+      ],
+      [
+        81.6,
+        82.83,
+        "第一组也转正"
+      ],
+      [
+        84.65,
+        86.65,
+        "卸载，接触压力归零"
+      ],
+      [
+        89.05,
+        91.3,
+        "独立进程核对工程和作业"
+      ]
+    ],
+    "supporting": {}
+  }
+}

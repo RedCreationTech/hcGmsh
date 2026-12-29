@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05am/E05AM.mp4">E05AM　两对接触的压缩、卸载和分离</a><small><a href="p0-e05am/index.html" aria-label="E05AM 分章播放">分章播放</a></small></span><span><a href="p0-e05al/E05AL.mp4">E05AL　零间隙斜分区曲面的共边绑定与传力</a><small><a href="p0-e05al/index.html" aria-label="E05AL 分章播放">分章播放</a></small></span><span><a href="p0-e05ak/E05AK.mp4">E05AK　斜向分区曲面的间隙检查与传力</a><small><a href="p0-e05ak/index.html" aria-label="E05AK 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05an/E05AN.mp4">E05AN　库仑摩擦、滑移与切向反力反向</a><small><a href="p0-e05an/index.html" aria-label="E05AN 分章播放">分章播放</a></small></span><span><a href="p0-e05am/E05AM.mp4">E05AM　两对接触的压缩、卸载和分离</a><small><a href="p0-e05am/index.html" aria-label="E05AM 分章播放">分章播放</a></small></span><span><a href="p0-e05al/E05AL.mp4">E05AL　零间隙斜分区曲面的共边绑定与传力</a><small><a href="p0-e05al/index.html" aria-label="E05AL 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 235 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05am/index.html">E05 分析与载荷 · 39 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 744 行本机通过、待双端复核和签收。E01 手册按操作整理了 229 项复测。
+E02～E07 共 236 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05an/index.html">E05 分析与载荷 · 40 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 751 行本机通过、待双端复核和签收。E01 手册按操作整理了 230 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1209,6 +1209,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05am/verification.md">E05AM 复测</a> · <a href="p0-e05am/bar.msh">网格</a> · <a href="p0-e05am/index.html#E05AM-01">00:00.00～01:12.25</a></td>
 <td>Standard 节点到面。先选 MainA、SecondaryA，再建 MainB、SecondaryB。检查重复提示、交换取消和重开。按有效刚度匹配，比较五帧压力、支座峰值 1492.537313 和 499.375780、分离及回零。记录双端差异。</td>
 </tr>
+<tr>
+<td>230</td>
+<td><a href="p0-e05an/verification.md">E05AN 复测</a> · <a href="p0-e05an/bar.msh">网格</a> · <a href="p0-e05an/index.html#E05AN-01">00:00.00～01:33.35</a></td>
+<td>接触属性 → 力学 → 切向行为 → 罚函数。检查负值、系数 0.2 和 0.35、两级取消、保存重开。匹配有效刚度后对照第 4 秒两组摩擦比、B 和 A 的反力反向次序、曲线读数随帧更新与第 9 秒分离，记录双端差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1225,7 +1230,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～229 逐行复制</td>
+<td>01～230 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1949,7 +1954,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05al/E05AL.mp4">整片播放</a>　<a href="p0-e05al/timeline.json">时间索引</a></small></article><article><span>E05AM</span><h2>两对接触的压缩、卸载和分离</h2>
         <small>1 章　·　25 段　·　约 01:12</small>
         <p>按顺序创建两对主从面，核对罚刚度、五帧接触压力和两条支座反力曲线。</p><a href="p0-e05am/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05am/E05AM.mp4">整片播放</a>　<a href="p0-e05am/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05am/E05AM.mp4">整片播放</a>　<a href="p0-e05am/timeline.json">时间索引</a></small></article><article><span>E05AN</span><h2>库仑摩擦、滑移与切向反力反向</h2>
+        <small>1 章　·　33 段　·　约 01:33</small>
+        <p>编辑两组切向行为，核对十帧位移、支座反力、摩擦极限和回程分离。</p><a href="p0-e05an/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05an/E05AN.mp4">整片播放</a>　<a href="p0-e05an/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3247,6 +3255,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05am/index.html">E05AM 实录</a> · <a href="p0-e05am/verification.md">复测</a> · <a href="p0-e05am/field.e">场数据</a> · <a href="p0-e05am/history.csv">支座反力</a></td>
 <td>两对无摩擦接触。拒绝重复主从面，分别设置面积归一化和逐节点罚刚度。138 实算五帧压力、穿透量、位移和反力与解析解一致。MCP 回读两对定义通过。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05an/index.html">E05AN 实录</a> · <a href="p0-e05an/verification.md">复测</a> · <a href="p0-e05an/field.e">场数据</a> · <a href="p0-e05an/history.csv">支座反力</a></td>
+<td>从力学菜单编辑切向行为。两组摩擦系数、两级取消、作业摘要、十帧粘着和滑移、反力反向、分离及 MCP 回读通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3310,7 +3323,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、摩擦滑移、共享接触面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、共享命名接触属性、变系数与各向异性摩擦、反向滑移、共享接触面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4260,6 +4273,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAEITNRefMap/simaitn-c-contactpair.htm">接触对</a></td>
 <td>依次指定两组主从面，检查取消、重开、压力和分离次序。</td>
 <td><a href="p0-e05am/verification.md">E05AM</a> 已验 HC 节点到面无摩擦罚函数，面积归一化为 HC 选项。实际摩擦滑移、共享面与双端待验</td>
+</tr>
+<tr>
+<td>A155</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-cntpreprocesslap.htm">接触属性中的切向行为</a></td>
+<td>从力学菜单设置罚函数和摩擦系数，核对两级取消及滑移。</td>
+<td><a href="p0-e05an/verification.md">E05AN</a> 两组常系数实算通过，HC 共用法向和切向约束实施方法。共享命名属性、变系数和双端待验</td>
 </tr>
 </tbody>
 </table>

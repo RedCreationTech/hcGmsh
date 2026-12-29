@@ -8,12 +8,13 @@
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
 #include "CaeViewports.h"
+#include "ContactPropertyEditor.h"
 #include "JobCheckpoint.h"
+#include "MixedOrderMesh.h"
 #include "PlasticKeywordEditor.h"
 #include "PressureArea.h"
-#include "MixedOrderMesh.h"
-#include "TiePosition.h"
 #include "StepView.h"
+#include "TiePosition.h"
 #include "gmp/GmshPanel.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
@@ -89,11 +90,17 @@ QStringList ids(const QList<Row *> &rows) {
 }
 class Curve : public QWidget {
   QList<QPointF> pts;
+  std::optional<QPointF> marker;
 
 public:
   Curve() { setMinimumHeight(128); }
   void set(QList<QPointF> p) {
     pts = p;
+    marker.reset();
+    update();
+  }
+  void highlight(std::optional<QPointF> point) {
+    marker = point;
     update();
   }
   void paintEvent(QPaintEvent *) override {
@@ -130,6 +137,16 @@ public:
       line << QPointF(r.left() + (pt.x() - xmin) / (xmax - xmin) * r.width(),
                       r.bottom() - (pt.y() - lo) / (hi - lo) * r.height());
     p.drawPolyline(line);
+    if (marker) {
+      const auto x =
+          r.left() + (marker->x() - xmin) / (xmax - xmin) * r.width();
+      const auto y = r.bottom() - (marker->y() - lo) / (hi - lo) * r.height();
+      p.setPen(QPen(QColor("#9c4b00"), 1, Qt::DashLine));
+      p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()));
+      p.setPen(QPen(Qt::white, 1.5));
+      p.setBrush(QColor("#d36900"));
+      p.drawEllipse(QPointF(x, y), 5, 5);
+    }
   }
 };
 } // namespace
@@ -3045,13 +3062,27 @@ class CaeWorkspace : public QObject {
     auto page = new QWidget;
     tabs->addTab(page, constraint ? "约束选项" : "接触属性");
     auto options = new QFormLayout(page);
-    auto law = choice(options, "切向行为", "caeLaw", {"无摩擦", "库仑摩擦"});
-    law->setCurrentIndex(p["model"] == "coulomb");
-    auto friction = edit(options, "摩擦系数", "caeFriction",
-                         p.value("friction_coefficient", "0.15").toString());
+    auto behavior = std::make_shared<TangentialBehavior>(
+        TangentialBehavior{!old.isEmpty() && p["model"] == "coulomb",
+                           p.value("friction_coefficient", "0.15").toString()});
+    auto property = new QPushButton(behavior->label() + "…");
+    property->setObjectName("caeContactProperty");
+    property->setToolTip("编辑接触属性 · 力学 → 切向行为");
+    options->addRow("切向行为", property);
     auto mode =
         choice(options, "约束实施方法", "caeFormulation", {"运动学", "罚函数"});
     mode->setCurrentIndex(p["formulation"] == "penalty");
+    connect(property, &QPushButton::clicked, box, [=] {
+      auto editor = new ContactPropertyEditor(
+          box, name->text(), *behavior, general(), mode->currentIndex() == 1);
+      connect(editor, &QDialog::accepted, box, [=] {
+        *behavior = editor->behavior();
+        property->setText(behavior->label() + "…");
+        if (!general() && behavior->coulomb)
+          mode->setCurrentIndex(editor->penaltySelected() ? 1 : 0);
+      });
+      editor->show();
+    });
     auto penalty = edit(options, "罚刚度", "caePenalty",
                         p.value("penalty", "1e12").toString());
     auto normalize = new QCheckBox("按节点分摊面积归一化罚刚度");
@@ -3124,8 +3155,7 @@ class CaeWorkspace : public QObject {
       return !general() || domain->currentIndex() || exclude->isChecked();
     };
     auto fields = [=] {
-      options->setRowVisible(law, !constraint);
-      options->setRowVisible(friction, !constraint && law->currentIndex());
+      options->setRowVisible(property, !constraint);
       options->setRowVisible(mode, !constraint && !general());
       options->setRowVisible(penalty,
                              !constraint && !general() && mode->currentIndex());
@@ -3148,7 +3178,7 @@ class CaeWorkspace : public QObject {
       options->setRowVisible(adjust, constraint && !embedded());
       detect->setText(embedded() ? "检查内嵌节点与宿主" : "查找邻近从面");
     };
-    for (auto c : {law, mode, tolMode, slide})
+    for (auto c : {mode, tolMode, slide})
       connect(c, &QComboBox::currentIndexChanged, box, fields);
     struct TieCache {
       QVariantMap params;
@@ -3442,7 +3472,7 @@ class CaeWorkspace : public QObject {
         return ok && std::isfinite(v) && (positive ? v > 0 : v >= 0);
       };
       if (general()) {
-        if (law->currentIndex() && !valid(friction)) {
+        if (!behavior->valid()) {
           notice("摩擦系数必须是非负数");
           return;
         }
@@ -3453,9 +3483,9 @@ class CaeWorkspace : public QObject {
             {"primary", pairNeeded() ? QVariant(a->currentText()) : QVariant()},
             {"secondary",
              pairNeeded() ? QVariant(b->currentText()) : QVariant()},
-            {"model", law->currentIndex() ? "coulomb" : "frictionless"},
+            {"model", behavior->coulomb ? "coulomb" : "frictionless"},
             {"friction_coefficient",
-             law->currentIndex() ? QVariant(friction->text()) : QVariant()}};
+             behavior->coulomb ? QVariant(behavior->coefficient) : QVariant()}};
         storeAt(k, old, name->text().trimmed(), base, gc,
                 stepId(step->currentText()));
         return;
@@ -3505,7 +3535,7 @@ class CaeWorkspace : public QObject {
         notice("小滑移接触暂无求解映射，请确认仅保存定义或改为有限滑移");
         return;
       }
-      if (law->currentIndex() && !valid(friction)) {
+      if (!behavior->valid()) {
         notice("摩擦系数必须是非负数");
         return;
       }
@@ -3531,10 +3561,10 @@ class CaeWorkspace : public QObject {
       patch["type"] = "Contact";
       patch["sliding"] = slide->currentIndex() ? QVariant("small") : QVariant();
       patch["formulation"] = mode->currentIndex() ? "penalty" : "kinematic";
-      patch["model"] = law->currentIndex() ? "coulomb" : "frictionless";
+      patch["model"] = behavior->coulomb ? "coulomb" : "frictionless";
       patch["tangential_tolerance"] = tolerance->text();
       patch["friction_coefficient"] =
-          law->currentIndex() ? QVariant(friction->text()) : QVariant();
+          behavior->coulomb ? QVariant(behavior->coefficient) : QVariant();
       patch["penalty"] =
           mode->currentIndex() ? QVariant(penalty->text()) : QVariant();
       patch["normalize_penalty"] =
@@ -3738,6 +3768,8 @@ class CaeWorkspace : public QObject {
         method = QString("罚刚度 %1 · %2")
                      .arg(active.value("penalty").toString(), scale);
       }
+      if (active.value("model") == "coulomb")
+        method += " · μ = " + active.value("friction_coefficient").toString();
       pairs << QString("%1 · %2 → %3 · %4")
                    .arg(r->text(0), active.value("primary").toString(),
                         active.value("secondary").toString(), method);
@@ -5195,33 +5227,64 @@ class CaeWorkspace : public QObject {
       summary->setObjectName("caeCurveValue");
       h->addWidget(summary);
       auto active = std::make_shared<history::Columns>(columns);
+      auto samples = std::make_shared<QMap<int, QPointF>>();
+      auto describe = [=](QPointF point) {
+        const bool paired = active->paired.contains(col->currentText());
+        const auto numeric = w->cae_xy_->numericForm();
+        return QString("%1 = %2 %3   ·   %4 = %5")
+            .arg(paired ? col->currentText() + " · " + numeric.label()
+                        : col->currentText())
+            .arg(point.y(), 0, 'g', 8)
+            .arg(paired && numeric.mode == history::NumericForm::Phase
+                     ? QString("°")
+                     : current.unit(col->currentText()),
+                 active->axis)
+            .arg(point.x(), 0, 'g', 10);
+      };
+      auto followFrame = [=] {
+        if (v->current_file() != file || !odb.isEmpty() ||
+            active->axis != "time" || !curve->property("samples").toInt())
+          return;
+        const auto raw =
+            frame->currentIndex() < 0 ? -1 : frame->currentData().toInt();
+        auto sample = samples->constFind(raw);
+        if (sample == samples->cend()) {
+          curve->highlight(std::nullopt);
+          summary->setText("当前帧没有匹配的历史样本");
+          return;
+        }
+        curve->highlight(sample.value());
+        summary->setText(describe(sample.value()));
+      };
+      connect(frame, &QComboBox::currentIndexChanged, box, followFrame);
+      connect(v, &VtkViewer::active_frames_changed, box, followFrame);
       auto update = [=] {
+        samples->clear();
         const auto &columns = *active;
         bool paired = columns.paired.contains(col->currentText());
-        auto numeric = w->cae_xy_->numericForm();
         history::Reader reader(request->currentData().toString().isEmpty()
                                    ? csv
                                    : request->currentData().toString(),
                                col->currentText(), columns.axis, paired,
-                               numeric);
-        auto points = reader.plot();
+                               w->cae_xy_->numericForm());
+        const bool align = odb.isEmpty() && columns.axis == "time";
+        auto points = align ? reader.plot(v->time_steps_) : reader.plot();
         curve->set(points);
         curve->setProperty("samples", points.size());
-        summary->setText(
-            !columns.error.isEmpty() ? columns.error
-            : points.empty()
-                ? (reader.error.isEmpty() ? QString("无有效样本")
-                                          : reader.error)
-                : QString("%1 = %2 %3   ·   %4 = %5")
-                      .arg(paired ? col->currentText() + " · " + numeric.label()
-                                  : col->currentText())
-                      .arg(points.last().y(), 0, 'g', 8)
-                      .arg(paired && numeric.mode == history::NumericForm::Phase
-                               ? QString("°")
-                               : current.unit(col->currentText()),
-                           columns.axis)
-                      .arg(points.last().x()));
+        if (!columns.error.isEmpty() || points.empty())
+          summary->setText(!columns.error.isEmpty() ? columns.error
+                           : reader.error.isEmpty() ? QString("无有效样本")
+                                                    : reader.error);
+        else if (align) {
+          *samples = std::move(reader.frameSamples);
+          followFrame();
+        } else
+          summary->setText("末样本 · " + describe(points.last()));
       };
+      connect(v, &VtkViewer::time_steps_changed, box, [=] {
+        if (v->current_file() == file)
+          update();
+      });
       auto loadRequest = [=] {
         QSignalBlocker guard(col);
         col->clear();

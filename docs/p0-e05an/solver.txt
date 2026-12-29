@@ -1,0 +1,25 @@
+hc_moose-opt 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+SHA256 local=remote {'model.i': '2cc5f2c542c854711651059c44e5449beab7c5bdee9a2e063acc65f2f98c4b42', 'bar.msh': 'd56e5d7ba9345f8e5b0e1aa890c93ecd41f85c24bed856fc1a69a2fa805df69b'}
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num DOFs:                96
+Num DOFs:                236
+PETSc Preconditioner:    lu
+Time Step 0, time = 0
+Time Step 1, time = 1, dt = 1
+Solve Converged!
+Time Step 2, time = 2, dt = 1
+Solve Converged!
+Time Step 3, time = 3, dt = 1
+Solve Converged!
+Time Step 4, time = 4, dt = 1
+Solve Converged!
+Time Step 5, time = 5, dt = 1
+Solve Converged!
+Time Step 6, time = 6, dt = 1
+Solve Converged!
+Time Step 7, time = 7, dt = 1
+Solve Converged!
+Time Step 8, time = 8, dt = 1
+Solve Converged!
+Time Step 9, time = 9, dt = 1
+Solve Converged!

@@ -254,6 +254,7 @@ VOLUMES = [
     ("p0-e05ak", "E05AK", "斜向分区曲面的间隙检查与传力", "核对斜向分区的最近点、容差和初始调整、三帧传力和显示组。"),
     ("p0-e05al", "E05AL", "零间隙斜分区曲面的共边绑定与传力", "四片主面与两片从面吻合，检查斜共边投影、传力、竖向位移和显示组。"),
     ("p0-e05am", "E05AM", "两对接触的压缩、卸载和分离", "按顺序创建两对主从面，核对罚刚度、五帧接触压力和两条支座反力曲线。"),
+    ("p0-e05an", "E05AN", "库仑摩擦、滑移与切向反力反向", "编辑两组切向行为，核对十帧位移、支座反力、摩擦极限和回程分离。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -478,6 +479,7 @@ def build():
                   ROOT / "tests/verify_skew_gap_tie.py", ROOT / "tests/fixtures/cae/skew-gap-pressure.msh",
                   ROOT / "tests/verify_diagonal_tie.py", ROOT / "tests/fixtures/cae/diagonal-pressure.msh",
                   ROOT / "tests/verify_contact_pairs.py", ROOT / "tests/fixtures/cae/contact-pairs.msh",
+                  ROOT / "tests/verify_friction_slide.py",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ai/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),

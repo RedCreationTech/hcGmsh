@@ -351,8 +351,8 @@ QStringList FieldContext::validate(const QString& kind,
       } else if (!friction.isEmpty()) {
         bool ok = false;
         const double value = friction.toDouble(&ok);
-        if (!ok || value < 0.0) {
-          missing << "friction_coefficient must be >= 0";
+        if (!ok || !std::isfinite(value) || value < 0.0) {
+          missing << "friction_coefficient must be finite and >= 0";
         }
       }
     }
