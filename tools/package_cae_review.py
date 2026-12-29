@@ -395,6 +395,7 @@ def build():
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
 <main><nav aria-label="最近三期实录"><strong>最近实录</strong>{''.join(recent[-3:][::-1])}</nav>
 {progress_summary()}
+<p><a href="CAE对标Abaqus操作进度汇报.html">按模块查看对标进度与遗留项（E06BP 快照）</a></p>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary>{markdown((DOCS / "E01-Windows与Abaqus双端验收.md").read_text(encoding="utf-8"))}
@@ -426,6 +427,11 @@ def build():
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
     files.add(DOCS / "CAE下一阶段Abaqus交互优化清单.md")
+    # The module report links back to the original R14–R24 task evidence.
+    files.add(DOCS / "CAE对标Abaqus操作进度汇报.html")
+    files.update(DOCS / f"p0-r{batch}/verification.md"
+                 for batch in ("14", "15", "16", "16b", "17", "18", "18b",
+                               "19", "19b", "20", "21", "22", "23", "24"))
     files.update([PORTAL, DOCS / "MCP跨AI会话使用手册.md", DOCS / "CAE交互改造剩余任务清单.md", DOCS / "CAE验收视频字幕与配音.md",
                   ROOT / "tools/narrate_cae_review.py", ROOT / "tools/verify_cae_narration.py"])
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
