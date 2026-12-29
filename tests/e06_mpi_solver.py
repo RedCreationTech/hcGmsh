@@ -51,6 +51,12 @@ def main(args):
     inject = flag in args
     if inject:
         args.remove(flag)
+    repeat = "--gmp-stop-steps7-11" in args
+    if repeat:
+        args.remove("--gmp-stop-steps7-11")
+        checkpoint = args[args.index("--recover") + 1] if "--recover" in args else None
+        step = {None: 7, "model_out_cp/0006": 11, "model_out_cp/0010": None}[checkpoint]
+        inject = step is not None
     writing = "--gmp-stop-writing" in args
     if writing:
         args.remove("--gmp-stop-writing")
@@ -60,7 +66,7 @@ def main(args):
     command = [solver, *args]
     if (writing or mesh) and rank == "0" and "--recover" not in args:
         return interrupt_checkpoint(command, mesh)
-    if not inject or "--recover" in args or rank != "0":
+    if not inject or ("--recover" in args and not repeat) or rank != "0":
         os.execv(solver, command)
 
     # Preserve the MPI launcher's PMI descriptor. Only this invocation's
@@ -74,7 +80,7 @@ def main(args):
                 sys.stdout.buffer.write(line)
                 if status != -9:
                     raise SystemExit("Missed the intended interruption")
-                batch = "E05BD" if step == 7 else "E06BC"
+                batch = "E05BE" if repeat else ("E05BD" if step == 7 else "E06BC")
                 print(f"{batch} SIGKILL rank 0 at step {step}", flush=True)
                 return 75
             sys.stdout.buffer.write(line)

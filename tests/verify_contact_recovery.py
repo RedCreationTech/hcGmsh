@@ -1,4 +1,5 @@
-"""E05BD. Compare serial, distributed and resumed MOOSE contact outputs."""
+"""E05BD and E05BE. Compare serial, distributed and resumed MOOSE contact outputs."""
+import json
 import sys
 from pathlib import Path
 
@@ -33,12 +34,45 @@ def read(folder, stem):
     return coords[order], fields, history
 
 
+def check_repeated(folder, runs, history):
+    for previous, current, step, checkpoint, end in [
+        ("half", "middle", 7, "0006", 7),
+        ("middle", "resumed", 11, "0010", 11),
+    ]:
+        if runs:
+            stopped, following = runs[previous], runs[current]
+            assert stopped["rc"] == 75 and "--gmp-stop-steps7-11" in stopped["args"]
+            assert following["args"][-2:] == ["--recover", "model_out_cp/" + checkpoint]
+            assert stopped["after"] == following["before"]
+            prefix = "model_out_cp/" + checkpoint + "-"
+            assert sum(k.startswith(prefix) for k in stopped["after"]) == 9
+            log = (folder / "solver.txt").read_text().split(f"[{previous}]\n")[1].split(f"[{current}]\n")[0]
+            assert f"E05BE SIGKILL rank 0 at step {step}" in log
+        name = "half.csv" if previous == "half" else "second.csv"
+        partial = np.genfromtxt(folder / name, delimiter=",", names=True)
+        np.testing.assert_array_equal(partial["time"], TIMES[:end])
+        for key in history.dtype.names:
+            close(history[key][:end], partial[key])
+    if runs:
+        assert runs["resumed"]["rc"] == 0
+        print("E05BE PASS 0006 and 0010 checkpoint hashes")
+    print("E05BE PASS t=6,9 CSV prefixes")
+
+
 def check(folder):
+    receipt = folder / "runs.json"
+    runs = json.loads(receipt.read_text()) if receipt.exists() else {}
+    repeated = "middle" in runs or folder.name == "p0-e05be" or (folder / "second.csv").exists()
+    if folder.name == "p0-e05be":
+        assert "middle" in runs, "Missing intermediate recovery receipt"
+    batch = "E05BE" if repeated else "E05BD"
     deck = (folder / "model.i").read_text()
     for line in ("type = GmpContactUnion", "pressure_snapshots = '4 8'",
                  "sync_times = '4 8 11'", "(now-4)/4", "(now-8)/3"):
         assert deck.count(line) == 1, line
     coords, fields, history = read(folder, "field")
+    if repeated:
+        check_repeated(folder, runs, history)
     for stem in ("serial", "normal"):
         points, baseline, ref = read(folder, stem)
         np.testing.assert_array_equal(points, coords)
@@ -48,7 +82,7 @@ def check(folder):
         for key in history.dtype.names:
             close(history[key], ref[key])
         error = max(abs(v - baseline[k]).max() for k, v in fields.items())
-        print(f"E05BD PASS {stem} vs resumed, 14 times, 32 nodes, 10 fields, max delta {error:.3g}")
+        print(f"{batch} PASS {stem} vs resumed, 14 times, 32 nodes, 10 fields, max delta {error:.3g}")
     half = np.genfromtxt(folder / "half.csv", delimiter=",", names=True)
     np.testing.assert_array_equal(half["time"], TIMES[:7])
     for key in history.dtype.names:
@@ -59,7 +93,7 @@ def check(folder):
     residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
     balance = residual[:, fixed | roof].sum(axis=1)
     close(balance, 0)
-    print(f"E05BD PASS t=6 checkpoint, max force imbalance {abs(balance).max():.3g}")
+    print(f"{batch} PASS t=6 checkpoint, max force imbalance {abs(balance).max():.3g}")
     for side, gap, slip, stick in [("A", .001, 5, 6), ("B", .003, 6, 5)]:
         reaction = np.column_stack([history[f"Fixed{side}_reaction_{a}"] for a in "xyz"])
         close(reaction, residual[:, fixed & (x < 2 if side == "A" else x > 2)].sum(axis=1))
@@ -88,7 +122,7 @@ def check(folder):
         close(ratio[7:-1], limit[7:-1], 2e-7)
         assert np.all(ratio[stick] < limit[stick] - .01)
         assert np.all(t2[4] * t2[7:-1] < 0)
-        print(f"E05BD PASS {side} saved pressure at 4 and 8, two ramps, reversal and release")
+        print(f"{batch} PASS {side} saved pressure at 4 and 8, two ramps, reversal and release")
 
 
 if __name__ == "__main__":

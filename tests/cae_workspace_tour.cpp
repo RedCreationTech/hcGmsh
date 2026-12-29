@@ -217,7 +217,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "step_pairs",
                               "friction_steps",
                               "friction_ramp",
-                              "pressure_ramp", "pressure_start", "pressure_cycle"}[scenario],
+                              "pressure_ramp", "pressure_start", "pressure_cycle",
+                              "pressure_recovery"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -249,7 +250,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 147   ? "E05BD"
+      qInfo().noquote() << (scenario == 148   ? "E05BE"
+                          : scenario == 147   ? "E05BD"
                             : scenario == 146 ? "E05BC"
                             : scenario == 145 ? "E05BB"
                             : scenario == 144 ? "E05BA"
@@ -492,7 +494,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool pressureRamp = scenario == 145;
-  const bool pressureCycle = scenario == 147;
+  const bool pressureRecovery = scenario == 148;
+  const bool pressureCycle = scenario == 147 || pressureRecovery;
   const bool pressureStart = scenario == 146 || pressureCycle;
   const bool frictionRamp = scenario == 144 || pressureRamp || pressureStart;
   const bool frictionSteps = scenario == 143 || frictionRamp;
@@ -23614,14 +23617,15 @@ $EndElements
         mark("重新提交同一作业，在第七个增量开始时中断一个进程");
         button("caeBack");
         button("caeEdit");
-        input("caeArgs", mpiArgs + " --gmp-stop-step7");
+        input("caeArgs", mpiArgs + (pressureRecovery ? " --gmp-stop-steps7-11" : " --gmp-stop-step7"));
         button("caeOK");
         button("caeSubmit");
         until([&] { return !active_job_item_; }, "interruption");
         const auto before = params("Jobs");
         const auto interrupted = read(before["log"].toString());
         check(before["status"] == "Failed" && get("caeRecover")->isEnabled() &&
-                  interrupted.contains("E05BD SIGKILL rank 0 at step 7") &&
+                  interrupted.contains(pressureRecovery ? "E05BE SIGKILL rank 0 at step 7"
+                                                        : "E05BD SIGKILL rank 0 at step 7") &&
                   before["checkpoint_stamp"].toString().startsWith("model_out_cp/0006/"),
               "interruption " + get("caeRecover")->toolTip() + interrupted.right(320));
         auto root = QFileInfo(before["input"].toString()).absoluteDir();
@@ -23643,10 +23647,57 @@ $EndElements
         confirmAction("caeSubmit");
         until([&] { return !active_job_item_; }, "resume contact");
         job = params("Jobs");
+        QString middle;
+        auto previous = [&] {
+          auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+          check(tabs->tabText(5) == "历次日志", "attempt history");
+          tabs->setCurrentIndex(5);
+          wait(900);
+          return qobject_cast<QPlainTextEdit *>(get("caePreviousLog"))->toPlainText();
+        };
+        if (pressureRecovery) {
+          mark("第十一个增量再次中断，回看首次提交的日志");
+          middle = read(job["log"].toString());
+          verifyMPI(job);
+          check(job["status"] == "Failed" && job["recoveries"].toInt() == 1 &&
+                    job["input"] == before["input"] && get("caeRecover")->isEnabled() &&
+                    job["checkpoint_stamp"].toString().startsWith("model_out_cp/0010/") &&
+                    middle.contains("Time Step 7,") && !middle.contains("Time Step 1,") &&
+                    middle.contains("E05BE SIGKILL rank 0 at step 11") &&
+                    previous().contains("SIGKILL rank 0 at step 7"), "second stop " + middle.right(300));
+          check(QFile::copy(root.filePath("model_history_csv.csv"), dir + "/second.csv") &&
+                    QFile::copy(job["log"].toString(), dir + "/second.log"), "second files");
+          mark("第二次选择恢复分析，核对最新的第十号检查点");
+          button("caeBack");
+          button("caeEdit");
+          button("caeRecoverAnalysis");
+          const auto next = qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
+          check(next.contains("第 2 次恢复") && next.contains("model_out_cp/0010") &&
+                    !next.contains("model_out_cp/0006") && next.contains("网格分片 2") &&
+                    !qobject_cast<QTabWidget *>(get("caeJobTabs"))->isTabEnabled(1), next);
+          wait(1450);
+          button("caeOK");
+          check(params("Jobs")["recover_pending"].toBool() && !get("caeWrite")->isEnabled(),
+                "second locked input");
+          mark("从第九秒继续计算，沿用第八秒记录的压力");
+          confirmAction("caeSubmit");
+          until([&] { return !active_job_item_; }, "resume second contact");
+          job = params("Jobs");
+          mark("核对两次中断日志与本次续算的日志");
+          check(previous().contains("SIGKILL rank 0 at step 11") &&
+                    read(root.filePath("recover-1.log")) == middle &&
+                    read(before["log"].toString()) == interrupted, "previous logs retained");
+          select("caePreviousAttempts", 0);
+          check(previous().contains("SIGKILL rank 0 at step 7"), "initial log retained");
+          qobject_cast<QTabWidget *>(get("caeMonitor"))->setCurrentIndex(0);
+        }
         const auto resumed = read(job["log"].toString());
-        check(job["status"] == "Completed" && job["recoveries"].toInt() == 1 &&
+        check(job["status"] == "Completed" && job["recoveries"].toInt() == (pressureRecovery ? 2 : 1) &&
                   job["input"] == before["input"] && job["log"] != before["log"] &&
-                  resumed.contains("Time Step 7,") && !resumed.contains("Time Step 1,"),
+                  resumed.contains(pressureRecovery ? "Time Step 11," : "Time Step 7,") &&
+                  (!pressureRecovery || (!resumed.contains("Time Step 7,") &&
+                                          job["log"].toString().endsWith("recover-2.log"))) &&
+                  !resumed.contains("Time Step 1,"),
               "resume " + resumed.right(360));
         verifyMPI(job);
       }
@@ -23891,8 +23942,13 @@ $EndElements
                                        .first().toObject()["params"].toObject();
                   check(updates[objectKey("Steps", 2)].toObject()["contact_property_id"] == sharedId &&
                             steps[2].toObject()["params"].toObject()["_cae_force_ramp"].toVariant().toBool() &&
-                            run["recoveries"].toVariant().toInt() == 1 &&
+                            run["recoveries"].toVariant().toInt() == (pressureRecovery ? 2 : 1) &&
                             run["mpi_ranks"].toVariant().toInt() == 2, "MCP cycle and recovery");
+                  if (pressureRecovery) {
+                    qInfo("E05BE PASS two interruptions, two distributed recoveries, logs, 14 frames and MCP");
+                    qInfo("cae_ui_e05_pressure_recovery PASS");
+                    return;
+                  }
                   qInfo("E05BD PASS two table ramps, distributed contact, interruption, 14 frames and MCP");
                   qInfo("cae_ui_e05_pressure_cycle PASS");
                   return;

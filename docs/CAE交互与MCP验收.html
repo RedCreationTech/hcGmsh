@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05bd/E05BD.mp4">E05BD　连续切换摩擦压力表并从双进程检查点恢复</a><small><a href="p0-e05bd/index.html" aria-label="E05BD 分章播放">分章播放</a></small></span><span><a href="p0-e05bc/E05BC.mp4">E05BC　从上一步的接触压力开始线性改变摩擦</a><small><a href="p0-e05bc/index.html" aria-label="E05BC 分章播放">分章播放</a></small></span><span><a href="p0-e05bb/E05BB.mp4">E05BB　导入摩擦压力表并核对跨步滑移</a><small><a href="p0-e05bb/index.html" aria-label="E05BB 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05be/E05BE.mp4">E05BE　连续两次中断后恢复接触作业并回看日志</a><small><a href="p0-e05be/index.html" aria-label="E05BE 分章播放">分章播放</a></small></span><span><a href="p0-e05bd/E05BD.mp4">E05BD　连续切换摩擦压力表并从双进程检查点恢复</a><small><a href="p0-e05bd/index.html" aria-label="E05BD 分章播放">分章播放</a></small></span><span><a href="p0-e05bc/E05BC.mp4">E05BC　从上一步的接触压力开始线性改变摩擦</a><small><a href="p0-e05bc/index.html" aria-label="E05BC 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 252 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05bd/index.html">E05 分析与载荷 · 56 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 878 行本机通过、待双端复核和签收。E01 手册按操作整理了 246 项复测。
+E02～E07 共 253 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 886 行本机通过、待双端复核和签收。E01 手册按操作整理了 247 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1294,6 +1294,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05bd/verification.md">E05BD 复测</a> · <a href="p0-e05bd/Balance.gmp.yaml">实算工程</a> · <a href="p0-e05bd/index.html#E05BD-01">00:00.00～02:49.55</a></td>
 <td>对照 Steel → Glide → Steel 两次变化和原面组。GMP 使用配套扩展和两个进程，核对第六秒检查点与缩步后的反力。Abaqus/Standard 按 Restart 单独配置，记录实际时间轴、步初压力和流程差异，不要求生成相同文件。</td>
 </tr>
+<tr>
+<td>247</td>
+<td><a href="p0-e05be/verification.md">E05BE 复测</a> · <a href="p0-e05be/Balance.gmp.yaml">实算工程</a> · <a href="p0-e05be/index.html#E05BE-01">00:00.00～03:21.25</a></td>
+<td>在两段接触属性变化时各中断一次。GMP 核对恢复编号 1、2，0006 与 0010 的时刻、两次中断日志与十四帧反力。对照 Abaqus 的作业类型与监控记录，Standard 单独配置 Restart，记录流程差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1310,7 +1315,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～246 逐行复制</td>
+<td>01～247 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2085,7 +2090,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05bc/E05BC.mp4">整片播放</a>　<a href="p0-e05bc/timeline.json">时间索引</a></small></article><article><span>E05BD</span><h2>连续切换摩擦压力表并从双进程检查点恢复</h2>
         <small>1 章　·　35 段　·　约 02:50</small>
         <p>两次切换接触属性。双进程在第七个增量中断，从第六秒检查点恢复。逐帧查看缩步、反向滑移和卸载，再由 MCP 回读。</p><a href="p0-e05bd/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05bd/E05BD.mp4">整片播放</a>　<a href="p0-e05bd/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05bd/E05BD.mp4">整片播放</a>　<a href="p0-e05bd/timeline.json">时间索引</a></small></article><article><span>E05BE</span><h2>连续两次中断后恢复接触作业并回看日志</h2>
+        <small>1 章　·　39 段　·　约 03:21</small>
+        <p>双进程在两个摩擦变化步分别中断。从第六秒和第九秒续算，回看两次中断日志，核对十四帧结果与 MCP 恢复计数。</p><a href="p0-e05be/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05be/E05BE.mp4">整片播放</a>　<a href="p0-e05be/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3468,6 +3476,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05bd/index.html">E05BD 实录</a> · <a href="p0-e05bd/verification.md">复测</a> · <a href="p0-e05bd/Balance.gmp.yaml">实算工程</a></td>
 <td>两张压力表连续切换，双进程分布式合并面，在第七个增量中断后恢复。比较串行、双进程和续算的十四帧结果。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05be/index.html">E05BE 实录</a> · <a href="p0-e05be/verification.md">复测</a> · <a href="p0-e05be/Balance.gmp.yaml">实算工程</a></td>
+<td>同一接触作业在两段摩擦变化期间各中断一次。核对两次恢复编号和历次日志，从 0006、0010 继续，逐帧比较三组结果。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3531,7 +3544,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、换面与异步启停的接触合并、多次中断及重分区后的接触历史、输入文件指定摩擦幅值和接触类型切换实算、非共形接缝、过闭合调整、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、换面与异步启停的接触合并、重分区和换进程数后的接触历史、输入文件指定摩擦幅值和接触类型切换实算、非共形接缝、过闭合调整、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4583,6 +4596,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm">改变摩擦属性</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm">作业类型</a></td>
 <td>连续换表并恢复作业。Abaqus 的 Recover 限 Explicit，Standard 走 Restart。</td>
 <td><a href="p0-e05bd/verification.md">E05BD</a> 已验 MOOSE 双进程同分区中断续算，双端待验</td>
+</tr>
+<tr>
+<td>A172</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm">作业类型与恢复</a></td>
+<td>第二次恢复时核对最新进度。GMP 增加历次日志供回看，Standard 另走 Restart。</td>
+<td><a href="p0-e05be/verification.md">E05BE</a> 已验 MOOSE 双进程同分区两次续算，双端待验</td>
 </tr>
 </tbody>
 </table>

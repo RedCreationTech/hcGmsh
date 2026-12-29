@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05BD · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05BE · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -669,6 +669,13 @@ contact_property_name 展开的是创建步引用。后续引用需按分析步�
 > 在已经完成恢复的桌面会话中，只调用 cae_session_get 和 cae_model_read。列出 PairA 的原始主从面、两张压力表和对应步标识。确认 Reverse 改用 Glide、Restore 改回 Steel，两个修改步都启用 _cae_force_ramp，Release 无覆盖。核对 Jobs 中本次作业的 mpi_ranks 为 2、recoveries 为 1。未找到运行记录则说明缺少证据，不启动求解。
 
 [第 35 步](p0-e05bd/index.html#E05BD-35) · [复测](p0-e05bd/verification.md)。只打开随附的提交前工程时，无法确认恢复次数。
+
+**核对连续两次恢复（E05BE）**
+
+> 只在已打开并完成两次恢复的桌面会话中调用 cae_session_get、cae_model_read。用 Jobs 中的作业名定位本次运行，确认 mpi_ranks 为 2、recoveries 为 2、状态为 Completed。再核对 Reverse 和 Restore 的属性修改与两次线性变化。若缺运行记录，报告缺少证据，不启动作业。恢复计数记录发起次数，需结合状态、日志和结果判断成功与否。
+
+[第 39 步](p0-e05be/index.html#E05BE-39) · [复测](p0-e05be/verification.md)。桌面监控页的历次日志可核实实际中断位置。
+
 
 
 

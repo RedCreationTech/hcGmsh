@@ -4789,8 +4789,9 @@ class CaeWorkspace : public QObject {
     resumeInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
     resumeInfo->setText(
         recovery->isEnabled()
-            ? QString("本机立即续算 · %1 个进程\n%2 %3 --recover\n%4")
+            ? QString("本机立即续算 · %1 个进程 · 第 %2 次恢复\n%3 %4 --recover\n%5")
                   .arg(original.value("mpi_ranks", 1).toInt())
+                  .arg(p.value("recoveries").toLongLong() + 1)
                   .arg(original.value("exec").toString(),
                        original.value("extra_args").toString(),
                        cp.description())
@@ -5516,6 +5517,42 @@ class CaeWorkspace : public QObject {
                      .arg(p["exodus"].toString(), histories.empty()
                                                       ? p["csv"].toString()
                                                       : histories.join("\n")));
+    // Keep the live progress and error tabs scoped to the current attempt.
+    const auto attempts = p.value("recoveries").toInt();
+    if (attempts > 0 && !input.isEmpty() && !p["queue"].toBool()) {
+      const auto dir = QFileInfo(input).absoluteDir();
+      auto historyTab = new QWidget;
+      auto layout = new QVBoxLayout(historyTab);
+      auto attemptsBox = new QComboBox;
+      attemptsBox->setObjectName("caePreviousAttempts");
+      layout->addWidget(attemptsBox);
+      auto previousLog = new QPlainTextEdit;
+      previousLog->setObjectName("caePreviousLog");
+      previousLog->setReadOnly(true);
+      layout->addWidget(previousLog);
+      tabs->addTab(historyTab, "历次日志");
+      QMap<int, QString> logs;
+      const QRegularExpression pattern(R"(^recover-([1-9][0-9]*)\.log$)");
+      for (const auto &file : dir.entryList({"recover-*.log"}, QDir::Files | QDir::NoSymLinks)) {
+        const int index = pattern.match(file).captured(1).toInt();
+        if (index > 0 && index < attempts)
+          logs.insert(index, file);
+      }
+      attemptsBox->addItem("首次提交 · run.log", "run.log");
+      for (auto it = logs.cbegin(); it != logs.cend(); ++it)
+        attemptsBox->addItem(QString("第 %1 次恢复 · %2").arg(it.key()).arg(it.value()), it.value());
+      auto loadLog = [=] {
+        const QFileInfo file(dir, attemptsBox->currentData().toString());
+        auto text = file.isFile() && !file.isSymLink() ? readText(file.filePath())
+                                                       : QString("暂无对应文件");
+        text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
+        previousLog->setPlainText(text);
+        previousLog->moveCursor(QTextCursor::End);
+      };
+      attemptsBox->setCurrentIndex(attemptsBox->count() - 1);
+      connect(attemptsBox, &QComboBox::currentIndexChanged, previousLog, loadLog);
+      loadLog();
+    }
     auto a = line(l);
     auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
     auto detach = button(a, "断开监控", "caeDetach", [this, name] {

@@ -1,0 +1,489 @@
+{
+  "movie": "E05BE.mp4",
+  "sha256": "0ff662ea2ecb7079f717658e678806e8216f9b09999cecafd35119dfc35352d3",
+  "groups": [
+    {
+      "id": "pressure_recovery",
+      "title": "连续两次中断后恢复接触作业并回看日志",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05BE-01",
+      "group": "pressure_recovery",
+      "title": "查看 Steel 初始压力表，核对三行摩擦系数和压力",
+      "start": 0.0,
+      "end": 6.4
+    },
+    {
+      "id": "E05BE-02",
+      "group": "pressure_recovery",
+      "title": "核对 Push 创建的 Steel 与合并从面",
+      "start": 6.4,
+      "end": 10.9
+    },
+    {
+      "id": "E05BE-03",
+      "group": "pressure_recovery",
+      "title": "在 Reverse 步切换为第二张摩擦压力表 Glide",
+      "start": 10.9,
+      "end": 14.95
+    },
+    {
+      "id": "E05BE-04",
+      "group": "pressure_recovery",
+      "title": "在 Restore 步重新选 Steel，卸载步继承",
+      "start": 14.95,
+      "end": 19.45
+    },
+    {
+      "id": "E05BE-05",
+      "group": "pressure_recovery",
+      "title": "开启按步切换，保存瞬时变化的对照工程",
+      "start": 19.45,
+      "end": 23.75
+    },
+    {
+      "id": "E05BE-06",
+      "group": "pressure_recovery",
+      "title": "分析步管理器，编辑 Reverse 的其他选项",
+      "start": 23.75,
+      "end": 27.35
+    },
+    {
+      "id": "E05BE-07",
+      "group": "pressure_recovery",
+      "title": "选择线性变化后取消，检查原设置",
+      "start": 27.35,
+      "end": 32.6
+    },
+    {
+      "id": "E05BE-08",
+      "group": "pressure_recovery",
+      "title": "确认在分析步内线性变化，重新打开核对",
+      "start": 32.6,
+      "end": 37.7
+    },
+    {
+      "id": "E05BE-09",
+      "group": "pressure_recovery",
+      "title": "在 Restore 的其他页确认第二段线性变化",
+      "start": 37.7,
+      "end": 45.35
+    },
+    {
+      "id": "E05BE-10",
+      "group": "pressure_recovery",
+      "title": "预览同步时刻，核对四秒、八秒和十一秒",
+      "start": 45.35,
+      "end": 48.1
+    },
+    {
+      "id": "E05BE-11",
+      "group": "pressure_recovery",
+      "title": "检查摩擦函数的步内时间和四秒周期",
+      "start": 48.1,
+      "end": 50.5
+    },
+    {
+      "id": "E05BE-12",
+      "group": "pressure_recovery",
+      "title": "分别保存第四秒和第八秒的节点压力，核对扩展提示",
+      "start": 50.5,
+      "end": 53.5
+    },
+    {
+      "id": "E05BE-13",
+      "group": "pressure_recovery",
+      "title": "保存重开，核对合并从面和唯一引用",
+      "start": 53.5,
+      "end": 61.25
+    },
+    {
+      "id": "E05BE-14",
+      "group": "pressure_recovery",
+      "title": "创建完整分析作业，指定求解程序",
+      "start": 61.25,
+      "end": 63.8
+    },
+    {
+      "id": "E05BE-15",
+      "group": "pressure_recovery",
+      "title": "核对两次切换和两段线性变化",
+      "start": 63.8,
+      "end": 66.35
+    },
+    {
+      "id": "E05BE-16",
+      "group": "pressure_recovery",
+      "title": "设置每步检查点，在并行化页选择两个进程",
+      "start": 66.35,
+      "end": 70.15
+    },
+    {
+      "id": "E05BE-17",
+      "group": "pressure_recovery",
+      "title": "先完成双进程连续分析，保存完整结果作为对照",
+      "start": 70.15,
+      "end": 96.7
+    },
+    {
+      "id": "E05BE-18",
+      "group": "pressure_recovery",
+      "title": "重新提交同一作业，在第七个增量开始时中断一个进程",
+      "start": 96.7,
+      "end": 109.7
+    },
+    {
+      "id": "E05BE-19",
+      "group": "pressure_recovery",
+      "title": "编辑作业，选择恢复分析，核对第六秒的两个网格分片",
+      "start": 109.7,
+      "end": 114.15
+    },
+    {
+      "id": "E05BE-20",
+      "group": "pressure_recovery",
+      "title": "确认在原目录续算，保留第一次切换时保存的压力",
+      "start": 114.15,
+      "end": 131.2
+    },
+    {
+      "id": "E05BE-21",
+      "group": "pressure_recovery",
+      "title": "第十一个增量再次中断，回看首次提交的日志",
+      "start": 131.2,
+      "end": 133.6
+    },
+    {
+      "id": "E05BE-22",
+      "group": "pressure_recovery",
+      "title": "第二次选择恢复分析，核对最新的第十号检查点",
+      "start": 133.6,
+      "end": 138.1
+    },
+    {
+      "id": "E05BE-23",
+      "group": "pressure_recovery",
+      "title": "从第九秒继续计算，沿用第八秒记录的压力",
+      "start": 138.1,
+      "end": 154.75
+    },
+    {
+      "id": "E05BE-24",
+      "group": "pressure_recovery",
+      "title": "核对两次中断日志与本次续算的日志",
+      "start": 154.75,
+      "end": 157.55
+    },
+    {
+      "id": "E05BE-25",
+      "group": "pressure_recovery",
+      "title": "查看恢复后的十四帧，核对自动缩步的时刻",
+      "start": 157.55,
+      "end": 160.95
+    },
+    {
+      "id": "E05BE-26",
+      "group": "pressure_recovery",
+      "title": "第一秒，合并从面的两处同时预压",
+      "start": 160.95,
+      "end": 164.0
+    },
+    {
+      "id": "E05BE-27",
+      "group": "pressure_recovery",
+      "title": "同一法向乘子场，切换到右侧支座反力",
+      "start": 164.0,
+      "end": 166.4
+    },
+    {
+      "id": "E05BE-28",
+      "group": "pressure_recovery",
+      "title": "第二秒，切换切向反力与水平位移",
+      "start": 166.4,
+      "end": 169.95
+    },
+    {
+      "id": "E05BE-29",
+      "group": "pressure_recovery",
+      "title": "第四秒，保存八个接触点的压力",
+      "start": 169.95,
+      "end": 172.4
+    },
+    {
+      "id": "E05BE-30",
+      "group": "pressure_recovery",
+      "title": "第五秒，摩擦极限向 Glide 过渡",
+      "start": 172.4,
+      "end": 174.9
+    },
+    {
+      "id": "E05BE-31",
+      "group": "pressure_recovery",
+      "title": "第六秒，核对中断前最后一帧",
+      "start": 174.9,
+      "end": 177.3
+    },
+    {
+      "id": "E05BE-32",
+      "group": "pressure_recovery",
+      "title": "续算自动缩步到六点五秒，支座反力反向",
+      "start": 177.3,
+      "end": 179.75
+    },
+    {
+      "id": "E05BE-33",
+      "group": "pressure_recovery",
+      "title": "七点五秒，核对缩步后的反力",
+      "start": 179.75,
+      "end": 182.2
+    },
+    {
+      "id": "E05BE-34",
+      "group": "pressure_recovery",
+      "title": "第八秒，达到 Glide 并保存新的节点压力",
+      "start": 182.2,
+      "end": 184.65
+    },
+    {
+      "id": "E05BE-35",
+      "group": "pressure_recovery",
+      "title": "第九秒，向 Steel 过渡三分之一",
+      "start": 184.65,
+      "end": 187.05
+    },
+    {
+      "id": "E05BE-36",
+      "group": "pressure_recovery",
+      "title": "第十秒，向 Steel 过渡三分之二",
+      "start": 187.05,
+      "end": 189.45
+    },
+    {
+      "id": "E05BE-37",
+      "group": "pressure_recovery",
+      "title": "第十一秒，重新达到 Steel 的摩擦极限",
+      "start": 189.45,
+      "end": 191.85
+    },
+    {
+      "id": "E05BE-38",
+      "group": "pressure_recovery",
+      "title": "第十二秒，卸载后接触压力归零",
+      "start": 191.85,
+      "end": 196.2
+    },
+    {
+      "id": "E05BE-39",
+      "group": "pressure_recovery",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 196.2,
+      "end": 201.25
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "1030424ab4e841f21bd2157a4242f69409ef190ef4c55af9baf76c5bad33885c",
+    "cues": [
+      [
+        0.1,
+        1.62,
+        "查看起始压力表"
+      ],
+      [
+        6.5,
+        8.48,
+        "核对初始属性和从面"
+      ],
+      [
+        11.0,
+        12.53,
+        "改用第二张压力表"
+      ],
+      [
+        15.05,
+        17.21,
+        "再切回原表，后续继承"
+      ],
+      [
+        19.55,
+        21.38,
+        "保存瞬时变化作对照"
+      ],
+      [
+        23.85,
+        25.83,
+        "编辑反向步的其他选项"
+      ],
+      [
+        27.45,
+        29.4,
+        "试选线性变化再取消"
+      ],
+      [
+        32.7,
+        34.43,
+        "确认第一段线性变化"
+      ],
+      [
+        37.8,
+        39.78,
+        "再设置第二段线性变化"
+      ],
+      [
+        45.45,
+        47.1,
+        "核对三个同步时刻"
+      ],
+      [
+        48.2,
+        49.66,
+        "第一段持续四秒"
+      ],
+      [
+        50.6,
+        52.23,
+        "两次记录节点压力"
+      ],
+      [
+        53.6,
+        55.48,
+        "重开后核对合并面"
+      ],
+      [
+        61.35,
+        63.06,
+        "创建完整分析作业"
+      ],
+      [
+        63.9,
+        65.64,
+        "核对两次属性切换"
+      ],
+      [
+        66.45,
+        68.48,
+        "启用检查点和双进程"
+      ],
+      [
+        70.25,
+        72.31,
+        "先连续计算，作为对照"
+      ],
+      [
+        96.8,
+        98.97,
+        "再提交，第七步模拟中断"
+      ],
+      [
+        109.8,
+        111.98,
+        "选恢复，检查网格分片"
+      ],
+      [
+        114.25,
+        115.93,
+        "从第六秒继续求解"
+      ],
+      [
+        131.3,
+        133.57,
+        "再次中断，回看首次日志"
+      ],
+      [
+        133.7,
+        135.38,
+        "核对第十号检查点"
+      ],
+      [
+        138.2,
+        139.62,
+        "从第九秒继续"
+      ],
+      [
+        154.85,
+        156.53,
+        "对照两次中断日志"
+      ],
+      [
+        157.65,
+        159.45,
+        "查看恢复后的十四帧"
+      ],
+      [
+        161.05,
+        162.47,
+        "第一秒同时预压"
+      ],
+      [
+        164.1,
+        165.7,
+        "比较两处支座反力"
+      ],
+      [
+        166.5,
+        168.04,
+        "切换到水平位移"
+      ],
+      [
+        170.05,
+        171.56,
+        "第四秒保存压力"
+      ],
+      [
+        172.5,
+        174.04,
+        "向新压力表过渡"
+      ],
+      [
+        175.0,
+        176.7,
+        "第六秒是恢复起点"
+      ],
+      [
+        177.4,
+        179.09,
+        "六点五秒反力反向"
+      ],
+      [
+        179.85,
+        181.55,
+        "七点五秒继续滑移"
+      ],
+      [
+        182.3,
+        183.78,
+        "第八秒重存压力"
+      ],
+      [
+        184.75,
+        186.04,
+        "过渡三分之一"
+      ],
+      [
+        187.15,
+        188.43,
+        "过渡三分之二"
+      ],
+      [
+        189.55,
+        190.89,
+        "恢复原压力表"
+      ],
+      [
+        191.95,
+        193.95,
+        "卸载，接触压力归零"
+      ],
+      [
+        196.3,
+        198.55,
+        "独立进程核对工程和作业"
+      ]
+    ],
+    "supporting": {}
+  }
+}
