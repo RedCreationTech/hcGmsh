@@ -84,8 +84,8 @@ def check(folder, baseline, label="E05AR"):
               f"p(4)={n[4].min():.4f}..{n[4].max():.4f}")
 
 
-def compare_conversion(folder, direct):
-    """Compare two paths to the same saved contact problem (E05AT vs E05AS)."""
+def compare_conversion(folder, direct, label="E05AT"):
+    """Compare the saved contact solve with the direct edit of E05AS."""
     actual, fields, _, _ = read(folder)
     expected, reference, _, _ = read(direct)
     with Dataset(folder / "field.e") as a, Dataset(direct / "field.e") as b:
@@ -100,7 +100,7 @@ def compare_conversion(folder, direct):
         atol = 1e-9 if name.startswith("disp_") else 2e-6
         np.testing.assert_allclose(x, y, rtol=0, atol=atol, err_msg=name)
         peak = max(peak, float(np.max(np.abs(x - y))))
-    print(f"E05AT PASS direct vs converted, {len(fields)} nodal fields and "
+    print(f"{label} PASS vs direct edit, {len(fields)} nodal fields and "
           f"{len(actual.dtype.names)-1} reactions, 10 frames, max difference {peak:.3g}")
 
 

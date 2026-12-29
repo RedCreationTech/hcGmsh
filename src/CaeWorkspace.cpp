@@ -10,6 +10,7 @@
 #include "CaeViewports.h"
 #include "ContactPropertyEditor.h"
 #include "ContactDetection.h"
+#include "ContactSeparation.h"
 #include "ContactCandidates.h"
 #include "JobCheckpoint.h"
 #include "MixedOrderMesh.h"
@@ -3166,6 +3167,7 @@ class CaeWorkspace : public QObject {
       return b;
     };
     auto cells = tool("caeEditCells", "编辑单元格…", "tree_rename", [] {});
+    auto measure = tool("caeMeasurePair", "重新计算间隙…", "dim_distance", [] {});
     auto swap = tool("caeSwapCandidate", "交换主从面", "preview_merge", [] {});
     tool("caePairColumns", "编辑可见列…", "show_table_preview", [=] { drafts->columns(); });
     auto actions = line(layout);
@@ -3268,6 +3270,7 @@ class CaeWorkspace : public QObject {
       commit->setEnabled(!timer->isActive() && pending);
       int i = candidates->currentRow();
       swap->setEnabled(!timer->isActive() && i >= 0 && !candidates->isRowHidden(i));
+      measure->setEnabled(swap->isEnabled());
     };
     auto highlight = [=] {
       int i = candidates->currentRow();
@@ -3296,6 +3299,36 @@ class CaeWorkspace : public QObject {
       highlight();
       notice("主从面已交换，确定后生效。");
     });
+    auto recalculate = [=](int i) {
+      const auto current = [this, revision] {
+        return session == w->model_session_.session_id() &&
+               revision == w->model_session_.revision();
+      };
+      if (!current() || i < 0 || candidates->isRowHidden(i) || timer->isActive())
+        return;
+      const auto primary = candidates->item(i, ContactCandidates::Main)->text();
+      const auto secondary = candidates->item(i, ContactCandidates::Secondary)->text();
+      colorRegions(primary, secondary, false, false, true);
+      auto surface = [&](const QString &name) -> vtkDataSet * {
+        for (auto actor : overlays)
+          if (targets.value(actor) == name)
+            return actor->GetMapper()->GetInput();
+        return nullptr;
+      };
+      const auto &mesh = w->mesh_snapshot_;
+      QVariantMap source;
+      for (auto item : rows("Mesh")) {
+        const auto params = data(item);
+        if (!mesh.mesh_sha256.isEmpty() && params.value("sha256") == mesh.mesh_sha256 &&
+            QFileInfo(params.value("path").toString()) == QFileInfo(mesh.mesh_path)) {
+          source = params;
+          break;
+        }
+      }
+      detection::recalculate(candidates, i, surface(primary), surface(secondary),
+                             source, current, [this](QString msg) { notice(msg); });
+    };
+    connect(measure, &QPushButton::clicked, box, [=] { recalculate(candidates->currentRow()); });
     connect(candidates, &QWidget::customContextMenuRequested, box, [=](QPoint pos) {
       int i = candidates->rowAt(pos.y());
       int col = candidates->columnAt(pos.x());
@@ -3306,6 +3339,8 @@ class CaeWorkspace : public QObject {
       menu->setAttribute(Qt::WA_DeleteOnClose);
       menu->addAction(cells->icon(), "编辑单元格…", cells, &QPushButton::click)->setEnabled(
           i >= 0 && col >= 0 && cells->isEnabled());
+      menu->addAction(measure->icon(), "重新计算间隙…", box, [=] { recalculate(i); })
+          ->setEnabled(i >= 0 && col >= 0 && !timer->isActive());
       menu->addAction("全选", candidates, &QTableWidget::selectAll);
       menu->addAction(swap->icon(), "交换主从面", box, [=] {
         candidates->setCurrentCell(i, col);

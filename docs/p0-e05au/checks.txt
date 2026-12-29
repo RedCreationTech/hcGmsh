@@ -1,0 +1,49 @@
+cae_ui_e05_gap_pairs
+MCP 只读自测通过 · 握手、工具清单、会话和 28 个对象一致 · 版本 22
+E05AU PASS mesh and BREP separation, toolbar and menu, stale data, swap symmetry, saved pairs, ten frames and MCP
+cae_ui_e05_gap_pairs PASS
+E05AU PASS stdio 2025-03-26 54 tools
+E05AU PASS axis on draw, edit and revolve
+E05AU PASS construction_line on draw and axis_entity_id on revolve
+E05AU PASS keep_changes_for advertises failure details and exact IDs
+E05AU PASS machining parent IDs advertised
+E05AU PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AU PASS pitch, flip_pitch, normal_to_path optional
+E05AU PASS optional shape Solid/Shell
+E05AU PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AU PASS mixed face groups and shell area advertised
+E05AU PASS optional allow_shell_split and shell_face_count
+E05AU PASS stdio face identity, effective section and change map advertised
+E05AU PASS stdio regeneration shell region list and migration map advertised
+E05AU PASS shell conflict rule advertised
+E05AU PASS reference axis, additional rotation and linked feature advertised
+E05AU PASS pure shell query, normal and projected directions advertised
+E05AU PASS curved shell reference samples, local axes and material_error advertised
+E05AU PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AU PASS three datum system types and defining axes advertised
+E05AU PASS optional material_probe accepts 1 to 32 triples on read only
+E05AU PASS shell datum link, system and varying reference axes advertised
+E05AU PASS face-level polar contacts and segment endpoints advertised
+E05AU PASS effective shell normal and original geometry advertised
+E05AU PASS orphan shell metadata advertised
+E05AU PASS M3D membrane metadata advertised
+E05AU PASS mixed surfaces and solids metadata advertised
+E05AU PASS section fields and source units advertised
+E05AU PASS composite shell metadata advertised
+E05AU PASS preintegration metadata advertised
+E05AU PASS nodal thickness metadata advertised
+E05AU PASS element thickness metadata advertised
+E05AU PASS ply-specific thickness metadata advertised
+E05AU PASS ply rotation metadata advertised
+E05AU PASS named orientation metadata advertised
+E05AU PASS polar orientation metadata advertised
+E05AU PASS shared contact properties and reference metadata advertised
+E05AU PASS paired pressure and friction columns advertised
+1/1 Test #1: gmp_contact_gap ..................   Passed    0.74 sec
+E05AU PASS edge interiors, spatial pruning, vertex to face, intersection, symmetry, degenerate input and cancellation
+E05AU PASS 10 frames, support + roof max imbalance 5.46e-12
+E05AU PASS PairA, preload Fz=1775.483404, transfer Fz(1)=-51.916877, Fx(4)=68.133927, reverse limit t=7, p(4)=1359.8124..2474.9634
+E05AU PASS PairB, preload Fz=723.643367, transfer Fz(1)=51.916877, Fx(4)=-68.133927, reverse limit t=6, p(4)=578.2710..680.7926
+E05AU PASS vs direct edit, 13 nodal fields and 6 reactions, 10 frames, max difference 0

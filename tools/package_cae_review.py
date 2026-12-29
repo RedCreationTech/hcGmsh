@@ -261,6 +261,7 @@ VOLUMES = [
     ("p0-e05ar", "E05AR", "查找接触对与连续底座传力", "按分离容差查找候选，逐行核对主从面和属性，批量创建后检查连续底座的传力与摩擦极限。"),
     ("p0-e05as", "E05AS", "编辑已有接触和绑定", "直接显示已有记录，筛选和排序后批量修改两对接触与一条绑定，检查取消、保存、求解和对象引用。"),
     ("p0-e05at", "E05AT", "批量编辑单元格与转换接触类型", "同列多选并修改，检查筛选和取消。两对接触转成绑定再转回，复核标识、压力表和十帧反力。"),
+    ("p0-e05au", "E05AU", "按网格与原始几何重新计算间隙", "比较圆弧和网格的最近距离，验证交换、取消、文件校验、已有记录和重开工程。附示例与十帧计算结果。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -567,6 +568,9 @@ def build():
                   ROOT / "tests/verify_shell_probe.py", DOCS / "p0-e06az/shell-nodes.rpt", DOCS / "p0-e06az/odb.contributions",
                   DOCS / "p0-e06az/odb.sections", DOCS / "p0-e06az/odb.envelope",
                   ROOT / "tests/e07_queues.py", ROOT / "tests/fixtures/cae/e07-instances.inp"])
+    files.update([ROOT / "tests/test_contact_gap.cpp", DOCS / "p0-e05au/Balance.gmp.yaml",
+                  DOCS / "p0-e05au/.work/case/Balance/Balance.i",
+                  DOCS / "p0-e05au/.work/case/Balance/support.brep"])
     archive = DOCS / "GMP-ISE-Review.zip"
     # A failed build must leave the previous verified archive available.
     with tempfile.TemporaryDirectory(dir=DOCS) as work:

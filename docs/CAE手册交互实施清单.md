@@ -165,6 +165,7 @@
 | A159 | P1 [查找接触对](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itnhelpdetectionsearch.htm) | 相互作用或约束 → 查找接触对，指定分离容差，逐行高亮、交换后确认。 | [E05AR](p0-e05ar/verification.md) 两对命名平面接触批量创建与连续主面实算。曲面、高阶面、已有记录编辑与双端待验 |
 | A160 | P1 [候选表显示设置](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itndetectiontable.htm) | 查找接触对 → 显示已有相互作用和绑定，编辑可见列，筛选、排序后确认。 | [E05AS](p0-e05as/verification.md) 核对取消、筛选后的整批修改与原对象引用。跨类型转换、批量改同一列和双端待验 |
 | A161 | P1 [多单元格编辑](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itndetectionmisc.htm) | 同列多选 → 右键编辑单元格或表格上方按钮 → 选择值 → 确定。 | [E05AT](p0-e05at/verification.md) 初始步命名网格面转换、共享属性、筛选保护与全选。跨步修改、重新计算间隙与双端待验 |
+| A162 | P1 [重新计算间隙](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itndetectionmisc.htm) | 选择一行 → 右键或工具栏重算 → 选择网格或几何 → 确定。 | [E05AU](p0-e05au/verification.md) 完整面、已有接触和绑定、几何失效保护与重开。局部裁剪面和双端待验 |
 
 ## 后续核验范围
 

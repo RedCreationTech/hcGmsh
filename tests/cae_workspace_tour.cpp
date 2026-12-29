@@ -19,6 +19,8 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/VtkViewer.h"
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <QCryptographicHash>
@@ -207,7 +209,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "shared_main",
                               "detect_pairs",
                               "edit_pairs",
-                              "bulk_pairs"}[scenario],
+                              "bulk_pairs",
+                              "gap_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -239,7 +242,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 137   ? "E05AT"
+      qInfo().noquote() << (scenario == 138   ? "E05AU"
+                            : scenario == 137 ? "E05AT"
                             : scenario == 136 ? "E05AS"
                             : scenario == 135 ? "E05AR"
                             : scenario == 134 ? "E05AQ"
@@ -470,7 +474,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   const bool bulkPairs = scenario == 137;
   const bool editPairs = scenario == 136 || bulkPairs;
-  const bool detectPairs = scenario == 135 || editPairs;
+  const bool gapPairs = scenario == 138;
+  const bool detectPairs = scenario == 135 || editPairs || gapPairs;
   const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
@@ -21157,6 +21162,232 @@ $EndElements
           }
           wait(1400);
           button("caeClose");
+        } else if (gapPairs) {
+          const auto cad = dir + "/support.brep";
+          auto openGap = [&](int r, bool menu) {
+            cell(r, 3);
+            if (menu) {
+              auto t = table();
+              auto pos = t->visualItemRect(t->item(r, 3)).center();
+              // Native focus changes can dismiss an open popup during the
+              // recording delay. Reopen it on the same cell before clicking.
+              QMenu *popup = nullptr;
+              for (int attempt = 0; !popup && attempt < 3; ++attempt) {
+                QContextMenuEvent event(QContextMenuEvent::Mouse, pos,
+                                        t->viewport()->mapToGlobal(pos));
+                QApplication::sendEvent(t->viewport(), &event);
+                wait(attempt ? 120 : 540);
+                for (auto m : t->findChildren<QMenu *>("caePairMenu"))
+                  if (m->isVisible())
+                    popup = m;
+              }
+              check(popup, "missing visible contact context menu");
+              QAction *action = nullptr;
+              for (auto item : popup->actions())
+                if (item->text().startsWith("重新计算间隙"))
+                  action = item;
+              check(action && action->isEnabled(), "recalculate menu");
+              click(popup, popup->actionGeometry(action).center());
+            } else {
+              check(!qobject_cast<QPushButton *>(get("caeMeasurePair"))
+                         ->icon()
+                         .isNull(),
+                    "gap toolbar icon");
+              button("caeMeasurePair");
+            }
+            check(qobject_cast<QRadioButton *>(get("caeGapMesh"))->isChecked(),
+                  "mesh default");
+          };
+          auto geometry = [&] {
+            auto radio = get("caeGapGeometry");
+            check(radio->isEnabled(), "bound geometry");
+            click(radio, {8, radio->height() / 2});
+            check(qobject_cast<QRadioButton *>(radio)->isChecked(),
+                  "geometry selected");
+          };
+          auto confirm = [&](int r, double expected, bool cadMode) {
+            auto dialog = QPointer<QWidget>(get("caeGapOK")->window());
+            button("caeGapOK");
+            for (int i = 0; i < 100 && dialog && dialog->isVisible(); ++i) {
+              if (get("caeGapOK")->isEnabled())
+                check(false,
+                      "gap failed " +
+                          qobject_cast<QLabel *>(get("caeGapMessage"))->text());
+              wait(80);
+            }
+            auto item = table()->item(r, 3);
+            check((!dialog || !dialog->isVisible()) &&
+                      std::abs(text(r, 3).toDouble() - expected) < 2.e-7 &&
+                      item->toolTip().startsWith(cadMode ? "几何" : "网格"),
+                  "separation " + text(r, 3) + " expected " +
+                      QString::number(expected));
+            wait(900);
+          };
+          auto search = [&] {
+            button("caeFindPairs");
+            input("caePairDistance", "0.0032");
+            choose("caePairProperty", "Steel");
+            button("caeSearchPairs");
+            wait(950);
+            check(table()->rowCount() == 2 && text(0, 2) == "SecondaryA" &&
+                      text(1, 2) == "SecondaryB",
+                  "two gap candidates");
+          };
+          add("Constraints", "FixedTie",
+              {{"type", "Tie"},
+               {"primary", "FixedA"},
+               {"secondary", "FixedB"},
+               {"tie_method", "surface"},
+               {"adjust", false},
+               {"_cae_disabled", true}});
+          auto start = model_session_.revision();
+          mark("按网格搜索，选中第二对候选");
+          search();
+          mark("右键重新计算间隙，孤立网格禁用几何");
+          openGap(1, true);
+          check(!get("caeGapGeometry")->isEnabled(), "orphan mesh");
+          confirm(1, .003, false);
+          button("caeCancel");
+          check(model_session_.revision() == start,
+                "orphan measurement is read-only");
+
+          // A box with a cylindrical underside. The four corner nodes lie at
+          // 1.003. The exact surface dips to 1.002 above Base (z=1).
+          BRep_Builder builder;
+          TopoDS_Compound parts;
+          builder.MakeCompound(parts);
+          builder.Add(parts, BRepPrimAPI_MakeBox(4, 1, 1).Shape());
+          builder.Add(
+              parts, BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 1.001), 1, 1, 1).Shape());
+          constexpr double sag = .001, radius = (.25 + sag * sag) / (2 * sag);
+          auto cylinder =
+              BRepPrimAPI_MakeCylinder(
+                  gp_Ax2(gp_Pnt(3.5, -1, 1.002 + radius), gp_Dir(0, 1, 0)),
+                  radius, 3)
+                  .Shape();
+          auto clipBox =
+              BRepPrimAPI_MakeBox(gp_Pnt(3, 0, 1), 1, 1, 1.003).Shape();
+          auto curved = BRepAlgoAPI_Common(cylinder, clipBox).Shape();
+          check(!curved.IsNull(), "curved fixture");
+          builder.Add(parts, curved);
+          check(BRepTools::Write(parts, QFile::encodeName(cad).constData()),
+                "write reference BREP");
+          bool ok = false;
+          mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
+          check(ok, "fixture mesh fingerprint");
+          auto meshRow = find_root_item("Mesh")->child(0);
+          auto source = params("Mesh");
+          source["sha256"] = mesh_snapshot_.mesh_sha256;
+          source["parent_brep"] = cad;
+          source["parent_brep_sha256"] = sha256_file_hex(cad, &ok);
+          check(ok && commit_object_edit(meshRow, meshRow->text(0), source),
+                "attach reference CAD");
+          start = model_session_.revision();
+
+          mark("载入关联几何的网格，再查找两对接触");
+          search();
+          mark("从工具栏选择几何，取消后保留网格值");
+          openGap(1, false);
+          geometry();
+          button("caeGapCancel");
+          check(std::abs(text(1, 3).toDouble() - .003) < 2.e-7 &&
+                    table()->item(1, 3)->toolTip().isEmpty(),
+                "cancel gap");
+          mark("按圆弧底面重算，第二行间隙为 0.002");
+          openGap(1, false);
+          geometry();
+          confirm(1, .002, true);
+          check(std::abs(text(0, 3).toDouble() - .001) < 2.e-7,
+                "other gap unchanged");
+          mark("按离散网格重算，同一行回到 0.003");
+          openGap(1, true);
+          confirm(1, .003, false);
+          mark("交换主从面，几何间隙仍是 0.002");
+          button("caeSwapCandidate");
+          openGap(1, false);
+          geometry();
+          confirm(1, .002, true);
+          button("caeSwapCandidate");
+          mark("校验几何快照，拒绝写入失效的测量值");
+          openGap(1, false);
+          geometry();
+          QFile file(cad);
+          check(file.open(QIODevice::ReadOnly), "open reference");
+          const auto bytes = file.readAll();
+          file.close();
+          check(file.open(QIODevice::Append) && file.write("X", 1) == 1,
+                "alter test snapshot");
+          file.close();
+          button("caeGapOK");
+          for (int i = 0; i < 80 && !get("caeGapOK")->isEnabled(); ++i)
+            wait(80);
+          check(qobject_cast<QLabel *>(get("caeGapMessage"))
+                        ->text()
+                        .contains("校验失败") &&
+                    std::abs(text(1, 3).toDouble() - .002) < 2.e-7,
+                "reject stale snapshot");
+          wait(1050);
+          check(file.open(QIODevice::WriteOnly) &&
+                    file.write(bytes) == bytes.size(),
+                "restore fixture");
+          file.close();
+          button("caeGapCancel");
+          check(model_session_.revision() == start,
+                "measurement did not commit");
+          mark("恢复几何并确认创建两对接触");
+          table()->item(0, 0)->setText("PairA");
+          table()->item(1, 0)->setText("PairB");
+          button("caeOK");
+          check(model_session_.revision() == start + 1 &&
+                    find_root_item("Interactions")->childCount() == 2,
+                "single creation");
+          wait(1000);
+          button("caeClose");
+          mark("显示已创建的接触对，间隙不存入模型");
+          button("caeFindPairs");
+          auto existing = get("caeShowExistingPairs");
+          click(existing, {9, existing->height() / 2});
+          check(table()->rowCount() == 3 && text(0, 3) == "—" &&
+                    text(1, 3) == "—" && text(2, 0) == "FixedTie",
+                "temporary values");
+          mark("第一对按网格重算，间隙为 0.001");
+          openGap(0, false);
+          confirm(0, .001, false);
+          mark("第二对按几何重算，不受搜索容差限制");
+          openGap(1, true);
+          geometry();
+          confirm(1, .002, true);
+          check(!get("caeOK")->isEnabled() &&
+                    model_session_.revision() == start + 1 &&
+                    !params("Interactions", 0).contains("gap") &&
+                    !params("Interactions", 1).contains("gap"),
+                "saved measurements independent of model");
+          mark("已有绑定也可测量，底面之间相距 2");
+          openGap(2, false);
+          confirm(2, 2., false);
+          check(!get("caeOK")->isEnabled() &&
+                    params("Constraints")["_cae_disabled"].toBool() &&
+                    model_session_.revision() == start + 1,
+                "suppressed tie unchanged");
+          mark("复核三行间隙，关闭窗口并保留原属性");
+          wait(1350);
+          button("caeCancel");
+          mark("保存重开，再次从关联几何核对第二行");
+          check(save_project(project) && load_project(project),
+                "reload BREP and grid");
+          viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+          viewer_->apply_stage_view(4);
+          module(7);
+          button("caeFindPairs");
+          existing = get("caeShowExistingPairs");
+          click(existing, {9, existing->height() / 2});
+          check(table()->rowCount() == 3 && text(1, 3) == "—" &&
+                    text(1, 0) == "PairB",
+                "no persisted measurement");
+          openGap(1, false);
+          geometry();
+          confirm(1, .002, true);
+          button("caeCancel");
         } else if (detectPairs) {
           auto search = [&] {
             button("caeSearchPairs");
@@ -22626,6 +22857,17 @@ $EndElements
           qInfo("E05AS PASS existing pairs, cancel, visibility, filtering, sorting, "
                 "single revision, retained IDs, tie and MCP");
           qInfo("cae_ui_e05_edit_pairs PASS");
+          return;
+        }
+        if (gapPairs) {
+          request["kind"] = "Constraints";
+          auto constraints = native_model_rpc("cae_model_read",request)["objects"].toArray();
+          check(constraints.size()==1 && constraints.first().toObject()["name"]=="FixedTie" &&
+                    !constraints.first().toObject()["params"].toObject().contains("gap"),
+                "MCP tie has no persisted gap");
+          qInfo("E05AU PASS mesh and BREP separation, toolbar and menu, stale data, "
+                "swap symmetry, saved pairs, ten frames and MCP");
+          qInfo("cae_ui_e05_gap_pairs PASS");
           return;
         }
         if (detectPairs) {

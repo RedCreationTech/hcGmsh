@@ -201,6 +201,7 @@ add_executable(gmp_ise
   src/AssemblyWorkflow.cpp
   src/MeshVerification.cpp
   src/CaeWorkspace.cpp
+  src/ContactSeparation.cpp
   src/CaeAnimation.cpp
   src/CaeXYHistory.cpp
   src/CaeFieldToolbar.cpp
@@ -397,6 +398,12 @@ target_compile_definitions(gmp_ise_phase0_test PRIVATE
   GMP_PROFILE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/templates/moose/profiles")
 
 enable_testing()
+if(GMP_ENABLE_VTK_VIEWER)
+  add_executable(gmp_contact_gap_test tests/test_contact_gap.cpp)
+  target_include_directories(gmp_contact_gap_test PRIVATE src)
+  target_link_libraries(gmp_contact_gap_test PRIVATE Qt6::Core VTK::CommonDataModel)
+  add_test(NAME gmp_contact_gap COMMAND gmp_contact_gap_test)
+endif()
 if(GMP_ENABLE_GMSH_GUI AND TARGET gmsh::shared)
   add_executable(gmp_hex_jacobian_test tests/test_hex_jacobian.cpp)
   target_include_directories(gmp_hex_jacobian_test PRIVATE src)
