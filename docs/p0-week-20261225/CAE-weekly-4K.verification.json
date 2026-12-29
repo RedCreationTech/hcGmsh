@@ -1,0 +1,26 @@
+{
+  "video": "CAE-weekly-4K.mp4",
+  "resolution": [
+    3840,
+    2160
+  ],
+  "fps": 20,
+  "duration_seconds": 727.65,
+  "size_bytes": 693685042,
+  "audio": {
+    "codec": "aac",
+    "sample_rate": 48000,
+    "channels": 2,
+    "voice": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%"
+  },
+  "chapters": 10,
+  "subtitle_cues": 112,
+  "mcp_tools_covered": 45,
+  "full_decode": "passed",
+  "browser_chapter_jump": "passed at 09:13",
+  "report_links": "passed",
+  "sha256": "39e4e3284fa998c9afdbdbbbbbf8eff30f39b4c1c40692aad22758067cc4c228",
+  "subtitle_style": "single small burned-in Chinese subtitle",
+  "subtitle_track_autoload": false
+}

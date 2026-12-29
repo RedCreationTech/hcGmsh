@@ -1,0 +1,261 @@
+{
+  "chapters": [
+    {
+      "index": 1,
+      "title": "周报总览",
+      "start": 0,
+      "end": 62.862
+    },
+    {
+      "index": 2,
+      "title": "客户 UI · 建模与加工",
+      "start": 62.862,
+      "end": 135.87800000000001
+    },
+    {
+      "index": 3,
+      "title": "客户 UI · 属性、装配与网格",
+      "start": 135.878,
+      "end": 207.07
+    },
+    {
+      "index": 4,
+      "title": "分析、作业与结果",
+      "start": 207.07,
+      "end": 294.96799999999996
+    },
+    {
+      "index": 5,
+      "title": "通用体验与 R15",
+      "start": 294.968,
+      "end": 417.91
+    },
+    {
+      "index": 6,
+      "title": "Abaqus 对标与验收边界",
+      "start": 417.90999999999997,
+      "end": 441.59999999999997
+    },
+    {
+      "index": 7,
+      "title": "原生 CAE 与完整计算",
+      "start": 441.59999999999997,
+      "end": 515.7919999999999
+    },
+    {
+      "index": 8,
+      "title": "MCP 自然语言试样",
+      "start": 515.792,
+      "end": 553.188
+    },
+    {
+      "index": 9,
+      "title": "MCP 45 项接口全景",
+      "start": 553.1880000000001,
+      "end": 665.1120000000001
+    },
+    {
+      "index": 10,
+      "title": "验证与下周计划",
+      "start": 665.1120000000001,
+      "end": 727.398
+    }
+  ],
+  "scenes": [
+    {
+      "title": "CAE 本周工作回顾",
+      "chapter": 0,
+      "duration": 21.098
+    },
+    {
+      "title": "一周成果总览",
+      "chapter": 0,
+      "duration": 20.834
+    },
+    {
+      "title": "客户需求的完整覆盖框架",
+      "chapter": 0,
+      "duration": 20.93
+    },
+    {
+      "title": "部件、草图与特征重建",
+      "chapter": 1,
+      "duration": 18.65
+    },
+    {
+      "title": "约束、裁剪与共享草图",
+      "chapter": 1,
+      "duration": 18.41
+    },
+    {
+      "title": "面上加工与布尔操作",
+      "chapter": 1,
+      "duration": 18.169999999999998
+    },
+    {
+      "title": "工字梁三域与共享网格",
+      "chapter": 1,
+      "duration": 17.785999999999998
+    },
+    {
+      "title": "区域、材料与截面",
+      "chapter": 2,
+      "duration": 19.058
+    },
+    {
+      "title": "装配、镜像与阵列",
+      "chapter": 2,
+      "duration": 18.77
+    },
+    {
+      "title": "播种、扫掠与单元控制",
+      "chapter": 2,
+      "duration": 17.714
+    },
+    {
+      "title": "质量定位与统一工作区",
+      "chapter": 2,
+      "duration": 15.65
+    },
+    {
+      "title": "分析步、载荷与输出",
+      "chapter": 3,
+      "duration": 18.337999999999997
+    },
+    {
+      "title": "接触与约束定义",
+      "chapter": 3,
+      "duration": 18.506
+    },
+    {
+      "title": "真实远程作业闭环",
+      "chapter": 3,
+      "duration": 17.689999999999998
+    },
+    {
+      "title": "位移云图与历史曲线",
+      "chapter": 3,
+      "duration": 16.61
+    },
+    {
+      "title": "双工况结果对照",
+      "chapter": 3,
+      "duration": 16.753999999999998
+    },
+    {
+      "title": "帮助、异常恢复与大模型",
+      "chapter": 4,
+      "duration": 19.322
+    },
+    {
+      "title": "文件互通、调度与宏回放",
+      "chapter": 4,
+      "duration": 18.889999999999997
+    },
+    {
+      "title": "分层选择与命名显示组",
+      "chapter": 4,
+      "duration": 18.77
+    },
+    {
+      "title": "R15 双视口与上下文联动",
+      "chapter": 4,
+      "duration": 15.866
+    },
+    {
+      "title": "跨模型复制与依赖处理",
+      "chapter": 4,
+      "duration": 18.049999999999997
+    },
+    {
+      "title": "旧库同名引用人工重绑",
+      "chapter": 4,
+      "duration": 15.578000000000001
+    },
+    {
+      "title": "R15 双结果并排查验",
+      "chapter": 4,
+      "duration": 16.466
+    },
+    {
+      "title": "一比一对标的方法与当前边界",
+      "chapter": 5,
+      "duration": 23.689999999999998
+    },
+    {
+      "title": "M1：人工与 MCP 共用原生文档",
+      "chapter": 6,
+      "duration": 20.305999999999997
+    },
+    {
+      "title": "M2：原生热膨胀模型与输入",
+      "chapter": 6,
+      "duration": 19.682
+    },
+    {
+      "title": "从原生模型到作业",
+      "chapter": 6,
+      "duration": 15.362
+    },
+    {
+      "title": "从计算结果回到工程查验",
+      "chapter": 6,
+      "duration": 18.842
+    },
+    {
+      "title": "自然语言构造复杂试样",
+      "chapter": 7,
+      "duration": 16.682
+    },
+    {
+      "title": "参数修改与独立工程对照",
+      "chapter": 7,
+      "duration": 20.714
+    },
+    {
+      "title": "MCP 全接口总览",
+      "chapter": 8,
+      "duration": 20.546
+    },
+    {
+      "title": "原生 CAE 六工具",
+      "chapter": 8,
+      "duration": 19.849999999999998
+    },
+    {
+      "title": "模板、试样与输入工具",
+      "chapter": 8,
+      "duration": 17.738
+    },
+    {
+      "title": "作业、结果与视口工具",
+      "chapter": 8,
+      "duration": 18.985999999999997
+    },
+    {
+      "title": "数据分析、标定与许用值",
+      "chapter": 8,
+      "duration": 17.137999999999998
+    },
+    {
+      "title": "设备、联仿与专项材料模型",
+      "chapter": 8,
+      "duration": 17.665999999999997
+    },
+    {
+      "title": "连接、权限与跨会话交接",
+      "chapter": 9,
+      "duration": 21.049999999999997
+    },
+    {
+      "title": "本周验证证据",
+      "chapter": 9,
+      "duration": 18.793999999999997
+    },
+    {
+      "title": "下周计划与本周结论",
+      "chapter": 9,
+      "duration": 22.442
+    }
+  ]
+}
