@@ -849,10 +849,19 @@ class CaeWorkspace : public QObject {
                              out.outputs);
       pages[2]->setPlainText(out.interactions + out.mortar_contact);
       pages[3]->setPlainText(out.executioner);
+      static const QRegularExpression pressureTimes("pressure_snapshots = '([^']+)'");
+      QStringList snapshots;
+      auto matches = pressureTimes.globalMatch(out.mortar_contact);
+      while (matches.hasNext())
+        snapshots.append(matches.next().captured(1).split(' ', Qt::SkipEmptyParts));
+      snapshots.removeDuplicates();
+      std::sort(snapshots.begin(), snapshots.end(),
+                [](const QString &a, const QString &b) { return a.toDouble() < b.toDouble(); });
       notice(out.errors.empty()
                  ? combined->isChecked()
                        ? (out.mortar_contact.contains("type = GmpStepContact")
-                              ? "连续输入 · 线性变化从上一步末节点压力开始，求解端需加载 GmpContact 扩展。"
+                              ? QString("连续输入 · 保存节点压力的时刻为 %1，求解端需加载 GmpContact 扩展。")
+                                    .arg(snapshots.join(' '))
                           : out.mortar_contact.contains("symbol_names = 'clock now'")
                               ? "连续输入 · 摩擦按分析步线性变化，在输出请求页核对起止时刻。"
                           : out.mortar_contact.contains("TimePostprocessor")

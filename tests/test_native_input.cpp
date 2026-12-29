@@ -342,6 +342,32 @@ int main(int argc, char** argv) {
           tables.previousPressureLaws.value(4) == frozen.value(4) &&
           tables.previousPressureLaws.value(6).contains("(z-0)/1200") &&
           tables.laws.value(4).contains("(x-0)/1200") && tables.laws.value(6) == cycle.value(0));
+    auto repeated = stages;
+    repeated.application_profile_id = "hc_moose-opt";
+    repeated.displacements = "disp_x disp_y disp_z";
+    repeated.mesh_path = "bar.msh";
+    repeated.mesh_snapshot.mesh_dim = 3;
+    int tag = 0;
+    for (auto name : {"Base", "Left", "Right"})
+      repeated.mesh_snapshot.groups.append({name, 2, {++tag}, 1, 4, {}});
+    repeated.entries = entries;
+    repeated.entries.last().params["secondary"] = "Left Right";
+    repeated.entries << ProjectModelEntry{"Field", {}, "Field", "Outputs", {},
+                                           {{"output_exodus", true}}};
+    const auto generated = InputWorkflow::preview(repeated, {}, {});
+    if (!generated.errors.empty())
+      qCritical() << generated.errors;
+    CHECK(generated.errors.empty() && generated.text.count("type = GmpContactUnion") == 1 &&
+          generated.text.contains("included_boundaries = 'Left Right'") &&
+          generated.text.contains("pressure_snapshots = '4 6'") &&
+          generated.text.contains("(now-6)/3") && generated.text.contains("(z-0)/1200") &&
+          !generated.text.contains("ParsedGenerateSideset"));
+    repeated.entries[1].params.remove("_cae_force_ramp");
+    repeated.entries[2].params.remove("_cae_force_ramp");
+    const auto instant = InputWorkflow::preview(repeated, generated.text, {});
+    CHECK(instant.errors.empty() && !instant.text.contains("GmpContact") &&
+          instant.text.count("type = ParsedGenerateSideset") == 1);
+    qInfo("E05BD PASS consecutive pressure snapshots, distributed union and instantaneous reset");
     glide = constant;
     entries[1].params["_cae_force_ramp"] = false;
     entries[2].params["_cae_force_ramp"] = true;

@@ -1,0 +1,52 @@
+cae_ui_e05_pressure_cycle
+MCP 只读自测通过 · 握手、工具清单、会话和 33 个对象一致 · 版本 30
+E05BD PASS two table ramps, distributed contact, interruption, 14 frames and MCP
+cae_ui_e05_pressure_cycle PASS
+E05BD PASS stdio 2025-03-26 54 tools
+E05BD PASS axis on draw, edit and revolve
+E05BD PASS construction_line on draw and axis_entity_id on revolve
+E05BD PASS keep_changes_for advertises failure details and exact IDs
+E05BD PASS machining parent IDs advertised
+E05BD PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05BD PASS pitch, flip_pitch, normal_to_path optional
+E05BD PASS optional shape Solid/Shell
+E05BD PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05BD PASS mixed face groups and shell area advertised
+E05BD PASS optional allow_shell_split and shell_face_count
+E05BD PASS stdio face identity, effective section and change map advertised
+E05BD PASS stdio regeneration shell region list and migration map advertised
+E05BD PASS shell conflict rule advertised
+E05BD PASS reference axis, additional rotation and linked feature advertised
+E05BD PASS pure shell query, normal and projected directions advertised
+E05BD PASS curved shell reference samples, local axes and material_error advertised
+E05BD PASS cell orientation, datum, rotation and material diagnostics advertised
+E05BD PASS three datum system types and defining axes advertised
+E05BD PASS optional material_probe accepts 1 to 32 triples on read only
+E05BD PASS shell datum link, system and varying reference axes advertised
+E05BD PASS face-level polar contacts and segment endpoints advertised
+E05BD PASS effective shell normal and original geometry advertised
+E05BD PASS orphan shell metadata advertised
+E05BD PASS M3D membrane metadata advertised
+E05BD PASS mixed surfaces and solids metadata advertised
+E05BD PASS section fields and source units advertised
+E05BD PASS composite shell metadata advertised
+E05BD PASS preintegration metadata advertised
+E05BD PASS nodal thickness metadata advertised
+E05BD PASS element thickness metadata advertised
+E05BD PASS ply-specific thickness metadata advertised
+E05BD PASS ply rotation metadata advertised
+E05BD PASS named orientation metadata advertised
+E05BD PASS polar orientation metadata advertised
+E05BD PASS shared contact properties and reference metadata advertised
+E05BD PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.38 sec
+E05BD PASS consecutive pressure snapshots, distributed union and instantaneous reset
+E05BD PASS serial vs resumed, 14 times, 32 nodes, 10 fields, max delta 7.5e-09
+E05BD PASS normal vs resumed, 14 times, 32 nodes, 10 fields, max delta 5.79e-09
+E05BD PASS t=6 checkpoint, max force imbalance 2.38e-11
+E05BD PASS A saved pressure at 4 and 8, two ramps, reversal and release
+E05BD PASS B saved pressure at 4 and 8, two ramps, reversal and release
+E05BD PASS History Push/Reverse/Restore/Release, stable IDs, history, merged surfaces and local mesh
+E05BD PASS Balance Push/Reverse/Restore/Release, stable IDs, history, merged surfaces and local mesh

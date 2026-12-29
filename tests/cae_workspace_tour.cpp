@@ -217,7 +217,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "step_pairs",
                               "friction_steps",
                               "friction_ramp",
-                              "pressure_ramp", "pressure_start"}[scenario],
+                              "pressure_ramp", "pressure_start", "pressure_cycle"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -249,7 +249,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 146   ? "E05BC"
+      qInfo().noquote() << (scenario == 147   ? "E05BD"
+                            : scenario == 146 ? "E05BC"
                             : scenario == 145 ? "E05BB"
                             : scenario == 144 ? "E05BA"
                             : scenario == 143 ? "E05AZ"
@@ -491,7 +492,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool pressureRamp = scenario == 145;
-  const bool pressureStart = scenario == 146;
+  const bool pressureCycle = scenario == 147;
+  const bool pressureStart = scenario == 146 || pressureCycle;
   const bool frictionRamp = scenario == 144 || pressureRamp || pressureStart;
   const bool frictionSteps = scenario == 143 || frictionRamp;
   const bool stepPairs = scenario == 142 || frictionSteps;
@@ -20817,8 +20819,12 @@ $EndElements
           if (contactPairs)
             p["end_time"] = frictionSlide ? "9" : "4";
           if (stepPairs) {
-            for (QString step : {"Push", "Reverse", "Release"}) {
-              p["end_time"] = step == "Release" ? (pressureRamp ? "2" : "1") : "4";
+            QStringList periods{"Push", "Reverse", "Release"};
+            if (pressureCycle)
+              periods.insert(2, "Restore");
+            for (const auto &step : periods) {
+              p["end_time"] = step == "Restore" ? "3"
+                            : step == "Release" ? (pressureRamp ? "2" : "1") : "4";
               p["_cae_join"] = step == "Push";
               add(k, step, p);
             }
@@ -20880,15 +20886,19 @@ $EndElements
       if (frictionSlide) {
         add("Functions", "Travel",
             {{"type", "PiecewiseLinear"},
-             {"x", pressureRamp ? "0 1 4 5 6 7 8 9 10" : pressureFriction ? "0 1 4 5 6 7 8 9" : "0 1 8 9"},
-             {"y", pressureRamp ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 -0.00325 0"
+             {"x", pressureCycle ? "0 1 4 5 6 7 8 9 10 11 12"
+                   : pressureRamp ? "0 1 4 5 6 7 8 9 10" : pressureFriction ? "0 1 4 5 6 7 8 9" : "0 1 8 9"},
+             {"y", pressureCycle ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 -0.0035 -0.0036 -0.0038 0"
+                   : pressureRamp ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 -0.00325 0"
                    : pressureFriction
                        ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0"
                        : "0 -0.004 -0.004 0"}});
         add("Functions", "Slide",
             {{"type", "PiecewiseLinear"},
-             {"x", pressureRamp ? "0 1 2 3 4 5 6 7 8 9 10" : "0 1 2 3 4 5 6 7 8 9"},
-             {"y", pressureRamp ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.005 -0.001"
+             {"x", pressureCycle ? "0 1 2 3 4 5 6 7 8 9 10 11 12"
+                   : pressureRamp ? "0 1 2 3 4 5 6 7 8 9 10" : "0 1 2 3 4 5 6 7 8 9"},
+             {"y", pressureCycle ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0016 -0.003 -0.005 -0.007 -0.009 -0.009"
+                   : pressureRamp ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.005 -0.001"
                    : pressureFriction ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 "
                                       "-0.0008 -0.003 -0.001"
                    : sharedContact
@@ -20940,7 +20950,12 @@ $EndElements
         sharedId = find_root_item("InteractionProperties")->child(0)
                        ->data(0, PropertyEditor::kObjectIdRole).toString();
         check(!sharedId.isEmpty(), "test property id");
-        if (stepPairs)
+        if (pressureCycle)
+          add("InteractionProperties", "Glide",
+              {{"type", "ContactProperty"}, {"model", "coulomb"}, {"formulation", "mortar"},
+               {"tangential_defined", true}, {"friction_pressures", "0 1000 2000"},
+               {"friction_coefficients", "0.04 0.08 0.12"}});
+        else if (stepPairs)
           add("InteractionProperties", "Glide",
               {{"type", "ContactProperty"}, {"model", "coulomb"}, {"formulation", "mortar"},
                {"tangential_defined", true}, {"friction_coefficient", "0.08"}});
@@ -21021,10 +21036,11 @@ $EndElements
             auto w = get(key);
             click(w, {9, w->height() / 2});
           };
-          auto editReverse = [&] {
-            cell(2, 0);
+          auto editReverse = [&](bool restore = false) {
+            cell(restore ? 3 : 2, 0);
             button("caeEdit");
-            check(qobject_cast<QLineEdit *>(get("caeName"))->text() == "Reverse", "selected step");
+            check(qobject_cast<QLineEdit *>(get("caeName"))->text() ==
+                      (restore ? "Restore" : "Reverse"), "selected step");
             auto tabs = qobject_cast<QTabWidget *>(get("caeStepTabs"));
             click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
             wait(720);
@@ -21112,13 +21128,23 @@ $EndElements
                 "initial law and sides");
           wait(1000);
           button("caeCancel");
-          mark("在 Reverse 步改用 Glide，卸载步继承");
+          mark(pressureCycle ? "在 Reverse 步切换为第二张摩擦压力表 Glide"
+                             : "在 Reverse 步改用 Glide，卸载步继承");
           cell(0, 4);
           button("caeEdit");
           choose("caeInteractionProperty", "Glide");
           wait(1050);
           button("caeOK");
           check(text(0, 4) == "已修改" && text(0, 5) == "已传递", "propagation");
+          if (pressureCycle) {
+            mark("在 Restore 步重新选 Steel，卸载步继承");
+            cell(0, 5);
+            button("caeEdit");
+            choose("caeInteractionProperty", "Steel");
+            wait(940);
+            button("caeOK");
+            check(text(0, 5) == "已修改" && text(0, 6) == "已传递", "second change");
+          }
           button("caeClose");
           mark("开启按步切换，保存瞬时变化的对照工程");
           module(6);
@@ -21129,7 +21155,7 @@ $EndElements
           check(save_project(project) && QFile::copy(project, dir + "/History.gmp.yaml"),
                 "save instantaneous reference");
           const auto instant = preview_input();
-          check(instant.errors.empty() && instant.text.contains("sync_times = '4'") &&
+          check(instant.errors.empty() && instant.text.contains(pressureCycle ? "sync_times = '4 8'" : "sync_times = '4'") &&
                     !instant.text.contains("gmp_mortar_1_now") && !instant.text.contains("GmpContact"),
                 "instantaneous deck");
           mark("分析步管理器，编辑 Reverse 的其他选项");
@@ -21149,13 +21175,24 @@ $EndElements
           editReverse();
           check(linear(), "ramp saved");
           button("caeCancel");
-          mark("预览输出请求，核对第四秒和第八秒");
+          if (pressureCycle) {
+            mark("在 Restore 的其他页确认第二段线性变化");
+            editReverse(true);
+            if (!linear())
+              toggle("caeStepRamp");
+            button("caeOK");
+            editReverse(true);
+            check(linear(), "restore ramp");
+            button("caeCancel");
+          }
+          mark(pressureCycle ? "预览同步时刻，核对四秒、八秒和十一秒"
+                             : "预览输出请求，核对第四秒和第八秒");
           button("caePreviewSteps");
           toggle("caePreviewCombined");
           auto tabs = qobject_cast<QTabWidget *>(get("caePreviewTabs"));
           tabs->setCurrentIndex(1);
           auto page = qobject_cast<QPlainTextEdit *>(get("caePreview1"));
-          check(page->find("sync_times = '4 8'"),
+          check(page->find(pressureCycle ? "sync_times = '4 8 11'" : "sync_times = '4 8'"),
                 "ramp sync " + qobject_cast<QLabel *>(get("caeMessage"))->text());
           wait(1300);
           mark("检查摩擦函数的步内时间和四秒周期");
@@ -21165,8 +21202,11 @@ $EndElements
                 "ramp timing");
           wait(1650);
           if (pressureStart) {
-            mark("核对第四秒的压力快照和求解端扩展提示");
-            check(page->find("pressure_snapshots = '4'") &&
+            mark(pressureCycle ? "分别保存第四秒和第八秒的节点压力，核对扩展提示"
+                               : "核对第四秒的压力快照和求解端扩展提示");
+            check(page->find(pressureCycle ? "pressure_snapshots = '4 8'" : "pressure_snapshots = '4'") &&
+                      (!pressureCycle || (page->toPlainText().contains("(now-8)/3") &&
+                        qobject_cast<QLabel *>(get("caeMessage"))->text().contains("4 8"))) &&
                       page->toPlainText().contains("type = GmpStepFriction") &&
                       page->toPlainText().contains("(z-1000)") &&
                       qobject_cast<QLabel *>(get("caeMessage"))->text().contains("GmpContact"),
@@ -22613,12 +22653,13 @@ $EndElements
         auto deck = preview_input();
         if (mergePairs) {
           if (stepPairs) {
-            check(deck.text.contains(pressureRamp ? "end_time = 10" : "end_time = 9") &&
-                      deck.text.contains("num_steps = 30"),
+            check(deck.text.contains(pressureCycle ? "end_time = 12" : pressureRamp ? "end_time = 10" : "end_time = 9") &&
+                      deck.text.contains(pressureCycle ? "num_steps = 40" : "num_steps = 30"),
                   "joined periods " + deck.errors.join(",") + deck.text);
             cell(0,3);
           }
-          check(deck.errors.empty() && deck.text.count("type = ParsedGenerateSideset") == 1 &&
+          const auto unionType = pressureStart ? "type = GmpContactUnion" : "type = ParsedGenerateSideset";
+          check(deck.errors.empty() && deck.text.count(unionType) == 1 &&
                     deck.text.contains("included_boundaries = 'SecondaryA SecondaryB'") &&
                     deck.text.count("type = LowerDBlockFromSidesetGenerator") == 2 &&
                     deck.text.count("secondary_boundary = gmp_mortar_1_union") == 11 &&
@@ -22627,11 +22668,11 @@ $EndElements
                 "merged contact deck " + deck.errors.join(",") + deck.text);
           auto model = generator_input();
           auto again = InputWorkflow::preview(model, deck.text, {});
-          check(again.errors.empty() && again.text.count("type = ParsedGenerateSideset") == 1,
+          check(again.errors.empty() && again.text.count(unionType) == 1,
                 "repeat merged deck");
           if (frictionSteps) {
             check(again.text.count("type = TimePostprocessor") == (frictionRamp ? 2 : 1) &&
-                      again.text.count(frictionRamp ? "sync_times = '4 8'" : "sync_times = '4'") == 1,
+                      again.text.count(pressureCycle ? "sync_times = '4 8 11'" : frictionRamp ? "sync_times = '4 8'" : "sync_times = '4'") == 1,
                   "unique clock");
             check(again.text.count("register_objects_from = GmpContactApp") == (pressureStart ? 1 : 0),
                   "unique extension registration");
@@ -23453,7 +23494,8 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(pressureStart ? "核对作业摘要，压力表过渡到常数需要 GmpContact"
+        mark(pressureCycle ? "核对两次切换和两段线性变化"
+             : pressureStart ? "核对作业摘要，压力表过渡到常数需要 GmpContact"
              : pressureRamp ? "核对 Glide 的三行压力表和线性变化"
              : frictionRamp ? "作业摘要核对从 0.2 线性变化至 0.08"
              : mergePairs ? "核对一个主面、合并从面和 Steel"
@@ -23464,12 +23506,14 @@ $EndElements
                               : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
         if (frictionSteps)
-          check(summary.contains(pressureRamp ? "Reverse · Glide · 压力相关 · 3 行"
+          check(summary.contains(pressureRamp || pressureCycle ? "Reverse · Glide · 压力相关 · 3 行"
                                               : "Reverse · Glide · μ = 0.08") &&
                     summary.contains(pressureStart ? "（线性变化，需 GmpContact）"
                                                    : frictionRamp ? "（线性变化）" : "（瞬时）"), summary);
         if (mergePairs)
-          check(summary.count("Steel") == 1 &&
+          check(summary.count("Steel") == (pressureCycle ? 2 : 1) &&
+                    (!pressureCycle || (summary.contains("Restore · Steel") &&
+                      summary.count("线性变化，需 GmpContact") == 2)) &&
                     summary.contains("Base → SecondaryA SecondaryB"), summary);
         else if (pressureFriction)
           check(summary.count("Steel") == 2 && summary.count("压力相关") == 2 &&
@@ -23530,8 +23574,21 @@ $EndElements
         wait(1300);
       }
       input("caeExec", solver);
+      const QString mpiArgs = "Outputs/checkpoint=true Mesh/parallel_type=DISTRIBUTED";
+      if (pressureCycle) {
+        mark("设置每步检查点，在并行化页选择两个进程");
+        input("caeArgs", mpiArgs);
+        auto tabs = qobject_cast<QTabWidget *>(get("caeJobTabs"))->tabBar();
+        click(tabs, tabs->tabRect(1).center());
+        auto multi = qobject_cast<QCheckBox *>(get("caeMultipleProcessors"));
+        if (!multi->isChecked())
+          click(multi, {8, multi->height() / 2});
+        qobject_cast<QSpinBox *>(get("caeMpiRanks"))->setValue(2);
+        wait(1300);
+      }
       button("caeOK");
-      mark(frictionSlide  ? "提交预压、往复滑移与卸载作业"
+      mark(pressureCycle ? "先完成双进程连续分析，保存完整结果作为对照"
+           : frictionSlide  ? "提交预压、往复滑移与卸载作业"
            : contactPairs ? "提交压缩和卸载作业，监控求解"
            : mixed        ? "提交混阶作业，监控两秒加载过程"
                           : "提交并监控六个增量的求解");
@@ -23541,6 +23598,58 @@ $EndElements
       check(job["status"] == "Completed", "solver " + job["status"].toString() +
                                               " " +
                                               read(job["log"].toString()));
+      if (pressureCycle) {
+        auto verifyMPI = [&](const QVariantMap &run) {
+          const auto log = read(run["log"].toString());
+          check(run["mpi_ranks"].toInt() == 2 && run["use_mpi"].toBool() &&
+                    log.contains(QRegularExpression(R"(Num Processors:\s+2\b)")) &&
+                    log.contains(QRegularExpression(R"(Parallel Type:\s+distributed)")) &&
+                    !log.contains("ParsedGenerateSideset is not implemented"),
+                "distributed contact " + log.left(400));
+        };
+        verifyMPI(job);
+        check(QFile::copy(job["csv"].toString(), dir + "/normal.csv") &&
+                  QFile::copy(job["exodus"].toString(), dir + "/normal.e") &&
+                  QFile::copy(job["log"].toString(), dir + "/normal.log"), "normal files");
+        mark("重新提交同一作业，在第七个增量开始时中断一个进程");
+        button("caeBack");
+        button("caeEdit");
+        input("caeArgs", mpiArgs + " --gmp-stop-step7");
+        button("caeOK");
+        button("caeSubmit");
+        until([&] { return !active_job_item_; }, "interruption");
+        const auto before = params("Jobs");
+        const auto interrupted = read(before["log"].toString());
+        check(before["status"] == "Failed" && get("caeRecover")->isEnabled() &&
+                  interrupted.contains("E05BD SIGKILL rank 0 at step 7") &&
+                  before["checkpoint_stamp"].toString().startsWith("model_out_cp/0006/"),
+              "interruption " + get("caeRecover")->toolTip() + interrupted.right(320));
+        auto root = QFileInfo(before["input"].toString()).absoluteDir();
+        check(QFile::copy(root.filePath("model_history_csv.csv"), dir + "/half.csv") &&
+                  QFile::copy(before["log"].toString(), dir + "/half.log"), "half files");
+        mark("编辑作业，选择恢复分析，核对第六秒的两个网格分片");
+        button("caeBack");
+        button("caeEdit");
+        button("caeRecoverAnalysis");
+        const auto details = qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
+        check(details.contains("model_out_cp/0006") && details.contains("网格分片 2") &&
+                  !qobject_cast<QTabWidget *>(get("caeJobTabs"))->isTabEnabled(1),
+              "checkpoint details " + details);
+        wait(1450);
+        button("caeOK");
+        check(params("Jobs")["recover_pending"].toBool() && !get("caeWrite")->isEnabled(),
+              "locked input");
+        mark("确认在原目录续算，保留第一次切换时保存的压力");
+        confirmAction("caeSubmit");
+        until([&] { return !active_job_item_; }, "resume contact");
+        job = params("Jobs");
+        const auto resumed = read(job["log"].toString());
+        check(job["status"] == "Completed" && job["recoveries"].toInt() == 1 &&
+                  job["input"] == before["input"] && job["log"] != before["log"] &&
+                  resumed.contains("Time Step 7,") && !resumed.contains("Time Step 1,"),
+              "resume " + resumed.right(360));
+        verifyMPI(job);
+      }
       for (auto key : QStringList{"csv", "exodus", "input", "log"}) {
         auto dest = QMap<QString, QString>{{"csv", "history.csv"},
                                            {"exodus", "field.e"},
@@ -23551,14 +23660,15 @@ $EndElements
               "copy " + key + " " + job[key].toString());
       }
       if (contactPairs) {
-        mark(pressureRamp ? "查看十个增量和初始帧"
+        mark(pressureCycle ? "查看恢复后的十四帧，核对自动缩步的时刻"
+             : pressureRamp ? "查看十个增量和初始帧"
              : frictionSlide ? "查看九个增量及初始帧"
                            : "查看初始帧与四个加载、卸载增量");
         button("caeBack");
         button("caeResults");
         wait(950);
         check(qobject_cast<QComboBox *>(get("caeFrame"))->count() ==
-                  (pressureRamp ? 11 : frictionSlide ? 10 : 5),
+                  (pressureCycle ? 14 : pressureRamp ? 11 : frictionSlide ? 10 : 5),
               "contact frames");
         auto field = qobject_cast<QComboBox *>(get("caePrimaryField"));
         const QString pressureField =
@@ -23600,7 +23710,27 @@ $EndElements
           choose("caeCurve", "FixedA_reaction_x");
           select("caeFrame", 2);
           wait(1500);
-          for (int frame : {3, 4, 5, 6, 7, 8, 9}) {
+          if (pressureCycle) {
+            const double left[] = {-454.960233, -383.645349, -194.757392, 113.280717,
+                                   70.136842, 48.525446, 91.210551, 143.998189, 220.896508};
+            const double times[] = {4, 5, 6, 6.5, 7.5, 8, 9, 10, 11};
+            const QStringList captions = {"第四秒，保存八个接触点的压力",
+              "第五秒，摩擦极限向 Glide 过渡", "第六秒，核对中断前最后一帧",
+              "续算自动缩步到六点五秒，支座反力反向", "七点五秒，核对缩步后的反力",
+              "第八秒，达到 Glide 并保存新的节点压力", "第九秒，向 Steel 过渡三分之一",
+              "第十秒，向 Steel 过渡三分之二", "第十一秒，重新达到 Steel 的摩擦极限"};
+            choose("caeCurve", "FixedA_reaction_x");
+            for (int i = 0; i < captions.size(); ++i) {
+              mark(captions[i]);
+              select("caeFrame", i + 4);
+              wait(1720);
+              const auto label = qobject_cast<QLabel *>(get("caeCurveValue"))->text();
+              check(label.endsWith(QString("time = %1").arg(times[i])) &&
+                        get("caeHistoryCurve")->property("samples").toInt() == 14 &&
+                        std::abs(label.section(" = ", 1, 1).section(' ', 0, 0).toDouble() - left[i]) < 1e-4,
+                    "recovered history " + label);
+            }
+          } else for (int frame : {3, 4, 5, 6, 7, 8, 9}) {
             if (frame == 9 && !pressureRamp)
               continue;
             if (!frictionSteps && (frame == 5 || frame == 6))
@@ -23675,10 +23805,11 @@ $EndElements
                                expected) < 1.e-4,
                   "contact frame reaction " + value);
           }
-          mark(pressureRamp ? "第十秒，卸载后接触压力归零" : "第九秒，法向卸载后接触压力归零");
+          mark(pressureCycle ? "第十二秒，卸载后接触压力归零"
+               : pressureRamp ? "第十秒，卸载后接触压力归零" : "第九秒，法向卸载后接触压力归零");
           field->setCurrentIndex(pressure);
           field->activated(pressure);
-          select("caeFrame", pressureRamp ? 10 : 9);
+          select("caeFrame", pressureCycle ? 13 : pressureRamp ? 10 : 9);
           wait(1750);
           check(field->currentData() == pressureField, "unload pressure");
         } else {
@@ -23739,21 +23870,33 @@ $EndElements
                 "MCP union and stable identity");
           if (frictionSteps) {
             const auto updates = QJsonDocument::fromJson(p["_cae_updates"].toString().toUtf8()).object();
-            check(p["_cae_start"].toString() == objectKey("Steps", 0) && updates.size() == 1 &&
+            check(p["_cae_start"].toString() == objectKey("Steps", 0) && updates.size() == (pressureCycle ? 2 : 1) &&
                       updates[objectKey("Steps", 1)].toObject()["contact_property_id"] ==
                           objectKey("InteractionProperties", 1), "MCP friction schedule");
             if (frictionRamp) {
               request["kind"] = "Steps";
               auto steps = native_model_rpc("cae_model_read", request)["objects"].toArray();
-              check(steps.size() == 3 && steps[1].toObject()["params"].toObject()["_cae_force_ramp"]
+              check(steps.size() == (pressureCycle ? 4 : 3) && steps[1].toObject()["params"].toObject()["_cae_force_ramp"]
                         .toVariant().toBool(), "MCP step default");
-              if (pressureRamp) {
+              if (pressureRamp || pressureCycle) {
                 request["kind"] = "InteractionProperties";
                 auto props = native_model_rpc("cae_model_read", request)["objects"].toArray();
                 auto law = props[1].toObject()["params"].toObject();
                 check(law["friction_pressures"] == "0 1000 2000" &&
                           law["friction_coefficients"] == "0.04 0.08 0.12" &&
                           !law.contains("friction_coefficient"), "MCP pressure table");
+                if (pressureCycle) {
+                  request["kind"] = "Jobs";
+                  const auto run = native_model_rpc("cae_model_read", request)["objects"].toArray()
+                                       .first().toObject()["params"].toObject();
+                  check(updates[objectKey("Steps", 2)].toObject()["contact_property_id"] == sharedId &&
+                            steps[2].toObject()["params"].toObject()["_cae_force_ramp"].toVariant().toBool() &&
+                            run["recoveries"].toVariant().toInt() == 1 &&
+                            run["mpi_ranks"].toVariant().toInt() == 2, "MCP cycle and recovery");
+                  qInfo("E05BD PASS two table ramps, distributed contact, interruption, 14 frames and MCP");
+                  qInfo("cae_ui_e05_pressure_cycle PASS");
+                  return;
+                }
                 qInfo("E05BB PASS pressure table import, cancel, ramp, inherited pressure, 11 frames and MCP");
                 qInfo("cae_ui_e05_pressure_ramp PASS");
                 return;

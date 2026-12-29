@@ -284,6 +284,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 243 | [E05BA 复测](p0-e05ba/verification.md) · [实算工程](p0-e05ba/Balance.gmp.yaml) · [00:00.00～01:32.70](p0-e05ba/index.html#E05BA-01) | 两端在反向步将摩擦从 0.20 改到 0.08。编辑分析步 → 其他 → 默认载荷随时间的变化，分别试瞬时和线性。检查取消、重开及卸载步传递。记录第 5～8 秒滑移点的摩擦比、支座反力和差异，粘着点只核对上限。 |
 | 244 | [E05BB 复测](p0-e05bb/verification.md) · [实算工程](p0-e05bb/Balance.gmp.yaml) · [00:00.00～02:01.35](p0-e05bb/index.html#E05BB-01) | 两端在压力表第二列右键读入两列文件，记录越界行为，改为第一列后核对三行及插删、回车、取消。将反向步的常数改为压力表并线性变化，比较第 5～9 秒八个接触点的压力、摩擦极限与两侧反力。 |
 | 245 | [E05BC 复测](p0-e05bc/verification.md) · [实算工程](p0-e05bc/Balance.gmp.yaml) · [00:00.00～01:39.60](p0-e05bc/index.html#E05BC-01) | 两端核对初始三行压力表。在 Reverse 换用 0.08，并在其他页选线性变化。GMP 求解端须预装匹配的 GmpContact。比较第 4 秒各点压力、第 5～8 秒滑移点极限和支座反力、第 9 秒卸载。记录两端版本、单位、离散方式和误差。 |
+| 246 | [E05BD 复测](p0-e05bd/verification.md) · [实算工程](p0-e05bd/Balance.gmp.yaml) · [00:00.00～02:49.55](p0-e05bd/index.html#E05BD-01) | 对照 Steel → Glide → Steel 两次变化和原面组。GMP 使用配套扩展和两个进程，核对第六秒检查点与缩步后的反力。Abaqus/Standard 按 Restart 单独配置，记录实际时间轴、步初压力和流程差异，不要求生成相同文件。 |
 
 ## 3　交付记录
 
@@ -291,4 +292,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～245 逐行复制 | | | | 待验 |
+| 01～246 逐行复制 | | | | 待验 |

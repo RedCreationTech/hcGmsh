@@ -7,6 +7,17 @@ import subprocess
 import tempfile
 
 
+def caption_filter(work, number, label, start, end, *, single_group):
+    # Keep the full group title in the chapter index. On a single-topic
+    # recording only the action changes, so reserve the strip for that action.
+    if single_group:
+        label = label.split("    ", 1)[-1]
+    (work / f"{number}.txt").write_text(label, encoding="utf-8")
+    return ("drawtext=fontfile=font.ttc:fontsize=23:fontcolor=white:"
+            f"x='max(225,min(255,w-text_w-24))':y=20:textfile={number}.txt:expansion=none:"
+            f"enable='gte(t,{start})*lt(t,{end})'")
+
+
 def encode(root, output, font, batch, captures=None):
     timeline = []
     labels = []
@@ -104,12 +115,8 @@ def encode(root, output, font, batch, captures=None):
                            if i + 1 < len(labels) else round(duration * 1000))
                 chapters.extend(["[CHAPTER]", "TIMEBASE=1/1000", f"START={start_ms}",
                                  f"END={stop_ms}", f"title={i+1:02d}  {title}"])
-            (work / f"{i}.txt").write_text(label)
-            # Use the rendered glyph width for mixed Chinese/Latin captions.
-            # Let longer captions borrow the gap after the batch identifier.
-            filters.append("drawtext=fontfile=font.ttc:fontsize=23:fontcolor=white:"
-                           f"x='min(255,w-text_w-24)':y=20:textfile={i}.txt:expansion=none:"
-                           f"enable='gte(t,{t})*lt(t,{end})'")
+            filters.append(caption_filter(work, i, label, t, end,
+                                          single_group=bool(captures) and len(stages[batch]) == 1))
         metadata = []
         limit = []
         if len(chapters) > 1:

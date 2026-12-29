@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05BC · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05BD · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -663,6 +663,13 @@ contact_property_name 展开的是创建步引用。后续引用需按分析步�
 > 请在打开的 Balance.gmp.yaml 中只调用 cae_session_get 和 cae_model_read。检查 PairA 的初始 Steel 是否以 0、1000、2000 为压力，摩擦系数依次为 0.1、0.18、0.3。按对象标识查找 Reverse 的修改，确认目标 Glide 为常数 0.08，_cae_force_ramp 已启用，Release 未覆盖。给出步界和求解端依赖，不提交作业。
 
 [第 26 步](p0-e05bc/index.html#E05BC-26) · [复测](p0-e05bc/verification.md)。MCP 可读属性和时间设置。第四秒的收敛压力来自求解结果，不能只凭模型推断。
+
+**核对连续换表和恢复次数（E05BD）**
+
+> 在已经完成恢复的桌面会话中，只调用 cae_session_get 和 cae_model_read。列出 PairA 的原始主从面、两张压力表和对应步标识。确认 Reverse 改用 Glide、Restore 改回 Steel，两个修改步都启用 _cae_force_ramp，Release 无覆盖。核对 Jobs 中本次作业的 mpi_ranks 为 2、recoveries 为 1。未找到运行记录则说明缺少证据，不启动求解。
+
+[第 35 步](p0-e05bd/index.html#E05BD-35) · [复测](p0-e05bd/verification.md)。只打开随附的提交前工程时，无法确认恢复次数。
+
 
 
 

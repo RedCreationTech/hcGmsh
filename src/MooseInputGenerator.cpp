@@ -295,6 +295,7 @@ QString build_loads_block(const EntryView& items) {
 // solver's copy of the entries. UI and MCP retain the source names.
 QString projectContactSurfaces(const MooseInputGenerator::Input &input,
                                QList<ProjectModelEntry> &pairs,
+                               bool pressureHistory,
                                MooseInputGenerator::Output &out) {
   QString previous = "file";
   QMap<QString, QString> unions;
@@ -332,7 +333,15 @@ QString projectContactSurfaces(const MooseInputGenerator::Input &input,
         do {
           group = QString("gmp_mortar_%1_union").arg(index++);
         } while (names.contains(group) || unions.values().contains(group));
-        out.mortar_contact +=
+        // ParsedGenerateSideset cannot form a distributed union. When the
+        // step law already needs GmpContact, copy sides by membership instead.
+        if (pressureHistory)
+          out.mortar_contact +=
+              QString("[Mesh/%1]\n  type = GmpContactUnion\n  input = %2\n"
+                      "  included_boundaries = '%3'\n  new_sideset_name = %1\n[]\n")
+                  .arg(group, previous, set);
+        else
+          out.mortar_contact +=
             QString("[Mesh/%1]\n  type = ParsedGenerateSideset\n  input = %2\n"
                     "  combinatorial_geometry = '1'\n  included_boundaries = '%3'\n"
                     "  new_sideset_name = %1\n  replace = false\n[]\n")
@@ -2214,7 +2223,9 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   QList<ProjectModelEntry> contactEntries;
   for (auto *pair : entries_of(input.entries, "Interactions"))
     contactEntries.append(*pair);
-  const auto contactMesh = projectContactSurfaces(input, contactEntries, out);
+  const bool pressureHistory = std::any_of(friction.cbegin(), friction.cend(),
+      [](const auto &schedule) { return !schedule.previousPressureLaws.empty(); });
+  const auto contactMesh = projectContactSurfaces(input, contactEntries, pressureHistory, out);
   const EntryView interactions = entries_of(contactEntries, "Interactions");
   const EntryView steps = entries_of(input.entries, "Steps");
   const EntryView physics = entries_of(input.entries, "Physics");

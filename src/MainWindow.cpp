@@ -22569,6 +22569,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_friction_ramp", [this, dir] { run_cae_contract(dir, 144); }, this});
     steps.append({"cae_ui_e05_pressure_ramp", [this, dir] { run_cae_contract(dir, 145); }, this});
     steps.append({"cae_ui_e05_pressure_start", [this, dir] { run_cae_contract(dir, 146); }, this});
+    steps.append({"cae_ui_e05_pressure_cycle", [this, dir] { run_cae_contract(dir, 147); }, this});
     steps.append({"cae_ui_e05_shared_contact", [this, dir] { run_cae_contract(dir, 132); }, this});
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});
