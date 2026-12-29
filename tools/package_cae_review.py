@@ -262,6 +262,7 @@ VOLUMES = [
     ("p0-e05as", "E05AS", "编辑已有接触和绑定", "直接显示已有记录，筛选和排序后批量修改两对接触与一条绑定，检查取消、保存、求解和对象引用。"),
     ("p0-e05at", "E05AT", "批量编辑单元格与转换接触类型", "同列多选并修改，检查筛选和取消。两对接触转成绑定再转回，复核标识、压力表和十帧反力。"),
     ("p0-e05au", "E05AU", "按网格与原始几何重新计算间隙", "比较圆弧和网格的最近距离，验证交换、取消、文件校验、已有记录和重开工程。附示例与十帧计算结果。"),
+    ("p0-e05av", "E05AV", "合并接触对与复核传力", "多选后右键或用工具栏合并，按排序保留首行参数。用一个接触定义求解两处往复滑移，核对十帧场值和支座反力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -315,6 +316,25 @@ E02～E07 共 {len(batches)} 批实录。下列链接直达各模块最近一批
 <li>对照真实 ODB 文件逐帧复核场值。对同一作业执行完整求解和中断续算，再在独立队列验证断网、重连与结果回传。</li></ol>
 <nav><a href="CAE交互改造剩余任务清单.md">客户需求与剩余项</a>
 <a href="CAE下一阶段Abaqus交互优化清单.md">逐项对照表</a></nav></div>"""
+
+
+def verify_contact_example(saved, folder):
+    """Validate the relocatable examples, including the hidden solver input."""
+    base = f"docs/{folder}/"
+    project = saved.read(base + "Balance.gmp.yaml").decode()
+    case = ".work/case/Balance/Balance.i"
+    deck = saved.read(base + case)
+    expected = saved.read(base + "model.i").replace(b"file = bar.msh", b"file = ../../../bar.msh")
+    if deck != expected or b"file = ../../../bar.msh" not in deck:
+        raise ValueError(f"{folder} input does not reference the packaged mesh")
+    paths = [(case, "input_sha256"), ("bar.msh", "sha256")]
+    if folder == "p0-e05au":
+        paths.append((".work/case/Balance/support.brep", "parent_brep_sha256"))
+    for name, field in paths:
+        digest = hashlib.sha256(saved.read(base + name)).hexdigest()
+        if f": {name}\n" not in project or not re.search(
+                rf"(?m)^ +{field}: {digest}$", project):
+            raise ValueError(f"{folder} project path or hash mismatch for {name}")
 
 
 def build():
@@ -571,6 +591,8 @@ def build():
     files.update([ROOT / "tests/test_contact_gap.cpp", DOCS / "p0-e05au/Balance.gmp.yaml",
                   DOCS / "p0-e05au/.work/case/Balance/Balance.i",
                   DOCS / "p0-e05au/.work/case/Balance/support.brep"])
+    files.update([ROOT / "tests/test_native_input.cpp", DOCS / "p0-e05av/Balance.gmp.yaml",
+                  DOCS / "p0-e05av/.work/case/Balance/Balance.i"])
     archive = DOCS / "GMP-ISE-Review.zip"
     # A failed build must leave the previous verified archive available.
     with tempfile.TemporaryDirectory(dir=DOCS) as work:
@@ -584,6 +606,8 @@ def build():
                 else:
                     out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
         with ZipFile(staged) as saved:
+            for folder in ("p0-e05au", "p0-e05av"):
+                verify_contact_example(saved, folder)
             bad = saved.testzip()
             if bad:
                 raise ValueError(f"Invalid archive entry: {bad}")

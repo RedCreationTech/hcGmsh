@@ -1,6 +1,6 @@
 [Mesh/file]
   type = FileMeshGenerator
-  file = /tmp/gmp-e/cae_ui_e05_gap_pairs.mgJl1f/bar.msh
+  file = ../../../bar.msh
 []
 
 [BCs]

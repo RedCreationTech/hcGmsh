@@ -138,6 +138,41 @@ int main(int argc, char** argv) {
     qInfo(
         "E05AM PASS independent contact penalties, duplicate and suppression");
   }
+  {
+    MooseInputGenerator::Input in;
+    in.mesh_path = "bar.msh";
+    in.mesh_snapshot.mesh_dim = 3;
+    int tag = 0;
+    for (auto name : {"A", "B", "C", "D", "E", "gmp_mortar_1_union"})
+      in.mesh_snapshot.groups.append({name, 2, {++tag}, 1, 4, {}});
+    ProjectModelEntry pair;
+    pair.name = "Merged";
+    pair.kind = "Interactions";
+    pair.params = {{"type", "Contact"}, {"primary", "B A"}, {"secondary", "C D"},
+                   {"formulation", "penalty"}, {"penalty", "1e8"}, {"normalize_penalty", true}};
+    in.entries << pair;
+    pair.name = "Other";
+    pair.params["primary"] = "A B";
+    pair.params["secondary"] = "E";
+    in.entries << pair;
+    auto preview = [&] { return InputWorkflow::preview(in, {}, {}); };
+    auto deck = preview();
+    CHECK(deck.errors.isEmpty() && deck.text.count("type = ParsedGenerateSideset") == 2);
+    CHECK(deck.text.count("included_boundaries = 'A B'") == 1 &&
+          deck.text.count("included_boundaries = 'C D'") == 1 &&
+          deck.text.count("primary = gmp_mortar_2_union") == 2 &&
+          deck.text.contains("secondary = gmp_mortar_3_union") &&
+          deck.text.count("replace = false") == 2);
+    for (auto bad : {"C", "A", "D E", "E Missing", "E E"}) {
+      in.entries[1].params["secondary"] = bad;
+      CHECK(preview().text.isEmpty() && !preview().errors.empty());
+    }
+    in.entries[1].params["secondary"] = "E";
+    in.oriented_surfaces.insert("D");
+    CHECK(preview().errors.join("").contains("选侧"));
+    qInfo("E05AV PASS primary and secondary unions, reuse, name collision, "
+          "missing, repeated, conflicting and oriented members");
+  }
   MooseMappingRegistry mapping;
   CHECK(mapping.load("templates/moose/mapping-hcmoose-v1.json"));
   CHECK(mapping.version() == "1.4.0" && mapping.has_object_type("Postprocessors", "SideAverageValue"));

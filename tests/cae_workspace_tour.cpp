@@ -210,7 +210,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "detect_pairs",
                               "edit_pairs",
                               "bulk_pairs",
-                              "gap_pairs"}[scenario],
+                              "gap_pairs",
+                              "merge_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -242,7 +243,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 138   ? "E05AU"
+      qInfo().noquote() << (scenario == 139   ? "E05AV"
+                            : scenario == 138 ? "E05AU"
                             : scenario == 137 ? "E05AT"
                             : scenario == 136 ? "E05AS"
                             : scenario == 135 ? "E05AR"
@@ -475,7 +477,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool bulkPairs = scenario == 137;
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
-  const bool detectPairs = scenario == 135 || editPairs || gapPairs;
+  const bool mergePairs = scenario == 139;
+  const bool detectPairs = scenario == 135 || editPairs || gapPairs || mergePairs;
   const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
@@ -20914,7 +20917,167 @@ $EndElements
       };
       module(contactPairs ? 7 : 6);
       if (contactPairs) {
-        if (editPairs) {
+        auto pick = [&](int r, int col, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+          auto t = table();
+          t->scrollToItem(t->item(r, col));
+          wait(180);
+          auto control = t->cellWidget(r, col);
+          if (col != 4)
+            control = control->findChild<QComboBox *>();
+          check(control && control->isVisible() && control->isEnabled(), "selectable cell");
+          QPoint pt(12, control->height()/2);
+          auto global = control->mapToGlobal(pt);
+          pointer = mapFromGlobal(global);
+          for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+            QMouseEvent e(type, pt, global, Qt::LeftButton,
+                          type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, mods);
+            QApplication::sendEvent(control, &e);
+          }
+          wait(380);
+        };
+        auto context = [&](int r, int col, QString name) {
+          auto t = table();
+          auto control = t->cellWidget(r, col);
+          if (col != 4)
+            control = control->findChild<QComboBox *>();
+          auto pos = control->rect().center();
+          QContextMenuEvent e(QContextMenuEvent::Mouse, pos, control->mapToGlobal(pos));
+          QApplication::sendEvent(control, &e);
+          wait(920);
+          auto menu = qobject_cast<QMenu *>(get("caePairMenu"));
+          for (auto a : menu->actions())
+            if (a->text() == name && a->isEnabled()) {
+              click(menu, menu->actionGeometry(a).center());
+              return;
+            }
+          check(false, "candidate context menu " + name);
+        };
+        if (mergePairs) {
+          auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
+          const auto revision = model_session_.revision();
+          auto showSaved = [&] {
+            button("caeFindPairs");
+            auto toggle = get("caeShowExistingPairs");
+            click(toggle, {9, toggle->height() / 2});
+            wait(550);
+          };
+          auto search = [&] {
+            button("caeFindPairs");
+            input("caePairDistance", "0.0032");
+            choose("caePairProperty", "Steel");
+            button("caeSearchPairs");
+            wait(850);
+            check(table()->rowCount() == 2 && text(0, 2) == "SecondaryA" &&
+                      text(1, 2) == "SecondaryB",
+                  "two candidates");
+          };
+          auto both = [&] {
+            pick(0, 4);
+            pick(1, 4, Qt::ShiftModifier);
+            check(get("caeMergePairs")->isEnabled(), "two selected rows");
+          };
+          mark("查找共用底座的两处接触，默认选 Steel");
+          search();
+          check(!get("caeMergePairs")->isEnabled(), "single selection");
+          mark("交换第二行，再多选两行尝试合并");
+          cell(1, 3);
+          button("caeSwapCandidate");
+          both();
+          button("caeMergePairs");
+          check(table()->rowCount() == 2 && message().contains("同时"),
+                "surface conflict " + message());
+          mark("恢复主从方向，改第二行属性为无摩擦");
+          cell(1, 3);
+          button("caeSwapCandidate");
+          table()->cellWidget(1, 5)->findChild<QComboBox *>()->setCurrentIndex(0);
+          check(text(1, 5) == "无摩擦", "second property changed");
+          wait(650);
+          mark("按 Shift 选中两行，右键合并");
+          both();
+          context(1, 4, "合并");
+          check(table()->rowCount() == 1 && text(0, 1) == "Base" &&
+                    text(0, 2) == "SecondaryA SecondaryB" && text(0, 5) == "Steel" &&
+                    text(0, 3) == "—", "first row wins");
+          mark("查看合并面，检查最上行的 Steel 属性");
+          button("caePairColumns");
+          for (auto name : {"caePairColumn1", "caePairColumn2"}) {
+            auto toggle = get(name);
+            click(toggle, {9, toggle->height() / 2});
+          }
+          button("caeColumnsOK");
+          table()->setColumnWidth(2, 180);
+          check(!table()->isColumnHidden(2), "show union");
+          wait(1250);
+          mark("重新计算两处的最小网格间隙");
+          button("caeMeasurePair");
+          button("caeGapOK");
+          for (int n = 0; n < 60 && text(0, 3) == "—"; ++n)
+            wait(80);
+          check(std::abs(text(0, 3).toDouble() - .001) < 2.e-7, "minimum over union");
+          wait(860);
+          mark("取消本次合并，工程中没有新增对象");
+          button("caeCancel");
+          check(!find_root_item("Interactions")->childCount() &&
+                    model_session_.revision() == revision, "cancel new");
+          wait(850);
+          mark("重新查找，分别创建 PairA 和 PairB");
+          search();
+          table()->item(0, 0)->setText("PairA");
+          table()->item(1, 0)->setText("PairB");
+          wait(900);
+          button("caeOK");
+          check(find_root_item("Interactions")->childCount() == 2, "two saved pairs");
+          savedPairs << objectKey("Interactions", 0) << objectKey("Interactions", 1);
+          button("caeClose");
+          mark("显示已有接触，多选后筛选 PairA");
+          showSaved();
+          both();
+          input("caePairFilter", "PairA");
+          QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+          QApplication::sendEvent(get("caePairFilter"), &enter);
+          wait(950);
+          check(table()->isRowHidden(1) && !get("caeMergePairs")->isEnabled(),
+                "hidden pair excluded");
+          mark("清空筛选，按名称降序排列");
+          input("caePairFilter", "");
+          QApplication::sendEvent(get("caePairFilter"), &enter);
+          auto h = table()->horizontalHeader();
+          click(h->viewport(), {23, h->height() / 2});
+          if (text(0, 0) == "PairA")
+            click(h->viewport(), {23, h->height() / 2});
+          check(text(0, 0) == "PairB", "descending");
+          mark("用工具栏合并，保留排序后的 PairB");
+          both();
+          check(!qobject_cast<QPushButton *>(get("caeMergePairs"))->icon().isNull(),
+                "merge icon");
+          button("caeMergePairs");
+          check(table()->rowCount() == 1 && text(0, 0) == "PairB" &&
+                    text(0, 2) == "SecondaryB SecondaryA", "sorted union");
+          wait(950);
+          mark("取消草稿，检查原接触和标识均保留");
+          button("caeCancel");
+          check(model_session_.revision() == revision + 1 &&
+                    objectKey("Interactions", 0) == savedPairs[0] &&
+                    objectKey("Interactions", 1) == savedPairs[1], "cancel saved");
+          showSaved();
+          mark("合并为 PairA，确认后只提交一次");
+          both();
+          button("caeMergePairs");
+          wait(900);
+          button("caeOK");
+          check(find_root_item("Interactions")->childCount() == 1 &&
+                    objectKey("Interactions", 0) == savedPairs.first() &&
+                    model_session_.revision() == revision + 2, "one transaction " + message());
+          wait(950);
+          button("caeClose");
+          mark("再次搜索，排除已合并的成员面");
+          button("caeFindPairs");
+          input("caePairDistance", "0.0032");
+          button("caeSearchPairs");
+          wait(1100);
+          check(!table()->rowCount(), "merged members skipped");
+          button("caeCancel");
+        } else if (editPairs) {
           auto revision = model_session_.revision();
           auto toggle = [&](QString name) {
             auto widget = get(name);
@@ -20941,41 +21104,6 @@ $EndElements
                       !get("caeOK")->isEnabled(), "show without search");
           };
           if (bulkPairs) {
-            auto pick = [&](int r, int col, Qt::KeyboardModifiers mods = Qt::NoModifier) {
-              auto t = table();
-              t->scrollToItem(t->item(r, col));
-              wait(180);
-              auto control = t->cellWidget(r, col);
-              if (col != 4)
-                control = control->findChild<QComboBox *>();
-              check(control && control->isVisible() && control->isEnabled(), "selectable cell");
-              QPoint pt(12, control->height()/2);
-              auto global = control->mapToGlobal(pt);
-              pointer = mapFromGlobal(global);
-              for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-                QMouseEvent e(type, pt, global, Qt::LeftButton,
-                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, mods);
-                QApplication::sendEvent(control, &e);
-              }
-              wait(380);
-            };
-            auto context = [&](int r, int col, QString name) {
-              auto t = table();
-              auto control = t->cellWidget(r, col);
-              if (col != 4)
-                control = control->findChild<QComboBox *>();
-              auto pos = control->rect().center();
-              QContextMenuEvent e(QContextMenuEvent::Mouse, pos, control->mapToGlobal(pos));
-              QApplication::sendEvent(control, &e);
-              wait(920);
-              auto menu = qobject_cast<QMenu *>(get("caePairMenu"));
-              for (auto a : menu->actions())
-                if (a->text() == name && a->isEnabled()) {
-                  click(menu, menu->actionGeometry(a).center());
-                  return;
-                }
-              check(false, "candidate context menu " + name);
-            };
             auto setCells = [&](QString value) {
               button("caeEditCells");
               choose("caeCellValue", value);
@@ -21789,7 +21917,8 @@ $EndElements
         button("caeCancel");
         button("caeClose");
         }
-        mark(sharedContact ? "保存并重开，校验两处属性引用"
+        mark(mergePairs ? "保存重开，核对合并从面和唯一引用"
+             : sharedContact ? "保存并重开，校验两处属性引用"
                            : "保存并重开，核对两个独立接触定义");
         check(save_project(project) && load_project(project), "reopen");
         viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
@@ -21797,7 +21926,30 @@ $EndElements
         module(7);
         button("caeInteractions");
         auto deck = preview_input();
-        if (pressureFriction) {
+        if (mergePairs) {
+          check(deck.errors.empty() && deck.text.count("type = ParsedGenerateSideset") == 1 &&
+                    deck.text.contains("included_boundaries = 'SecondaryA SecondaryB'") &&
+                    deck.text.count("type = LowerDBlockFromSidesetGenerator") == 2 &&
+                    deck.text.count("secondary_boundary = gmp_mortar_1_union") == 11 &&
+                    deck.text.count("function_friction = ") == 1 &&
+                    deck.text.contains("lu mumps") && !deck.text.contains("gmp_mortar_2_"),
+                "merged contact deck " + deck.errors.join(",") + deck.text);
+          auto model = generator_input();
+          auto again = InputWorkflow::preview(model, deck.text, {});
+          check(again.errors.empty() && again.text.count("type = ParsedGenerateSideset") == 1,
+                "repeat merged deck");
+          for (auto &entry : model.entries)
+            if (entry.kind == "Interactions")
+              entry.params["secondary"] = "SecondaryA";
+          auto single = InputWorkflow::preview(model, again.text, {});
+          check(single.errors.empty() && !single.text.contains("gmp_mortar_1_union"),
+                "old sideset removed");
+          button("caeEdit");
+          check(qobject_cast<QComboBox *>(get("caeSecondary"))->currentText() ==
+                    "SecondaryA SecondaryB", "edit retained union");
+          wait(950);
+          button("caeCancel");
+        } else if (pressureFriction) {
           check(deck.errors.empty() &&
                     deck.text.count("function_friction = ") == 2 &&
                     deck.text.count("type = LowerDBlockFromSidesetGenerator") ==
@@ -22580,13 +22732,17 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(sharedMain ? "核对共用主面、独立从面和两处 Steel"
+        mark(mergePairs ? "核对一个主面、合并从面和 Steel"
+             : sharedMain ? "核对共用主面、独立从面和两处 Steel"
              : pressureFriction ? "作业摘要显示两组压力相关摩擦"
              : sharedContact  ? "作业摘要显示两处 Steel 与独立罚刚度"
              : frictionSlide  ? "核对两组摩擦系数和罚刚度"
                               : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
-        if (pressureFriction)
+        if (mergePairs)
+          check(summary.count("Steel") == 1 &&
+                    summary.contains("Base → SecondaryA SecondaryB"), summary);
+        else if (pressureFriction)
           check(summary.count("Steel") == 2 && summary.count("压力相关") == 2 &&
                     !summary.contains("罚刚度"),
                 summary);
@@ -22596,7 +22752,8 @@ $EndElements
         else if (frictionSlide)
           check(summary.contains("μ = 0.2") && summary.contains("μ = 0.35"),
                 summary);
-        check(summary.contains(sharedMain ? "Base → SecondaryA" : "MainA → SecondaryA") &&
+        if (!mergePairs)
+          check(summary.contains(sharedMain ? "Base → SecondaryA" : "MainA → SecondaryA") &&
                   summary.contains(sharedMain ? "Base → SecondaryB" : "MainB → SecondaryB") &&
                   (pressureFriction ||
                    (summary.contains("按面积") && summary.contains("逐节点"))),
@@ -22679,11 +22836,16 @@ $EndElements
         field->setCurrentIndex(pressure);
         field->activated(pressure);
         if (frictionSlide) {
-          mark("第一秒，两对接触同时预压");
+          mark(mergePairs ? "第一秒，合并从面的两处同时预压" : "第一秒，两对接触同时预压");
           select("caeFrame", 1);
           choose("caeCurve", "FixedA_reaction_z");
           wait(1500);
-          if (pressureFriction) {
+          if (mergePairs) {
+            mark("同一法向乘子场，切换到右侧支座反力");
+            check(field->findData("P:gmp_mortar_2_n") < 0, "one multiplier field");
+            choose("caeCurve", "FixedB_reaction_z");
+            wait(1600);
+          } else if (pressureFriction) {
             mark("切到第二对法向乘子，比较预压力");
             const int second = field->findData("P:gmp_mortar_2_n");
             check(second >= 0, "second pressure field");
@@ -22707,7 +22869,9 @@ $EndElements
           select("caeFrame", 2);
           wait(1500);
           for (int frame : {3, 4, 7, 8}) {
-            mark(detectPairs && frame == 7 ? "第七秒，连续底座两处均反向达到摩擦极限"
+            mark(mergePairs && frame == 3 ? "第三秒，合并从面两处仍粘着"
+                 : mergePairs && frame == 8 ? "第八秒，两处均反向滑移"
+                 : detectPairs && frame == 7 ? "第七秒，连续底座两处均反向达到摩擦极限"
                  : frame == 3   ? "第三秒，两对接触仍粘着"
                  : frame == 4 ? "第四秒，达到摩擦极限并滑移"
                  : sharedContact
@@ -22803,6 +22967,19 @@ $EndElements
         request["kind"] = "Interactions";
         auto pairs =
             native_model_rpc("cae_model_read", request)["objects"].toArray();
+        if (mergePairs) {
+          const auto obj = pairs.first().toObject();
+          const auto p = obj["params"].toObject();
+          check(pairs.size() == 1 && obj["object_id"].toString() == savedPairs[0] &&
+                    obj["name"] == "PairA" && p["primary"] == "Base" &&
+                    p["secondary"] == "SecondaryA SecondaryB" &&
+                    p["contact_property_id"].toString() == sharedId &&
+                    p["formulation"] == "mortar" && p["contact_property_name"] == "Steel",
+                "MCP union and stable identity");
+          qInfo("E05AV PASS merge candidates, saved contacts, sort, cancel, single union, ten frames and MCP");
+          qInfo("cae_ui_e05_merge_pairs PASS");
+          return;
+        }
         check(pairs.size() == 2, "MCP pair count");
         for (auto item : pairs) {
           auto obj = item.toObject();

@@ -1,0 +1,50 @@
+cae_ui_e05_merge_pairs
+MCP 只读自测通过 · 握手、工具清单、会话和 26 个对象一致 · 版本 22
+E05AV PASS merge candidates, saved contacts, sort, cancel, single union, ten frames and MCP
+cae_ui_e05_merge_pairs PASS
+E05AV PASS stdio 2025-03-26 54 tools
+E05AV PASS axis on draw, edit and revolve
+E05AV PASS construction_line on draw and axis_entity_id on revolve
+E05AV PASS keep_changes_for advertises failure details and exact IDs
+E05AV PASS machining parent IDs advertised
+E05AV PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AV PASS pitch, flip_pitch, normal_to_path optional
+E05AV PASS optional shape Solid/Shell
+E05AV PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AV PASS mixed face groups and shell area advertised
+E05AV PASS optional allow_shell_split and shell_face_count
+E05AV PASS stdio face identity, effective section and change map advertised
+E05AV PASS stdio regeneration shell region list and migration map advertised
+E05AV PASS shell conflict rule advertised
+E05AV PASS reference axis, additional rotation and linked feature advertised
+E05AV PASS pure shell query, normal and projected directions advertised
+E05AV PASS curved shell reference samples, local axes and material_error advertised
+E05AV PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AV PASS three datum system types and defining axes advertised
+E05AV PASS optional material_probe accepts 1 to 32 triples on read only
+E05AV PASS shell datum link, system and varying reference axes advertised
+E05AV PASS face-level polar contacts and segment endpoints advertised
+E05AV PASS effective shell normal and original geometry advertised
+E05AV PASS orphan shell metadata advertised
+E05AV PASS M3D membrane metadata advertised
+E05AV PASS mixed surfaces and solids metadata advertised
+E05AV PASS section fields and source units advertised
+E05AV PASS composite shell metadata advertised
+E05AV PASS preintegration metadata advertised
+E05AV PASS nodal thickness metadata advertised
+E05AV PASS element thickness metadata advertised
+E05AV PASS ply-specific thickness metadata advertised
+E05AV PASS ply rotation metadata advertised
+E05AV PASS named orientation metadata advertised
+E05AV PASS polar orientation metadata advertised
+E05AV PASS shared contact properties and reference metadata advertised
+E05AV PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.91 sec
+E05AV PASS primary and secondary unions, reuse, name collision, missing, repeated, conflicting and oriented members
+E05AV PASS 10 frames, support + roof max imbalance 2.63e-10
+E05AV PASS PairA, preload Fz=1775.483404, transfer Fz(1)=-51.916877, Fx(4)=68.133927, reverse limit t=7, p(4)=1359.8124..2474.9634
+E05AV PASS PairB, preload Fz=723.643367, transfer Fz(1)=51.916877, Fx(4)=-68.133927, reverse limit t=6, p(4)=578.2710..680.7926
+E05AV PASS peak displacement delta 1.92e-13, reaction delta 4.57e-08
+E05AV PASS vs direct edit, 10 nodal fields and 6 reactions, 10 frames, max difference 1.55e-07

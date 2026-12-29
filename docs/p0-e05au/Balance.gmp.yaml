@@ -358,7 +358,7 @@ model:
       status: Generated
       params:
         generated_at: 2026-12-29T03:47:51Z
-        input_sha256: cf478ddc28ee10ee66cd8e49fb3f40d9f28cb919ece3fde5e345dd1e42c16660
+        input_sha256: 31b4f882c79ef37075ddcba20f95e6a918301821ef2285e3e8458d20be91f1cf
         model_revision: 22
         path: .work/case/Balance/Balance.i
         status: Generated

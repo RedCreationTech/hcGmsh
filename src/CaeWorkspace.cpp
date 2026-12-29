@@ -2734,6 +2734,7 @@ class CaeWorkspace : public QObject {
       surfaceOpacity = v->actor_->GetProperty()->GetOpacity();
       v->actor_->GetProperty()->SetOpacity(.17);
     }
+    auto mainFaces = contact::faces(first), otherFaces = contact::faces(second);
     for (auto group : w->mesh_snapshot_.groups) {
       if (group.dim != w->mesh_snapshot_.mesh_dim - (volume ? 0 : 1) &&
           !(includeNodes && group.dim == 0) &&
@@ -2775,8 +2776,10 @@ class CaeWorkspace : public QObject {
       mapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(-2, -3);
       auto a = vtkSmartPointer<vtkActor>::New();
       a->SetMapper(mapper);
-      auto c = group.name == first    ? QColor("#ee3149")
-               : group.name == second ? QColor("#c139db")
+      const bool mainFace = group.name == first || (contact && mainFaces.contains(group.name));
+      const bool otherFace = group.name == second || (contact && otherFaces.contains(group.name));
+      auto c = mainFace ? QColor("#ee3149")
+               : otherFace ? QColor("#c139db")
                                       : QColor("#72b8db");
       auto prop = a->GetProperty();
       prop->SetColor(c.redF(), c.greenF(), c.blueF());
@@ -2785,7 +2788,7 @@ class CaeWorkspace : public QObject {
         prop->SetRenderPointsAsSpheres(true);
       }
       prop->SetAmbient(.55);
-      bool chosen = group.name == first || group.name == second;
+      bool chosen = mainFace || otherFace;
       if (contact && chosen) {
         prop->SetLineWidth(group.dim == 1 ? 5 : 2);
         prop->EdgeVisibilityOn();
@@ -2994,8 +2997,9 @@ class CaeWorkspace : public QObject {
   }
   QSet<vtkIdType> constrainedNodes(QString name) const {
     QSet<vtkIdType> nodes;
+    const auto faces = contact::faces(name);
     for (auto actor : overlays)
-      if (targets.value(actor) == name) {
+      if (targets.value(actor) == name || faces.contains(targets.value(actor))) {
         auto grid = actor->GetMapper()->GetInput();
         for (vtkIdType i = 0; i < grid->GetNumberOfCells(); ++i) {
           auto ids = grid->GetCell(i)->GetPointIds();
@@ -3167,6 +3171,7 @@ class CaeWorkspace : public QObject {
       return b;
     };
     auto cells = tool("caeEditCells", "编辑单元格…", "tree_rename", [] {});
+    auto merge = tool("caeMergePairs", "合并", "bool_fuse", [] {});
     auto measure = tool("caeMeasurePair", "重新计算间隙…", "dim_distance", [] {});
     auto swap = tool("caeSwapCandidate", "交换主从面", "preview_merge", [] {});
     tool("caePairColumns", "编辑可见列…", "show_table_preview", [=] { drafts->columns(); });
@@ -3182,8 +3187,12 @@ class CaeWorkspace : public QObject {
       QSet<vtkIdType> tieNodes;
       auto properties = contact::index(w->collect_model_entries());
       for (int i = 0; i < candidates->rowCount(); ++i)
-        if (drafts->changed(i) && !drafts->objectId(i).isEmpty())
-          edited.insert(drafts->objectId(i));
+        if (drafts->changed(i)) {
+          if (!drafts->objectId(i).isEmpty())
+            edited.insert(drafts->objectId(i));
+          for (const auto &key : drafts->absorbed(i))
+            edited.insert(key);
+        }
       // Validate the final set, not each change against its own saved row.
       for (auto kind : {"Interactions", "Constraints"})
         for (auto item : rows(kind)) {
@@ -3191,9 +3200,9 @@ class CaeWorkspace : public QObject {
           if (edited.contains(id(item)) || p.value("_cae_disabled").toBool() ||
               (p.value("type") != "Contact" && p.value("type") != "Tie"))
             continue;
-          mains.insert(p.value("primary").toString());
+          mains.unite(contact::faces(p.value("primary").toString()));
           const auto secondary = p.value("secondary").toString();
-          secondaries.insert(secondary);
+          secondaries.unite(contact::faces(secondary));
           if (p.value("type") == "Tie")
             tieNodes.unite(constrainedNodes(secondary));
         }
@@ -3226,13 +3235,14 @@ class CaeWorkspace : public QObject {
         used.insert(change.kind + "/" + change.name);
         if (!p.value("_cae_disabled").toBool()) {
           auto nodes = constrainedNodes(secondary);
-          if (secondaries.contains(secondary) || mains.contains(secondary) ||
-              secondaries.contains(main) || nodes.intersects(tieNodes)) {
+          const auto a = contact::faces(main), b = contact::faces(secondary);
+          if (a.intersects(b) || secondaries.intersects(b) || mains.intersects(b) ||
+              secondaries.intersects(a) || nodes.intersects(tieNodes)) {
             rejectRow(i, "请检查 " + change.name + " 的主从面，避免重复使用从面");
             return;
           }
-          mains.insert(main);
-          secondaries.insert(secondary);
+          mains.unite(a);
+          secondaries.unite(b);
           if (tie)
             tieNodes.unite(nodes);
         }
@@ -3251,6 +3261,12 @@ class CaeWorkspace : public QObject {
         }
         change.params = key.isEmpty() ? w->normalize_params_for_kind(change.kind, p) : p;
         batch << change;
+        for (const auto &key : drafts->absorbed(i)) {
+          ModelEdit remove;
+          remove.action = ModelEdit::Remove;
+          remove.id = core::ObjectId(key);
+          batch << remove;
+        }
       }
       if (batch.empty()) {
         notice("请勾选新接触对或修改已有记录");
@@ -3263,6 +3279,7 @@ class CaeWorkspace : public QObject {
     });
     button(actions, "取消", "caeCancel", [this] { close(); });
     auto refresh = [=] {
+      merge->setEnabled(!timer->isActive() && drafts->selectedRows().size() >= 2);
       cells->setEnabled(!timer->isActive() && !drafts->selectedEditors().isEmpty());
       bool pending = false;
       for (int i = 0; i < candidates->rowCount(); ++i)
@@ -3281,6 +3298,15 @@ class CaeWorkspace : public QObject {
         clearActors();
       refresh();
     };
+    connect(merge, &QPushButton::clicked, box, [=] {
+      if (session != w->model_session_.session_id() || revision != w->model_session_.revision()) {
+        notice("模型已改变，请重新打开查找接触对");
+        return;
+      }
+      const auto error = drafts->mergeRows(boundaries());
+      highlight();
+      notice(error.isEmpty() ? "已分别合并主面和从面，沿用最上方一行的参数。确定后生效。" : error);
+    });
     connect(cells, &QPushButton::clicked, box, [=] {
       if (session == w->model_session_.session_id())
         drafts->editCells(refresh);
@@ -3309,11 +3335,22 @@ class CaeWorkspace : public QObject {
       const auto primary = candidates->item(i, ContactCandidates::Main)->text();
       const auto secondary = candidates->item(i, ContactCandidates::Secondary)->text();
       colorRegions(primary, secondary, false, false, true);
-      auto surface = [&](const QString &name) -> vtkDataSet * {
-        for (auto actor : overlays)
-          if (targets.value(actor) == name)
-            return actor->GetMapper()->GetInput();
-        return nullptr;
+      auto surface = [&](const QString &name) {
+        auto missing = contact::faces(name);
+        auto combined = vtkSmartPointer<vtkUnstructuredGrid>::New();
+        combined->Allocate();
+        for (auto actor : overlays) {
+          if (!missing.remove(targets.value(actor)))
+            continue;
+          auto grid = vtkUnstructuredGrid::SafeDownCast(actor->GetMapper()->GetInput());
+          if (!grid)
+            return vtkSmartPointer<vtkUnstructuredGrid>{};
+          // All overlay cells reference the same viewport mesh point IDs.
+          combined->SetPoints(grid->GetPoints());
+          for (vtkIdType j = 0; j < grid->GetNumberOfCells(); ++j)
+            combined->InsertNextCell(grid->GetCellType(j), grid->GetCell(j)->GetPointIds());
+        }
+        return missing.isEmpty() ? combined : vtkSmartPointer<vtkUnstructuredGrid>{};
       };
       const auto &mesh = w->mesh_snapshot_;
       QVariantMap source;
@@ -3339,6 +3376,8 @@ class CaeWorkspace : public QObject {
       menu->setAttribute(Qt::WA_DeleteOnClose);
       menu->addAction(cells->icon(), "编辑单元格…", cells, &QPushButton::click)->setEnabled(
           i >= 0 && col >= 0 && cells->isEnabled());
+      menu->addAction(merge->icon(), "合并", merge, &QPushButton::click)
+          ->setEnabled(i >= 0 && col >= 0 && merge->isEnabled());
       menu->addAction(measure->icon(), "重新计算间隙…", box, [=] { recalculate(i); })
           ->setEnabled(i >= 0 && col >= 0 && !timer->isActive());
       menu->addAction("全选", candidates, &QTableWidget::selectAll);
@@ -3386,8 +3425,8 @@ class CaeWorkspace : public QObject {
                 step = r->text(0);
             drafts->add(item->text(0), p.value("primary").toString(),
                         p.value("secondary").toString(), -1., p.value("type") == "Tie",
-                        id(item), p, step, surfaces.contains(p.value("primary").toString()) &&
-                            surfaces.contains(p.value("secondary").toString()));
+                        id(item), p, step, contact::validSide(p.value("primary").toString(), surfaces) &&
+                            contact::validSide(p.value("secondary").toString(), surfaces));
           }
         existing->setProperty("loaded", true);
       }
@@ -3450,8 +3489,11 @@ class CaeWorkspace : public QObject {
           if (p["type"] != "Contact" && p["type"] != "Tie")
             continue;
           auto a = p["primary"].toString(), b = p["secondary"].toString();
-          taken.insert({a, b});
-          taken.insert({b, a});
+          for (const auto &main : contact::members(a))
+            for (const auto &secondary : contact::members(b)) {
+              taken.insert({main, secondary});
+              taken.insert({secondary, main});
+            }
         }
       int serial = 0;
       for (auto pair : scan->results()) {
@@ -4014,7 +4056,8 @@ class CaeWorkspace : public QObject {
     auto next = button(actions, "继续…", "caeContinue", [] {});
     auto ok = button(actions, "确定", "caeOK", [=] {
       if (pairNeeded() && (a->currentIndex() < 0 || b->currentIndex() < 0 ||
-                           a->currentText() == b->currentText())) {
+                           contact::faces(a->currentText()).intersects(
+                               contact::faces(b->currentText())))) {
         notice("请指定两个不同的区域");
         return;
       }
@@ -4116,9 +4159,10 @@ class CaeWorkspace : public QObject {
             notice("主从面与 " + other->text(0) + " 重复，请重新选择");
             return;
           }
-          if (behavior->mortar && (secondary == b->currentText() ||
-                                  main == b->currentText() ||
-                                  secondary == a->currentText())) {
+          if (behavior->mortar &&
+              (contact::faces(secondary).intersects(contact::faces(b->currentText())) ||
+               contact::faces(main).intersects(contact::faces(b->currentText())) ||
+               contact::faces(secondary).intersects(contact::faces(a->currentText())))) {
             notice("与 " + other->text(0) + " 冲突。拉格朗日接触可共用主面，从面须独立且不能兼作主面。");
             return;
           }
@@ -4222,6 +4266,14 @@ class CaeWorkspace : public QObject {
             !a->count()) {
           a->setProperty("last", kind->currentText());
           auto main = boundaries(embedded()), other = main;
+          if (!embedded() && !old.isEmpty()) {
+            for (auto role : {"primary", "secondary"}) {
+              const auto combined = p.value(role).toString();
+              if (contact::members(combined).size() > 1 && contact::validSide(combined, other))
+                main << combined;
+            }
+            other = main;
+          }
           if (embedded())
             for (int dim = 1; dim < w->mesh_snapshot_.mesh_dim; ++dim)
               other.append(w->mesh_snapshot_.group_names(dim));

@@ -1,3 +1,4 @@
+#include "ContactFaces.h"
 #include <QSet>
 #include <QJsonArray>
 #include <algorithm>
@@ -289,12 +290,67 @@ QString build_loads_block(const EntryView& items) {
   return blocks;
 }
 
+// Build an additional sideset per distinct union, without renaming the
+// physical groups used by loads or output requests. Only rewrite the
+// solver's copy of the entries. UI and MCP retain the source names.
+QString projectContactSurfaces(const MooseInputGenerator::Input &input,
+                               QList<ProjectModelEntry> &pairs,
+                               MooseInputGenerator::Output &out) {
+  QString previous = "file";
+  QMap<QString, QString> unions;
+  const auto &mesh = input.mesh_snapshot;
+  const auto names = mesh.group_names(mesh.mesh_dim - 1);
+  QSet<QString> primary, secondary;
+  for (auto &pair : pairs) {
+    auto &p = pair.params;
+    if (p.value("type") != "Contact")
+      continue;
+    const auto a = contact::faces(p.value("primary").toString());
+    const auto b = contact::faces(p.value("secondary").toString());
+    if (a.intersects(b) || a.intersects(secondary) || b.intersects(primary) ||
+        b.intersects(secondary))
+      out.errors << pair.name + " · 接触的从面须独立且不能兼作主面";
+    primary.unite(a);
+    secondary.unite(b);
+    for (auto role : {"primary", "secondary"}) {
+      const auto side = p.value(role).toString();
+      auto parts = contact::members(side);
+      if (parts.size() < 2)
+        continue;
+      if (input.mesh_path.isEmpty() || !input.mixed_order.blocks.isEmpty() ||
+          !input.mixed_order.tie.isEmpty() || !contact::validSide(side, names) ||
+          side.contains(QRegularExpression(R"(['"\[\]#\$\r\n])")) ||
+          parts.removeDuplicates()) {
+        out.errors << pair.name + " · 合并面需要有效的独立网格边界和单一阶次";
+        continue;
+      }
+      parts.sort();
+      const auto set = parts.join(' ');
+      if (!unions.contains(set)) {
+        int index = unions.size() + 1;
+        QString group;
+        do {
+          group = QString("gmp_mortar_%1_union").arg(index++);
+        } while (names.contains(group) || unions.values().contains(group));
+        out.mortar_contact +=
+            QString("[Mesh/%1]\n  type = ParsedGenerateSideset\n  input = %2\n"
+                    "  combinatorial_geometry = '1'\n  included_boundaries = '%3'\n"
+                    "  new_sideset_name = %1\n  replace = false\n[]\n")
+                .arg(group, previous, set);
+        unions.insert(set, group);
+        previous = group;
+      }
+      p[role] = unions.value(set);
+    }
+  }
+  return previous;
+}
+
 // The Contact action only supports a constant coefficient. Explicit LM
 // objects evaluate the friction function at the current contact pressure.
 void buildMortarContact(const MooseInputGenerator::Input &input,
-                        const EntryView &items,
+                        const EntryView &items, QString previous,
                         MooseInputGenerator::Output &out) {
-  QString previous = "file";
   int serial = 0;
   QMap<QString, QString> mainBlocks;
   QSet<QString> secondarySides;
@@ -2085,7 +2141,11 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   const EntryView sections = entries_of(input.entries, "Sections");
   const EntryView bcs = entries_of(input.entries, "BC");
   const EntryView loads = entries_of(input.entries, "Loads");
-  const EntryView interactions = entries_of(input.entries, "Interactions");
+  QList<ProjectModelEntry> contactEntries;
+  for (auto *pair : entries_of(input.entries, "Interactions"))
+    contactEntries.append(*pair);
+  const auto contactMesh = projectContactSurfaces(input, contactEntries, out);
+  const EntryView interactions = entries_of(contactEntries, "Interactions");
   const EntryView steps = entries_of(input.entries, "Steps");
   const EntryView physics = entries_of(input.entries, "Physics");
   const EntryView vector_postprocessors =
@@ -2123,7 +2183,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     if (pair->params.value("formulation") != "mortar")
       continue;
     const auto main = pair->params.value("primary").toString().trimmed();
-    if (!mortarMains.contains(main)) {
+    if (contactMesh == "file" && !mortarMains.contains(main)) {
       mortarMains.insert(main);
       continue;
     }
@@ -2226,7 +2286,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
       vector_postprocessors, "VectorPostprocessors", "LineValueSampler", {});
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
-  buildMortarContact(input, interactions, out);
+  buildMortarContact(input, interactions, contactMesh, out);
   if (!effectiveSteps.empty() && effectiveSteps.first() == &pivoted)
     out.generation_report += "共用主面 · 完整 SMP 和 MUMPS 直接求解。\n";
   if (split)

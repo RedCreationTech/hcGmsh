@@ -18,11 +18,15 @@ def read(folder):
     return history, fields, x, z
 
 
-def check(folder, baseline, label="E05AR"):
+def check(folder, baseline, label="E05AR", *, merged=False):
     deck = (folder / "model.i").read_text()
     assert "lu mumps" in deck and "full = true" in deck
     assert deck.count("sidesets = Base") == 1
-    assert deck.count("primary_subdomain = gmp_mortar_1_main") == 22
+    assert deck.count("primary_subdomain = gmp_mortar_1_main") == (11 if merged else 22)
+    if merged:
+        assert deck.count("included_boundaries = 'SecondaryA SecondaryB'") == 1
+        assert deck.count("secondary_boundary = gmp_mortar_1_union") == 11
+        assert "gmp_mortar_2_" not in deck
     history, fields, x, z = read(folder)
     reference, old, _, oz = read(baseline)
     assert len(x) == 32
@@ -59,7 +63,7 @@ def check(folder, baseline, label="E05AR"):
         nodes = np.isclose(z, 1 + gap)
         assert nodes.sum() == 4
         close(residual[:, nodes].sum(axis=1) + residual[:, roof & side].sum(axis=1), 0)
-        n, t1, t2 = [fields[f"gmp_mortar_{i}_{k}"][:, nodes] for k in ("n", "t1", "t2")]
+        n, t1, t2 = [fields[f"gmp_mortar_{1 if merged else i}_{k}"][:, nodes] for k in ("n", "t1", "t2")]
         for component in (n, t1, t2):
             close(component[[0, 9]], 0)
         assert np.all(n[1:9] > 0)
@@ -84,22 +88,38 @@ def check(folder, baseline, label="E05AR"):
               f"p(4)={n[4].min():.4f}..{n[4].max():.4f}")
 
 
-def compare_conversion(folder, direct, label="E05AT"):
+def compare_conversion(folder, direct, label="E05AT", *, merged=False):
     """Compare the saved contact solve with the direct edit of E05AS."""
     actual, fields, _, _ = read(folder)
-    expected, reference, _, _ = read(direct)
+    expected, reference, _, baseline_z = read(direct)
     with Dataset(folder / "field.e") as a, Dataset(direct / "field.e") as b:
         for axis in "xyz":
             np.testing.assert_array_equal(a["coord" + axis][:], b["coord" + axis][:])
+    if merged:
+        # The new LM variables live on both patches. Assemble their baseline
+        # by node location, retaining every component on both secondary faces.
+        nodes = np.isclose(baseline_z, 1.003)
+        assert nodes.sum() == 4 and np.isclose(baseline_z, 1.001).sum() == 4
+        for component in ("n", "t1", "t2"):
+            reference[f"gmp_mortar_1_{component}"][:, nodes] = reference.pop(
+                f"gmp_mortar_2_{component}")[:, nodes]
+        assert len(fields) == 10 and len(expected.dtype.names) == 7
     assert fields.keys() == reference.keys()
     assert actual.dtype.names == expected.dtype.names
-    peak = 0.
+    peak = displacement = reaction = 0.
     for name in list(fields) + list(actual.dtype.names):
         x, y = (fields[name], reference[name]) if name in fields else (actual[name], expected[name])
         assert np.isfinite(x).all() and np.isfinite(y).all(), name
         atol = 1e-9 if name.startswith("disp_") else 2e-6
         np.testing.assert_allclose(x, y, rtol=0, atol=atol, err_msg=name)
-        peak = max(peak, float(np.max(np.abs(x - y))))
+        error = float(np.max(np.abs(x - y)))
+        peak = max(peak, error)
+        if name.startswith("disp_"):
+            displacement = max(displacement, error)
+        if "_reaction_" in name:
+            reaction = max(reaction, error)
+    if merged:
+        print(f"{label} PASS peak displacement delta {displacement:.3g}, reaction delta {reaction:.3g}")
     print(f"{label} PASS vs direct edit, {len(fields)} nodal fields and "
           f"{len(actual.dtype.names)-1} reactions, 10 frames, max difference {peak:.3g}")
 

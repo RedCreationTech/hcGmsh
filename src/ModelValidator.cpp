@@ -1,3 +1,4 @@
+#include "ContactFaces.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/ModelValidator.h"
 #include "StepView.h"
@@ -322,17 +323,17 @@ QStringList FieldContext::validate(const QString& kind,
       require_key("secondary");
       const QString primary = params.value("primary").toString().trimmed();
       const QString secondary = params.value("secondary").toString().trimmed();
-      if (!primary.isEmpty() && !this->boundaries.contains(primary)) {
+      if (!primary.isEmpty() && !contact::validSide(primary, this->boundaries)) {
         missing << (hc
             ? "primary must reference an existing mesh boundary group"
             : "primary must reference an existing 2D Physical Group");
       }
-      if (!secondary.isEmpty() && !this->boundaries.contains(secondary)) {
+      if (!secondary.isEmpty() && !contact::validSide(secondary, this->boundaries)) {
         missing << (hc
             ? "secondary must reference an existing mesh boundary group"
             : "secondary must reference an existing 2D Physical Group");
       }
-      if (!primary.isEmpty() && primary == secondary) {
+      if (contact::faces(primary).intersects(contact::faces(secondary))) {
         missing << "primary and secondary must differ";
       }
       if (hc &&
@@ -779,7 +780,7 @@ QVariantList ModelValidator::validate(const QList<ProjectModelEntry>& source) co
                   boundary_dim);
       check_group("Interactions", entry.name, "secondary", secondary,
                   boundary_dim);
-      if (!primary.isEmpty() && primary == secondary) {
+      if (contact::faces(primary).intersects(contact::faces(secondary))) {
         add_issue("error", "Interactions", entry.name, "secondary",
                   "Primary and secondary contact surfaces must differ.");
       }

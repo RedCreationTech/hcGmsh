@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ContactFaces.h"
 #include <QtWidgets>
 #include <algorithm>
 #include <functional>
@@ -12,7 +13,7 @@ class ContactCandidates final : public QObject {
 public:
   enum Column { Name, Main, Secondary, Gap, Type, Property, Sliding, Method,
                 Adjust, Suppressed, Start };
-  enum Role { OriginalId = Qt::UserRole, OriginalName, OriginalParams };
+  enum Role { OriginalId = Qt::UserRole, OriginalName, OriginalParams, AbsorbedIds };
   static QStringList headers() {
     return {"名称", "主面", "从面", "间隙", "类型", "属性", "滑移",
             "离散化", "调整", "抑制", "创建步"};
@@ -206,8 +207,73 @@ public:
   }
 
   bool changed(int i) const {
-    return included(i) && (objectId(i).isEmpty() || originalName(i) != item(i, Name)->text().trimmed()
+    return included(i) && (!absorbed(i).isEmpty() || objectId(i).isEmpty() || originalName(i) != item(i, Name)->text().trimmed()
                            || original(i) != draft(i));
+  }
+
+  QStringList absorbed(int i) const {
+    return item(i, Name)->data(AbsorbedIds).toStringList();
+  }
+
+  QList<int> selectedRows() const {
+    QSet<int> seen;
+    for (auto cell : grid->selectedItems())
+      if (!grid->isRowHidden(cell->row()) && !grid->isColumnHidden(cell->column()))
+        seen.insert(cell->row());
+    auto rows = seen.values();
+    std::sort(rows.begin(), rows.end());
+    return rows;
+  }
+
+  // Keep the topmost visible row, including its exact editor values and
+  // identity. Removing saved objects is deferred until the final transaction.
+  QString mergeRows(const QStringList &boundaries) {
+    auto rows = selectedRows();
+    if (rows.size() < 2)
+      return "请至少选择两行";
+    const int first = rows.first();
+    QStringList main, secondary, ids;
+    for (int i : rows) {
+      if (!combo(i, Type)->isEnabled())
+        return "跨步记录和未解析的表面不能合并";
+      if (objectId(i).isEmpty() != objectId(first).isEmpty())
+        return "请分别合并新候选和已有记录";
+      if (!included(i))
+        return "请先勾选要合并的候选";
+      for (int col : {Main, Secondary}) {
+        const auto name = item(i, col)->text();
+        if (!contact::validSide(name, boundaries))
+          return "无法确定合并面的成员，请检查网格边界名称";
+        (col == Main ? main : secondary).append(contact::members(name));
+      }
+      if (i != first && !objectId(i).isEmpty())
+        ids << objectId(i);
+      ids << absorbed(i);
+    }
+    main.removeDuplicates();
+    secondary.removeDuplicates();
+    for (const auto &face : main)
+      if (secondary.contains(face))
+        return "同一表面不能同时作为主面和从面，请先交换主从面";
+    if (!contact::validSide(main.join(' '), boundaries) ||
+        !contact::validSide(secondary.join(' '), boundaries))
+      return "合并面与已有边界同名，请检查边界名称";
+    {
+      QSignalBlocker guard(grid);
+      item(first, Main)->setText(main.join(' '));
+      item(first, Secondary)->setText(secondary.join(' '));
+      item(first, Name)->setData(AbsorbedIds, ids);
+      item(first, Name)->setToolTip("主面 · " + main.join("、") +
+                                    "\n从面 · " + secondary.join("、"));
+      item(first, Gap)->setText("—");
+      item(first, Gap)->setToolTip("合并后请重新计算间隙");
+      while (rows.size() > 1)
+        grid->removeRow(rows.takeLast());
+      grid->setCurrentCell(first, grid->horizontalHeader()->logicalIndexAt(0),
+                           QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+    filterRows();
+    return {};
   }
 
   void filterRows() {
