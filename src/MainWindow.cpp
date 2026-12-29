@@ -22595,6 +22595,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   }
   steps.append({"cae_ui_e06_job_progress", [this, dir] { run_cae_contract(dir, 152); }, this});
   steps.append({"cae_ui_e06_log_pages", [this, dir] { run_cae_contract(dir, 153); }, this});
+  steps.append({"cae_ui_e06_long_line", [this, dir] { run_cae_contract(dir, 161); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_LIMS")) {
     steps.append({"cae_ui_e06_live_progress", [this, dir] { run_cae_contract(dir, 154); }, this});
     steps.append({"cae_ui_e06_log_reconnect", [this, dir] { run_cae_contract(dir, 155); }, this});

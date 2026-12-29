@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06BP 超长单行日志查找与诊断 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06BP</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06BP 超长单行日志查找与诊断</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06BP.mp4", "sha256": "064595603609c58207e99be829b860c0cc2253e4f4837820751fb7bb0079fa9d", "groups": [{"id": "long_line", "title": "超长单行查找与诊断", "start": 0.0}], "rows": [{"id": "E06BP-01", "group": "long_line", "title": "打开作业管理器，选中四步接触算例的完整计算记录", "start": 0.0, "end": 2.4}, {"id": "E06BP-02", "group": "long_line", "title": "打开监控，核对第四步末尾的总时间和步时间", "start": 2.4, "end": 5.6}, {"id": "E06BP-03", "group": "long_line", "title": "查找分页边界上的中文，检查选区是否完整", "start": 5.6, "end": 8.0}, {"id": "E06BP-04", "group": "long_line", "title": "翻到续行页，中文仍然完整", "start": 8.0, "end": 10.4}, {"id": "E06BP-05", "group": "long_line", "title": "跨页查找，先选中大写词", "start": 10.4, "end": 12.8}, {"id": "E06BP-06", "group": "long_line", "title": "继续查找，跳过十六兆数据找到小写词", "start": 12.8, "end": 15.2}, {"id": "E06BP-07", "group": "long_line", "title": "反向查找，返回第一次命中", "start": 15.2, "end": 17.75}, {"id": "E06BP-08", "group": "long_line", "title": "开启区分大小写，绕回原来的大写词", "start": 17.75, "end": 20.15}, {"id": "E06BP-09", "group": "long_line", "title": "去掉终端颜色控制符，查找跨页的可见文字", "start": 20.15, "end": 22.55}, {"id": "E06BP-10", "group": "long_line", "title": "检查回车换行没有重复，查找被分开的时间戳", "start": 22.55, "end": 25.25}, {"id": "E06BP-11", "group": "long_line", "title": "找不到时保留当前页、原选区和进度", "start": 25.25, "end": 27.65}, {"id": "E06BP-12", "group": "long_line", "title": "打开警告页，同一条超长记录只显示一次诊断", "start": 27.65, "end": 30.05}, {"id": "E06BP-13", "group": "long_line", "title": "切换失败作业，自动定位到错误页", "start": 30.05, "end": 33.25}, {"id": "E06BP-14", "group": "long_line", "title": "切换到恢复两次的作业，打开最后一次续算的监控", "start": 33.25, "end": 35.65}, {"id": "E06BP-15", "group": "long_line", "title": "续算首行是第三步第二个增量，步时间两秒", "start": 35.65, "end": 38.05}, {"id": "E06BP-16", "group": "long_line", "title": "第三步结束时总时间十一秒，步时间三秒", "start": 38.05, "end": 40.45}, {"id": "E06BP-17", "group": "long_line", "title": "进入第四步，核对最后一次迭代和残差", "start": 40.45, "end": 42.85}, {"id": "E06BP-18", "group": "long_line", "title": "切换历次日志，核对前两次状态头中断记录", "start": 42.85, "end": 47.55}, {"id": "E06BP-19", "group": "long_line", "title": "启动独立 MCP，核对作业的四步快照与恢复次数", "start": 47.55, "end": 51.9}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "0c0f4859ea0524f1393fab2fb2a96169c431f4015bd1f92cbf617496fdc34f6e", "cues": [[0.1, 1.74, "选择四步计算记录"], [2.5, 3.83, "查看末尾增量"], [5.7, 7.07, "跨页查找中文"], [8.1, 9.42, "下一页接着读"], [10.5, 12.02, "先选中大写词"], [12.9, 14.15, "跳到小写词"], [15.3, 16.77, "向前回到首处"], [17.85, 19.31, "只匹配大写词"], [20.25, 21.67, "清除颜色代码"], [22.65, 23.93, "核对时间戳"], [25.35, 26.78, "保留原来的选区"], [27.75, 29.17, "同一行只报一次"], [30.15, 31.71, "失败后显示错误"], [33.35, 34.8, "切换续算作业"], [35.75, 37.66, "从第三步第二增量继续"], [38.15, 39.3, "第三步结束"], [40.55, 42.04, "核对最后的残差"], [42.95, 44.7, "查看两次中断日志"], [47.65, 49.03, "核对作业快照"]], "supporting": {}}}, docs={"long_line": "<h1 id=\"e06bp-超长单行日志查找与诊断\">E06BP 超长单行日志查找与诊断<\/h1>\n<h2 id=\"操作与预期\">操作与预期<\/h2>\n<ol type=\"1\">\n<li>在作业管理器选择 Balance-Full 并打开<a href=\"index.html#E06BP-02\">监控<\/a>。上半部应有 15 行，最后一行是第四步第一增量，总时间 12 秒，步时间 1 秒。日志默认在末页。<\/li>\n<li>在日志标签输入「检查跨页连续」，点击<a href=\"index.html#E06BP-03\">下一个<\/a>。应选中完整短语。点下一页，页码旁显示「续行」，开头是「跨页连续」，没有乱码。<\/li>\n<li>查找「中段Bridge接续」。先命中大写 Bridge，再次点击<a href=\"index.html#E06BP-06\">下一个<\/a>会越过 16 MiB 左右的数值数据，选中小写 bridge。用上一个反查，再越过首处回到末处。勾选区分大小写，只命中大写词。<\/li>\n<li><a href=\"index.html#E06BP-09\">查找「终点还原」<\/a>。中间的颜色控制符不应影响命中。检查「换行边界」之后只有一个换行。搜索「Time Step 7, time = 7」，进度表仍保留第七次增量的失败与缩步重试。查找不存在的文字，保留原页和选区。<\/li>\n<li>打开<a href=\"index.html#E06BP-12\">警告<\/a>，检查「单行诊断」只出现一次。超长诊断用省略号标记摘录，完整内容可回日志标签查找。选择 Balance-Failed，错误标签带叹号并自动显示失败原因。<\/li>\n<li>打开<a href=\"index.html#E06BP-14\">续算记录<\/a>，本次只有三个增量。查看两次历史日志后回读 MCP，检查三份作业保存的四步快照和各自的恢复次数。<\/li>\n<\/ol>\n<h2 id=\"本次实测\">本次实测<\/h2>\n<p>在 <a href=\"../../tests/fixtures/cae/monitor/full.txt\">E06BH 四步求解原始记录<\/a>中插入数值长行、中文、颜色标记、警告和换行边界，保留原始时间戳。故障原因由测试注入。本轮回放已有求解记录，未再占用计算队列。<\/p>\n<table>\n<thead>\n<tr>\n<th>项目<\/th>\n<th>结果<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>文件大小、最长行（不计行尾）<\/td>\n<td>16,984,236 字节、16,908,299 字节<\/td>\n<\/tr>\n<tr>\n<td>页数、每页原始读取范围<\/td>\n<td>522 页，每页至多 32 KiB，另读 1 字节判断边界<\/td>\n<\/tr>\n<tr>\n<td>点击监控到同步打开处理完成<\/td>\n<td>133 毫秒<\/td>\n<\/tr>\n<tr>\n<td>从大写命中跳到小写命中<\/td>\n<td>56 毫秒<\/td>\n<\/tr>\n<tr>\n<td>警告标签文本<\/td>\n<td>493 个 UTF-16 单元<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p><a href=\"measurements.json\">测量记录与文件摘要<\/a> · <a href=\"checks.txt\">定向用例和 MCP 输出<\/a>。耗时来自本次 macOS 录制时的同步处理，不含后续屏幕绘制，未作跨设备性能承诺。跨页命中可临时显示下一页的部分文字，手工翻页仍按原边界进行。<\/p>\n<h2 id=\"复测条件\">复测条件<\/h2>\n<p>在已构建的仓库根目录执行以下命令。用例会按上述规则生成测试文件，不需要另下载大日志。另运行 cae_ui_e06_log_pages 验证普通多行分页、大小写、告警及续算没有回退。<\/p>\n<pre class=\"sh\"><code>GMP_TOUR_REAL_CLICKS=1 GMP_TOUR_STEP_FILTER=cae_ui_e06_long_line \\\nGMP_SCREENSHOT_DIR=&quot;$(mktemp -d)&quot; ./build/gmp_ise<\/code><\/pre>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm\">Abaqus 作业监控手册<\/a>对应文件标签内前后查找、大小写、警告和错误标记、作业失败自动显示错误页。分页和续行标识属于 GMP-ISE 扩展。此次限于落盘的 UTF-8 日志，首次扫描与查找仍为同步操作。实时流超长行、大量诊断、GB 级日志、非 UTF-8 编码和 Windows 与 Abaqus 双端仍待验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

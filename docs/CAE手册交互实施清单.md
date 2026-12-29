@@ -186,6 +186,7 @@
 | A180 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 退出客户端后求解可继续，原监控停止更新。 | [E06BM](p0-e06bm/verification.md) 已验 LIMS 扩展的本机回执、离线恢复与原编号重连，双端待验 |
 | A181 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 可同时显示多个作业监控窗口，管理器持续更新状态。 | [E06BN](p0-e06bn/verification.md) 已验同一模型两份队列作业和独立窗口，双端待验 |
 | A182 | P1 [提交时间](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobeditorsubmittime.htm) · [终止作业](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anajobmankillbtn.htm) | 按平台和队列配置检查 Wait 与 At，管理器或监控终止时核对所选作业并确认。 | [E06BO](p0-e06bo/verification.md) 已验 LIMS 本机排期与独立终止，秒级输入属扩展，双端待验 |
+| A183 | P1 [监控文件查找](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 在当前标签查找文本，用上一个和下一个切换，勾选区分大小写。错误与警告带叹号，失败时自动显示错误标签。 | [E06BP](p0-e06bp/verification.md) 已验本地日志和超长单行，分页属扩展，双端待验 |
 
 ## 后续核验范围
 

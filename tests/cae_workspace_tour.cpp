@@ -1,7 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "../src/CaeHistory.h"
 #include "../src/CaeJobJournal.h"
-#include "../src/CaeJobLogStream.h"
+#include "../src/CaeJobLog.h"
 #include "../src/CaeXYWorkspace.h"
 #include "../src/MixedOrderMesh.h"
 #include "../src/PressureArea.h"
@@ -73,7 +73,8 @@
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
-  const bool longJob = scenario == 153;
+  const bool longLine = scenario == 161;
+  const bool longJob = scenario == 153 || longLine;
   const bool reconnectLog = scenario == 155;
   const bool offlineJob = scenario == 156;
   const bool crashSubmit = scenario == 157;
@@ -234,7 +235,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
                               "log_pages", "live_progress", "log_reconnect", "offline_monitor",
-                              "crash_dispatch", "crash_restore", "multi_monitor", "multi_schedule"}[scenario],
+                              "crash_dispatch", "crash_restore", "multi_monitor", "multi_schedule", "long_line"}[scenario],
           clip = dir + "/" + stage;
   if (multiMonitor && !qEnvironmentVariableIsEmpty("GMP_E06_REVIEW"))
     clip = dir + "/multi_review";
@@ -268,7 +269,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (multiSchedule ? "E06BO"
+      qInfo().noquote() << (longLine ? "E06BP"
+                          : multiSchedule ? "E06BO"
                           : multiMonitor ? "E06BN"
                           : crashSubmit || crashRestore ? "E06BM"
                           : offlineJob ? "E06BL"
@@ -1507,6 +1509,38 @@ $EndElements
         check(in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly), target);
         const auto bytes = in.readAll();
         const auto split = qMax(qsizetype(0), bytes.indexOf("Time Step 7,"));
+        if (longLine && file == "full") {
+          check(split > 0 && bytes[split - 1] == '\n' && out.write(bytes.left(split)) == split,
+                "fixture time stamp");
+          const int chunk = monitor::LogView::pageBytes;
+          // Split inside a Chinese character, a colour code, a warning,
+          // CRLF and the actual first attempt of the seventh increment.
+          auto block = [&](QByteArray left, QByteArray right, int overflow = 0) {
+            const QByteArray unit = " 0.1035 ";
+            const auto pad = chunk + overflow - left.size() - right.size();
+            const auto data = left + unit.repeated(pad / unit.size()) +
+                              QByteArray(pad % unit.size(), ' ') + right;
+            check(out.write(data) == data.size(), "long fixture write");
+          };
+          block("矩阵记录 ", "检查", -1);
+          block("跨页连续", "中段Bri");
+          block("dge接续", "跨色");
+          block("\x1b[31m标记\x1b[0m", "WAR");
+          block("NING: 单行诊断", "数值");
+          for (int i = 0; i < 508; ++i)
+            block({}, {});
+          block({}, "中段bri");
+          block("dge接续", "彩色检");
+          // A colour code starts three bytes before the next cut.
+          block("查", "终点", -3);
+          check(out.write("\x1b[32m还原\x1b[0m\r\n") > 0, "ansi");
+          block({}, "换行边界", -1);
+          check(out.write("\r\n") == 2, "crlf");
+          block({}, " ", -7);
+          check(out.write(bytes.mid(split)) == bytes.size() - split &&
+                    out.write("末尾标志\n") > 0, "long tail");
+          return;
+        }
         const auto payload = "WARNING: 前段 CaseNeedle\r\n" + bytes.left(split) +
             QByteArray("  linear iteration   -------------------  正在求解\n").repeated(23000) +
             "warning: 后段 caseneedle\n" + bytes.mid(split) + "末尾标志\n";
@@ -1554,7 +1588,13 @@ $EndElements
     };
     pick("Balance-Full");
     mark("打开监控，核对第四步末尾的总时间和步时间");
+    QElapsedTimer openMonitor;
+    qint64 openMs = -1;
+    auto measure = connect(qobject_cast<QPushButton *>(get("caeMonitorJob")), &QPushButton::clicked,
+                           this, [&] { openMs = openMonitor.elapsed(); });
+    openMonitor.start();
     button("caeMonitorJob");
+    disconnect(measure);
     auto focus = [&](int i, QStringList expected) {
       auto t = table();
       check(t->rowCount() > i && t->columnCount() == 8, "monitor dimensions");
@@ -1574,34 +1614,113 @@ $EndElements
       check(view && view->toPlainText().contains("末尾标志") &&
                 !view->toPlainText().contains("前段") && tabs->tabText(2).startsWith("!"),
             "tail and warning indicator");
-      mark("在超过一兆的日志中，从末页回到首个匹配位置");
-      input("caeLogSearch", "CaseNeedle");
-      button("caeLogNext");
-      check(view->textCursor().selectedText() == "CaseNeedle" &&
-                get("caeLogPageNext")->isEnabled() && !get("caeLogPageBack")->isEnabled(),
-            "wrap to first page");
-      mark("下一页和上一页按完整行切换，中文保持完整");
-      button("caeLogPageNext");
-      check(!view->toPlainText().contains(QChar::ReplacementCharacter) &&
-                view->toPlainText().contains("正在求解"), "utf8");
-      button("caeLogPageBack");
-      button("caeLogNext");
-      mark("默认忽略大小写，下一处命中末页的小写词");
-      button("caeLogNext");
-      check(view->textCursor().selectedText() == "caseneedle", "next lower");
-      mark("向前查找，返回首段的大写词");
-      button("caeLogPrevious");
-      check(view->textCursor().selectedText() == "CaseNeedle", "previous upper");
-      mark("勾选区分大小写，跳过末页的小写词");
-      auto c = get("caeLogCase");
-      click(c, {8, c->height() / 2});
-      button("caeLogNext");
-      check(view->textCursor().selectedText() == "CaseNeedle", "case");
-      mark("警告页同时列出首尾两段的警告");
-      click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
-      auto warnings = qobject_cast<QPlainTextEdit *>(tabs->widget(2))->toPlainText();
-      check(warnings.contains("前段") && warnings.contains("后段"), "warnings");
-      wait(1200);
+      if (longLine) {
+        auto log = static_cast<monitor::LogView *>(view);
+        auto label = qobject_cast<QLabel *>(get("caeLogPage"));
+        check(log->pageCount() > 512 && log->page() == log->pageCount() - 1,
+              "bounded pages");
+        auto hit = [&](QString query, QString expected) {
+          input("caeLogSearch", query);
+          button("caeLogNext");
+          check(view->textCursor().selectedText() == expected &&
+                    !view->toPlainText().contains(QChar::ReplacementCharacter) &&
+                    !view->toPlainText().contains(QChar(27)) &&
+                    view->toPlainText().size() <= monitor::LogView::pageBytes + query.size(),
+                "long line match " + query);
+        };
+        mark("查找分页边界上的中文，检查选区是否完整");
+        hit("检查跨页连续", "检查跨页连续");
+        const int start = log->page();
+        check(start > 0 && view->textCursor().selectionEnd() > view->toPlainText().size() - 2,
+              "selection extends onto next page");
+        mark("翻到续行页，中文仍然完整");
+        button("caeLogPageNext");
+        check(label->text().contains("续行") && view->toPlainText().startsWith("跨页连续"),
+              "UTF-8 continuation");
+        mark("跨页查找，先选中大写词");
+        hit("中段Bridge接续", "中段Bridge接续");
+        const auto upper = log->page();
+        mark("继续查找，跳过十六兆数据找到小写词");
+        QElapsedTimer find;
+        find.start();
+        auto next = get("caeLogNext");
+        pointer = mapFromGlobal(next->mapToGlobal(next->rect().center()));
+        qobject_cast<QPushButton *>(next)->click();
+        const auto searchMs = find.elapsed();
+        const auto lower = log->page();
+        check(log->page() > upper + 500 && view->textCursor().selectedText() == "中段bridge接续",
+              "next across long line");
+        wait(1500);
+        mark("反向查找，返回第一次命中");
+        button("caeLogPrevious");
+        check(view->textCursor().selectedText() == "中段Bridge接续" && log->page() == upper,
+              "reverse across long line");
+        button("caeLogPrevious");
+        check(log->page() == lower && view->textCursor().selectedText() == "中段bridge接续",
+              "reverse wrap");
+        button("caeLogPrevious");
+        check(log->page() == upper && view->textCursor().selectedText() == "中段Bridge接续",
+              "reverse wrap return");
+        mark("开启区分大小写，绕回原来的大写词");
+        auto match = get("caeLogCase");
+        click(match, {8, match->height() / 2});
+        button("caeLogNext");
+        check(log->page() == upper && view->textCursor().selectedText() == "中段Bridge接续",
+              "case-sensitive wrap");
+        mark("去掉终端颜色控制符，查找跨页的可见文字");
+        hit("终点还原", "终点还原");
+        mark("检查回车换行没有重复，查找被分开的时间戳");
+        hit("换行边界", "换行边界");
+        button("caeLogPageNext");
+        check(view->toPlainText() == "\n", "CRLF split");
+        hit("Time Step 7, time = 7", "Time Step 7, time = 7");
+        check(text(7, 2) == "1U" && text(8, 2) == "2", "split stamp retry");
+        mark("找不到时保留当前页、原选区和进度");
+        const auto current = log->page();
+        input("caeLogSearch", "不存在的匹配项");
+        button("caeLogNext");
+        check(label->text() == "未找到" && log->page() == current &&
+                  view->textCursor().selectedText() == "Time Step 7, time = 7", "miss retains cursor");
+        mark("打开警告页，同一条超长记录只显示一次诊断");
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+        const auto warning = qobject_cast<QPlainTextEdit *>(tabs->widget(2))->toPlainText();
+        check(warning.count("WARNING: 单行诊断") == 1 && warning.size() < 2048 &&
+                  !warning.contains(QChar::ReplacementCharacter) && openMs >= 0,
+              "warning compact and unique");
+        qInfo() << "E06BP PASS bytes" << QFileInfo(dir + "/full.log").size()
+                << "pages" << log->pageCount() << "open_ms" << openMs
+                << "search_ms" << searchMs << "warning_chars" << warning.size();
+        wait(1500);
+      } else {
+        mark("在超过一兆的日志中，从末页回到首个匹配位置");
+        input("caeLogSearch", "CaseNeedle");
+        button("caeLogNext");
+        check(view->textCursor().selectedText() == "CaseNeedle" &&
+                  get("caeLogPageNext")->isEnabled() && !get("caeLogPageBack")->isEnabled(),
+              "wrap to first page");
+        mark("下一页和上一页按完整行切换，中文保持完整");
+        button("caeLogPageNext");
+        check(!view->toPlainText().contains(QChar::ReplacementCharacter) &&
+                  view->toPlainText().contains("正在求解"), "utf8");
+        button("caeLogPageBack");
+        button("caeLogNext");
+        mark("默认忽略大小写，下一处命中末页的小写词");
+        button("caeLogNext");
+        check(view->textCursor().selectedText() == "caseneedle", "next lower");
+        mark("向前查找，返回首段的大写词");
+        button("caeLogPrevious");
+        check(view->textCursor().selectedText() == "CaseNeedle", "previous upper");
+        mark("勾选区分大小写，跳过末页的小写词");
+        auto c = get("caeLogCase");
+        click(c, {8, c->height() / 2});
+        button("caeLogNext");
+        check(view->textCursor().selectedText() == "CaseNeedle", "case");
+        mark("警告页同时列出首尾两段的警告");
+        click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+        auto warnings = qobject_cast<QPlainTextEdit *>(tabs->widget(2))->toPlainText();
+        check(warnings.contains("前段") && warnings.contains("后段"), "warnings");
+        wait(1200);
+      }
       mark("切换失败作业，自动定位到错误页");
       button("caeBack");
       pick("Balance-Failed");
@@ -1668,6 +1787,11 @@ $EndElements
             "MCP archived timeline");
     }
     button("caeClose");
+    if (longLine) {
+      qInfo("E06BP PASS 15 attempts, UTF8, ANSI, CRLF, next, previous, case, failed tab, recovery, MCP");
+      qInfo("cae_ui_e06_long_line PASS");
+      return;
+    }
     if (longJob) {
       qInfo() << "E06BJ PASS paged bytes" << QFileInfo(dir + "/full.log").size()
               << "15 attempts, wrap, case, reverse, warnings, failed tab, recovery and MCP";

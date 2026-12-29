@@ -5792,7 +5792,8 @@ class CaeWorkspace : public QObject {
       next->setVisible(paged);
       prev->setEnabled(view->page() > 0);
       next->setEnabled(view->page() + 1 < view->pageCount());
-      pageLabel->setText(paged ? QString("%1 / %2").arg(view->page() + 1).arg(view->pageCount())
+      pageLabel->setText(paged ? QString("%1 / %2%3").arg(view->page() + 1).arg(view->pageCount())
+                                       .arg(view->continuedLine() ? " · 续行" : "")
                          : view != log ? ""
                          : remote
                              ? (remote->usingCache() ? QString("正在重连 · 上次记录")

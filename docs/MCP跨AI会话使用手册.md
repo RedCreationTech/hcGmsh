@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -491,6 +491,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 只调用 cae_session_get 和 cae_model_read，读取当前模型的 Jobs。按名称列出 status、scheduled_at、job_id。检验 Balance 已终止且编号为空、RunStop 已终止且有编号、Finish 已完成且编号不同。若缺少记录或字段请逐项说明。不要提交或终止作业。
 
 [第 28 步](p0-e06bo/index.html#E06BO-28) · [复测](p0-e06bo/verification.md)。scheduled_at 是本机计划提交时间。实际请求次数与终止对象另见[请求记录](p0-e06bo/relay.json)。
+
+**历史作业与超长日志复测（E06BP）**
+
+> 只调用 cae_session_get 和 cae_model_read，读取当前模型的 Jobs。核对 Balance-Full、Balance-Recovered 和 Balance-Failed 的 step_times 与 recoveries。三份快照应均包含四个分析步，只有 Balance-Recovered 有两次恢复。缺字段或缺作业请如实报告。
+
+[第 19 步](p0-e06bp/index.html#E06BP-19) · [复测](p0-e06bp/verification.md)。在本例的测试会话中核对。日志分页、命中选区和错误标签由桌面用例单独验证。
+
 
 
 
