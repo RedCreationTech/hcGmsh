@@ -205,7 +205,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "shared_contact",
                               "pressure_friction",
                               "shared_main",
-                              "detect_pairs"}[scenario],
+                              "detect_pairs",
+                              "edit_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -237,7 +238,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 135   ? "E05AR"
+      qInfo().noquote() << (scenario == 136   ? "E05AS"
+                            : scenario == 135 ? "E05AR"
                             : scenario == 134 ? "E05AQ"
                             : scenario == 133 ? "E05AP"
                             : scenario == 132 ? "E05AO"
@@ -464,7 +466,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  const bool detectPairs = scenario == 135;
+  const bool editPairs = scenario == 136;
+  const bool detectPairs = scenario == 135 || editPairs;
   const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
@@ -20863,6 +20866,27 @@ $EndElements
              {"x", "0 2"},
              {"y", "0 1"},
              {"_cae_time", "step"}});
+      QStringList savedPairs;
+      auto objectKey = [&](QString k, int index) {
+        return find_root_item(k)->child(index)
+            ->data(0, PropertyEditor::kObjectIdRole).toString();
+      };
+      if (editPairs) {
+        for (QString key : {"A", "B"}) {
+          add("Interactions", "Draft" + key,
+              {{"type", "Contact"}, {"primary", "Base"},
+               {"secondary", "Secondary" + key}, {"model", "coulomb"},
+               {"formulation", "penalty"}, {"friction_coefficient", "0.21"},
+               {"penalty", "4e8"}, {"normalize_penalty", "false"},
+               {"tangential_tolerance", "0.005"}, {"_cae_start", "Initial"}});
+          savedPairs << objectKey("Interactions", savedPairs.size());
+        }
+        add("Constraints", "DraftTie",
+            {{"type", "Tie"}, {"primary", "FixedA"}, {"secondary", "FixedB"},
+             {"tie_method", "default"}, {"adjust", true}, {"tolerance", "0.0007"},
+             {"_cae_disabled", true}});
+        savedPairs << objectKey("Constraints", 0);
+      }
       if (detectPairs) {
         add("InteractionProperties", "Steel",
             {{"type", "ContactProperty"}, {"model", "coulomb"},
@@ -20882,7 +20906,118 @@ $EndElements
       };
       module(contactPairs ? 7 : 6);
       if (contactPairs) {
-        if (detectPairs) {
+        if (editPairs) {
+          auto revision = model_session_.revision();
+          auto toggle = [&](QString name) {
+            auto widget = get(name);
+            click(widget, {9, widget->height()/2});
+          };
+          auto filter = [&](QString name) {
+            input("caePairFilter", name);
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(get("caePairFilter"), &enter);
+            wait(750);
+          };
+          auto chooseCell = [&](int row, int col, QString value) {
+            auto combo = table()->cellWidget(row, col)->findChild<QComboBox *>();
+            check(combo && combo->isEnabled() && combo->findText(value) >= 0,
+                  "candidate choice " + value);
+            combo->setCurrentText(value);
+            wait(720);
+          };
+          auto open = [&] {
+            button("caeFindPairs");
+            toggle("caeShowExistingPairs");
+            check(table()->rowCount() == 3 && text(0,0) == "DraftA" &&
+                      text(1,0) == "DraftB" && text(2,0) == "DraftTie" &&
+                      !get("caeOK")->isEnabled(), "show without search");
+          };
+          mark("显示已有接触与绑定，无需重新搜索");
+          open();
+          check(text(0, 7).isEmpty() && text(0, 8).isEmpty() &&
+                    text(2, 5).isEmpty() && text(2, 6).isEmpty() &&
+                    !table()->cellWidget(2, 5)->findChild<QComboBox *>()->isVisible(),
+                "hide inapplicable fields");
+          mark("试改第一对的滑移方式和属性");
+          chooseCell(0, 6, "小滑移");
+          chooseCell(0, 5, "Steel");
+          check(get("caeOK")->isEnabled(), "dirty row");
+          mark("取消重开，恢复原滑移和本地摩擦");
+          button("caeCancel");
+          open();
+          check(model_session_.revision() == revision &&
+                    text(0,6) == "有限" && text(0,5) == "本接触对" &&
+                    params("Interactions")["friction_coefficient"] == "0.21",
+                "cancel unchanged");
+          mark("编辑可见列，显示主面和从面");
+          button("caePairColumns");
+          toggle("caePairColumn1");
+          toggle("caePairColumn2");
+          button("caeColumnsApply");
+          check(!table()->isColumnHidden(1) && !table()->isColumnHidden(2),
+                "apply while open");
+          mark("取消未应用的列修改");
+          toggle("caePairColumn0");
+          button("caeColumnsCancel");
+          check(!table()->isColumnHidden(0), "columns cancel");
+          mark("选中第二对，交换后检查提交冲突");
+          cell(1, 2);
+          button("caeSwapCandidate");
+          button("caeOK");
+          check(model_session_.revision() == revision &&
+                    qobject_cast<QLabel *>(get("caeMessage"))->text().contains("从面"),
+                "conflict atomic");
+          wait(1450);
+          mark("恢复主从面，两对都改用 Steel");
+          button("caeSwapCandidate");
+          chooseCell(0,5,"Steel");
+          chooseCell(1,5,"Steel");
+          mark("重命名两对接触，隐藏再显示草稿");
+          table()->item(0,0)->setText("PairA");
+          table()->item(1,0)->setText("PairB");
+          toggle("caeShowExistingPairs");
+          check(!get("caeOK")->isEnabled(), "hidden existing inactive");
+          toggle("caeShowExistingPairs");
+          check(text(0,5) == "Steel" && text(1,0) == "PairB", "draft retained");
+          mark("筛选绑定，保留两条接触修改");
+          filter("*Tie");
+          check(table()->isRowHidden(0) && table()->isRowHidden(1) &&
+                    !table()->isRowHidden(2), "name filter");
+          mark("修改绑定离散化，取消初始调整");
+          table()->scrollToItem(table()->item(2,8));
+          chooseCell(2,7,"面到面");
+          chooseCell(2,8,"否");
+          mark("清除筛选，按名称排序并核对行");
+          filter("");
+          table()->horizontalScrollBar()->setValue(0);
+          auto header = table()->horizontalHeader();
+          click(header->viewport(), {26, header->height()/2});
+          check(text(0,0) == "DraftTie" && text(0,7) == "面到面" &&
+                    text(1,0) == "PairA" && text(1,5) == "Steel", "sort drafts");
+          wait(1200);
+          mark("只显示 PairB，确定提交全部修改");
+          filter("PairB");
+          check(table()->isRowHidden(0) && table()->isRowHidden(1), "hidden rows");
+          button("caeOK");
+          check(model_session_.revision() == revision + 1 &&
+                    find_root_item("Interactions")->childCount() == 2 &&
+                    find_root_item("Constraints")->childCount() == 1 &&
+                    params("Constraints")["_cae_disabled"].toBool() &&
+                    params("Constraints")["tie_method"] == "surface" &&
+                    !params("Constraints")["adjust"].toBool() &&
+                    params("Constraints")["tolerance"] == "0.0007",
+                "one transaction, retained suppressed tie and tolerance");
+          for (int i = 0; i < 2; ++i) {
+            auto p = params("Interactions", i);
+            check(objectKey("Interactions", i) == savedPairs[i] &&
+                      p["contact_property_id"] == sharedId &&
+                      p["penalty"] == "4e8" && p["tangential_tolerance"] == "0.005" &&
+                      !p.contains("friction_coefficient") && p["_cae_start"] == "Initial",
+                  "stable ID, no stale scalar");
+          }
+          wait(1400);
+          button("caeClose");
+        } else if (detectPairs) {
           auto search = [&] {
             button("caeSearchPairs");
             wait(700);
@@ -20933,7 +21068,7 @@ $EndElements
                     std::abs(text(1, 3).toDouble() - .003) < 1e-6,
                 "two gaps " + message());
           mark("选择第二行，查看主面和从面高亮");
-          cell(1, 2);
+          cell(1, 3);
           wait(1250);
           mark("交换主从面，尝试同时创建");
           button("caeSwapCandidate");
@@ -20962,13 +21097,15 @@ $EndElements
           input("caePairDistance", "0.0032");
           search();
           check(!table()->rowCount() && !get("caeOK")->isEnabled(), "existing skipped");
-          mark("显示已有相互作用，检查两条只读记录");
+          mark("显示已有相互作用，检查原记录和间隙保护");
           auto toggle = get("caeShowExistingPairs");
           click(toggle, {9, toggle->height()/2});
           search();
           check(table()->rowCount() == 2 && !get("caeOK")->isEnabled() &&
-                    !(table()->item(0, 0)->flags() & Qt::ItemIsEditable),
-                "existing read only");
+                    !(table()->item(0, 3)->flags() & Qt::ItemIsEditable) &&
+                    (table()->item(0, 0)->flags() & Qt::ItemIsEditable) &&
+                    text(0, 5) == "Steel" && text(1, 5) == "Steel",
+                "saved rows unchanged until edited, separation read only");
           wait(1000);
           button("caeCancel");
         } else {
@@ -22300,6 +22437,9 @@ $EndElements
           auto obj = item.toObject();
           auto p = obj["params"].toObject().toVariantMap();
           auto key = obj["name"].toString().right(1);
+          if (editPairs)
+            check(obj["object_id"].toString() == savedPairs[key == "A" ? 0 : 1] &&
+                      obj["name"].toString() == "Pair" + key, "MCP retained ID");
           if (sharedContact)
             check(p["contact_property_id"].toString() == sharedId &&
                       p["contact_property_name"] == "Steel",
@@ -22327,6 +22467,20 @@ $EndElements
                   p.contains("normalize_penalty") &&
                   p["normalize_penalty"].toBool() == (key == "A"),
               "MCP pair " + key);
+        }
+        if (editPairs) {
+          request["kind"] = "Constraints";
+          auto saved = native_model_rpc("cae_model_read", request)["objects"].toArray();
+          auto tie = saved.first().toObject();
+          auto p = tie["params"].toObject();
+          check(saved.size() == 1 && tie["object_id"].toString() == savedPairs[2] &&
+                    p["tie_method"] == "surface" && !p["adjust"].toBool(true) &&
+                    p["tolerance"].toVariant().toDouble() == .0007,
+                "MCP preserved tie");
+          qInfo("E05AS PASS existing pairs, cancel, visibility, filtering, sorting, "
+                "single revision, retained IDs, tie and MCP");
+          qInfo("cae_ui_e05_edit_pairs PASS");
+          return;
         }
         if (detectPairs) {
           qInfo("E05AR PASS candidate search, tie cancellation, duplicate and "

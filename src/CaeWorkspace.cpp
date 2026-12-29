@@ -10,6 +10,7 @@
 #include "CaeViewports.h"
 #include "ContactPropertyEditor.h"
 #include "ContactDetection.h"
+#include "ContactCandidates.h"
 #include "JobCheckpoint.h"
 #include "MixedOrderMesh.h"
 #include "PlasticKeywordEditor.h"
@@ -3131,7 +3132,7 @@ class CaeWorkspace : public QObject {
     dialog->show();
   }
   void findContactPairs(bool ties) {
-    auto layout = window("查找接触对", 670);
+    auto layout = window("查找接触对", 720);
     const auto revision = w->model_session_.revision();
     auto options = new QFormLayout;
     layout->addLayout(options);
@@ -3141,107 +3142,107 @@ class CaeWorkspace : public QObject {
     auto property = choice(options, "默认相互作用属性", "caePairProperty", {"无摩擦"});
     for (auto item : rows("InteractionProperties"))
       property->addItem(item->text(0), id(item));
-    auto existing = new QCheckBox("显示已有相互作用和绑定");
-    existing->setObjectName("caeShowExistingPairs");
-    options->addRow(existing);
     auto search = new QPushButton("查找接触对");
     search->setObjectName("caeSearchPairs");
     layout->addWidget(search);
-    auto candidates = grid(layout, {"名称", "主面", "从面", "间隙", "类型", "属性"});
-    candidates->setEditTriggers(QAbstractItemView::DoubleClicked |
-                                QAbstractItemView::EditKeyPressed);
-    candidates->setFixedHeight(157);
-    auto highlight = [=] {
-      int i = candidates->currentRow();
-      if (i >= 0)
-        colorRegions(candidates->item(i, 1)->text(), candidates->item(i, 2)->text(),
-                     false, false, true);
-    };
-    connect(candidates, &QTableWidget::currentCellChanged, box, highlight);
+    auto controls = line(layout);
+    auto existing = new QCheckBox("显示已有相互作用和绑定");
+    existing->setObjectName("caeShowExistingPairs");
+    controls->addWidget(existing);
+    controls->addWidget(new QLabel("名称筛选"));
+    auto filter = new QLineEdit;
+    filter->setObjectName("caePairFilter");
+    filter->setPlaceholderText("输入名称，按回车筛选");
+    controls->addWidget(filter);
+    auto candidates = grid(layout, ContactCandidates::headers());
+    candidates->setFixedHeight(173);
+    auto drafts = new ContactCandidates(candidates, property, filter, existing);
+    button(controls, "编辑可见列…", "caePairColumns", [=] { drafts->columns(); });
     auto actions = line(layout);
-    auto swap = button(actions, "交换主从面", "caeSwapCandidate", [=] {
-      int i = candidates->currentRow();
-      if (i < 0 || !(candidates->item(i, 0)->flags() & Qt::ItemIsEditable))
-        return;
-      auto a = candidates->item(i, 1), b = candidates->item(i, 2);
-      auto name = a->text();
-      a->setText(b->text());
-      b->setText(name);
-      a->setToolTip(a->text());
-      b->setToolTip(b->text());
-      highlight();
-    });
+    auto swap = button(actions, "交换主从面", "caeSwapCandidate", [] {});
+    auto timer = new QTimer(box);
     auto commit = button(actions, "确定", "caeOK", [=] {
       if (revision != w->model_session_.revision()) {
         notice("模型已改变，请重新打开查找接触对");
         return;
       }
       QList<ModelEdit> batch;
-      QSet<QString> used, mains, secondaries;
+      QSet<QString> used, mains, secondaries, edited;
+      QSet<vtkIdType> tieNodes;
       auto properties = contact::index(w->collect_model_entries());
-      for (auto item : rows("Interactions")) {
-        auto p = data(item);
-        if (p.value("type") != "Contact" || p.value("_cae_disabled").toBool())
-          continue;
-        mains.insert(p.value("primary").toString());
-        secondaries.insert(p.value("secondary").toString());
-      }
+      for (int i = 0; i < candidates->rowCount(); ++i)
+        if (drafts->changed(i) && !drafts->objectId(i).isEmpty())
+          edited.insert(drafts->objectId(i));
+      // Validate the final set, not each change against its own saved row.
+      for (auto kind : {"Interactions", "Constraints"})
+        for (auto item : rows(kind)) {
+          auto p = data(item);
+          if (edited.contains(id(item)) || p.value("_cae_disabled").toBool() ||
+              (p.value("type") != "Contact" && p.value("type") != "Tie"))
+            continue;
+          mains.insert(p.value("primary").toString());
+          const auto secondary = p.value("secondary").toString();
+          secondaries.insert(secondary);
+          if (p.value("type") == "Tie")
+            tieNodes.unite(constrainedNodes(secondary));
+        }
+      auto rejectRow = [=](int i, const QString &reason) {
+        filter->clear();
+        drafts->filterRows();
+        candidates->setCurrentCell(i, 0);
+        notice(reason);
+      };
       for (int i = 0; i < candidates->rowCount(); ++i) {
-        auto title = candidates->item(i, 0);
-        if (title->checkState() != Qt::Checked)
+        if (!drafts->changed(i))
           continue;
-        const auto main = candidates->item(i, 1)->text();
-        const auto secondary = candidates->item(i, 2)->text();
-        const bool tie = qobject_cast<QComboBox *>(candidates->cellWidget(i, 4))->currentIndex();
+        Data p = drafts->draft(i);
+        const auto main = p["primary"].toString(), secondary = p["secondary"].toString();
+        const bool tie = p["type"] == "Tie";
         ModelEdit change;
         change.kind = tie ? "Constraints" : "Interactions";
-        change.name = title->text().trimmed();
-        if (!validObjectName(change.name) || row(change.kind, change.name) ||
-            used.contains(change.name)) {
-          candidates->setCurrentCell(i, 0);
-          notice("候选名称无效或重复，请修改第 " + QString::number(i + 1) + " 行");
+        change.name = candidates->item(i, 0)->text().trimmed();
+        auto key = drafts->objectId(i);
+        if (!key.isEmpty()) {
+          change.action = ModelEdit::Replace;
+          change.id = core::ObjectId(key);
+        }
+        auto sibling = row(change.kind, change.name);
+        if (!validObjectName(change.name) || (sibling && id(sibling) != key) ||
+            used.contains(change.kind + "/" + change.name)) {
+          rejectRow(i, "候选名称无效或重复，请修改第 " + QString::number(i + 1) + " 行");
           return;
         }
-        used.insert(change.name);
-        Data p{{"primary", main}, {"secondary", secondary}};
-        if (secondaries.contains(secondary) || mains.contains(secondary) ||
-            secondaries.contains(main) || conflictingConstraint({}, p)) {
-          candidates->setCurrentCell(i, 0);
-          notice("请检查 " + change.name + " 的主从面，避免重复使用从面");
-          return;
+        used.insert(change.kind + "/" + change.name);
+        if (!p.value("_cae_disabled").toBool()) {
+          auto nodes = constrainedNodes(secondary);
+          if (secondaries.contains(secondary) || mains.contains(secondary) ||
+              secondaries.contains(main) || nodes.intersects(tieNodes)) {
+            rejectRow(i, "请检查 " + change.name + " 的主从面，避免重复使用从面");
+            return;
+          }
+          mains.insert(main);
+          secondaries.insert(secondary);
+          if (tie)
+            tieNodes.unite(nodes);
         }
-        mains.insert(main);
-        secondaries.insert(secondary);
-        if (tie) {
-          p["type"] = "Tie";
-          p["tie_method"] = "default";
-          p["adjust"] = true;
-        } else {
-          p["type"] = "Contact";
-          p["_cae_start"] = "Initial";
-          const auto ref = qobject_cast<QComboBox *>(candidates->cellWidget(i, 5))
-                               ->currentData().toString();
-          if (!ref.isEmpty()) {
-            p["contact_property_id"] = ref;
-            auto resolved = p;
-            if (!contact::resolve(resolved, properties)) {
-              notice("接触属性无效，请重新选择");
-              return;
-            }
-            if (resolved.value("formulation") == "penalty") {
+        if (!tie && p.contains("contact_property_id")) {
+          auto resolved = p;
+          if (!contact::resolve(resolved, properties)) {
+            rejectRow(i, "接触属性无效，请重新选择");
+            return;
+          }
+          if (resolved.value("formulation") == "penalty") {
+            if (!p.contains("penalty"))
               p["penalty"] = "1e12";
+            if (!p.contains("normalize_penalty"))
               p["normalize_penalty"] = "true";
-            }
-          } else {
-            p["formulation"] = "kinematic";
-            p["model"] = "frictionless";
           }
         }
-        change.params = w->normalize_params_for_kind(change.kind, p);
+        change.params = key.isEmpty() ? w->normalize_params_for_kind(change.kind, p) : p;
         batch << change;
       }
       if (batch.empty()) {
-        notice("请勾选要创建的接触对");
+        notice("请勾选新接触对或修改已有记录");
         return;
       }
       if (applyEdits(batch)) {
@@ -3250,24 +3251,95 @@ class CaeWorkspace : public QObject {
       }
     });
     button(actions, "取消", "caeCancel", [this] { close(); });
-    auto timer = new QTimer(box);
+    auto refresh = [=] {
+      bool pending = false;
+      for (int i = 0; i < candidates->rowCount(); ++i)
+        pending |= drafts->changed(i);
+      commit->setEnabled(!timer->isActive() && pending);
+      int i = candidates->currentRow();
+      swap->setEnabled(!timer->isActive() && i >= 0 && !candidates->isRowHidden(i));
+    };
+    auto highlight = [=] {
+      int i = candidates->currentRow();
+      if (i >= 0 && !candidates->isRowHidden(i))
+        colorRegions(candidates->item(i, 1)->text(), candidates->item(i, 2)->text(),
+                     false, false, true);
+      else
+        clearActors();
+      refresh();
+    };
+    connect(candidates, &QTableWidget::currentCellChanged, box, highlight);
+    connect(candidates, &QTableWidget::itemChanged, box, refresh);
+    connect(swap, &QPushButton::clicked, box, [=] {
+      int i = candidates->currentRow();
+      if (i < 0)
+        return;
+      auto a = candidates->item(i, 1), b = candidates->item(i, 2);
+      auto name = a->text();
+      a->setText(b->text());
+      b->setText(name);
+      highlight();
+      notice("主从面已交换，确定后生效。");
+    });
+    connect(candidates, &QWidget::customContextMenuRequested, box, [=](QPoint pos) {
+      int i = candidates->rowAt(pos.y());
+      if (i >= 0)
+        candidates->setCurrentCell(i, 0);
+      auto menu = new QMenu(candidates);
+      menu->setAttribute(Qt::WA_DeleteOnClose);
+      menu->addAction("交换主从面", swap, &QPushButton::click)->setEnabled(i >= 0);
+      menu->addAction("编辑可见列…", drafts, &ContactCandidates::columns);
+      menu->popup(candidates->viewport()->mapToGlobal(pos));
+    });
+    connect(filter, &QLineEdit::returnPressed, box, [=] {
+      highlight();
+      notice("名称筛选只改变显示。隐藏行中勾选的新对象和已修改的记录仍会提交。");
+    });
+    for (auto b : box->findChildren<QPushButton *>())
+      b->setAutoDefault(false);
     auto scan = std::make_shared<detection::Search>(0.);
     auto reset = [=] {
       timer->stop();
       search->setText("查找接触对");
-      candidates->setRowCount(0);
-      clearActors();
-      commit->setEnabled(false);
-      swap->setEnabled(false);
-      notice("搜索方向相对、投影重叠的平行三角形和四边形网格面。确认后在初始步创建。");
+      {
+        QSignalBlocker guard(candidates);
+        for (int i = candidates->rowCount() - 1; i >= 0; --i)
+          if (drafts->objectId(i).isEmpty())
+            candidates->removeRow(i);
+      }
+      drafts->filterRows();
+      highlight();
+      notice("查找相对且投影重叠的平行网格面。已有记录可直接编辑，确定后一起保存。");
     };
     connect(domain, &QComboBox::currentIndexChanged, box, reset);
     connect(limit, &QLineEdit::textChanged, box, reset);
-    connect(existing, &QCheckBox::toggled, box, reset);
+    connect(existing, &QCheckBox::toggled, box, [=](bool on) {
+      if (on && !existing->property("loaded").toBool()) {
+        for (auto kind : {"Interactions", "Constraints"})
+          for (auto item : rows(kind)) {
+            const auto p = data(item);
+            if (p.value("type") != "Contact" && p.value("type") != "Tie")
+              continue;
+            const auto origin = p.value("_cae_start", "Initial").toString();
+            auto step = origin;
+            for (auto r : rows("Steps"))
+              if (id(r) == origin)
+                step = r->text(0);
+            drafts->add(item->text(0), p.value("primary").toString(),
+                        p.value("secondary").toString(), -1., p.value("type") == "Tie",
+                        id(item), p, step);
+          }
+        existing->setProperty("loaded", true);
+      }
+      drafts->filterRows();
+      highlight();
+      notice(on ? "蓝色名称为已有对象，可直接修改。默认属性只用于新候选。"
+                : "已有记录暂时隐藏，其修改不会提交。再次勾选可恢复草稿。");
+    });
     connect(property, &QComboBox::activated, box, [=](int index) {
       for (int i = 0; i < candidates->rowCount(); ++i)
-        if (auto combo = qobject_cast<QComboBox *>(candidates->cellWidget(i, 5)))
-          combo->setCurrentIndex(index);
+        if (drafts->objectId(i).isEmpty())
+          drafts->combo(i, ContactCandidates::Property)->setCurrentIndex(index);
     });
     connect(search, &QPushButton::clicked, box, [=] {
       const bool running = timer->isActive();
@@ -3299,6 +3371,7 @@ class CaeWorkspace : public QObject {
       notice("正在查找接触对…");
       search->setText("停止");
       timer->start(1);
+      refresh();
     });
     connect(timer, &QTimer::timeout, box, [=] {
       if (timer->parent() != box || !box->isVisible() || !scan->advance())
@@ -3319,8 +3392,6 @@ class CaeWorkspace : public QObject {
           auto a = p["primary"].toString(), b = p["secondary"].toString();
           taken.insert({a, b});
           taken.insert({b, a});
-          if (existing->isChecked() && inDomain(a, b))
-            append({item->text(0), a, b, "已有", label(kind), "只读"});
         }
       int serial = 0;
       for (auto pair : scan->results()) {
@@ -3331,37 +3402,11 @@ class CaeWorkspace : public QObject {
         do {
           name = QString(ties ? "Tie-%1" : "Int-%1").arg(++serial);
         } while (row(ties ? "Constraints" : "Interactions", name));
-        int i = candidates->rowCount();
-        append({name, pair.main, pair.secondary, QString::number(pair.gap, 'g', 6), {}, {}});
-        auto title = candidates->item(i, 0);
-        title->setFlags(title->flags() | Qt::ItemIsUserCheckable);
-        title->setCheckState(Qt::Checked);
-        auto type = new QComboBox;
-        type->addItems({"接触", "绑定"});
-        type->setCurrentIndex(ties ? 1 : 0);
-        auto attr = new QComboBox;
-        for (int j = 0; j < property->count(); ++j)
-          attr->addItem(property->itemText(j), property->itemData(j));
-        attr->setCurrentIndex(property->currentIndex());
-        attr->setEnabled(!ties);
-        connect(type, &QComboBox::currentIndexChanged, attr,
-                [attr](int index) { attr->setEnabled(!index); });
-        candidates->setCellWidget(i, 4, type);
-        candidates->setCellWidget(i, 5, attr);
+        drafts->add(name, pair.main, pair.secondary, pair.gap, ties);
         ++count;
       }
-      for (int i = 0; i < candidates->rowCount(); ++i)
-        for (int j = 0; j < candidates->columnCount(); ++j)
-          if (j || !candidates->cellWidget(i, 4)) {
-            auto item = candidates->item(i, j);
-            item->setFlags(item->flags() & ~Qt::ItemIsEditable);
-          }
-      if (candidates->rowCount())
-        candidates->setCurrentCell(count ? candidates->rowCount() - count : 0, 0);
-      else
-        clearActors();
-      commit->setEnabled(count);
-      swap->setEnabled(count);
+      drafts->filterRows();
+      highlight();
       notice(QString("新候选 %1 对，跳过 %2 个不支持的面。请核对红色主面和品红色从面。")
                  .arg(count).arg(scan->skipped));
     });

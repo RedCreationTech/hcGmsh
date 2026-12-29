@@ -18,7 +18,7 @@ def read(folder):
     return history, fields, x, z
 
 
-def check(folder, baseline):
+def check(folder, baseline, label="E05AR"):
     deck = (folder / "model.i").read_text()
     assert "lu mumps" in deck and "full = true" in deck
     assert deck.count("sidesets = Base") == 1
@@ -44,7 +44,7 @@ def check(folder, baseline):
     # support reaction must balance the prescribed motion of the two roofs.
     total = residual[:, fixed].sum(axis=1) + residual[:, roof].sum(axis=1)
     close(total, 0)
-    print(f"E05AR PASS 10 frames, support + roof max imbalance {abs(total).max():.3g}")
+    print(f"{label} PASS 10 frames, support + roof max imbalance {abs(total).max():.3g}")
     for i, key, gap, reverse in [(1, "A", .001, 7), (2, "B", .003, 6)]:
         side = (x < 2) if i == 1 else (x > 2)
         support = np.stack([history[f"Fixed{key}_reaction_{a}"] for a in "xyz"], axis=-1)
@@ -79,7 +79,7 @@ def check(folder, baseline):
                                  old["gmp_mortar_1_t2"][7, old_nodes])
             assert np.all(old_shear / old_pressure <
                           np.interp(old_pressure, [0, 1000, 2000], [.1, .18, .3]) - .01)
-        print(f"E05AR PASS Pair{key}, preload Fz={support[1, 2]:.6f}, "
+        print(f"{label} PASS Pair{key}, preload Fz={support[1, 2]:.6f}, "
               f"transfer Fz(1)={transfer[1, 2]:.6f}, Fx(4)={transfer[4, 0]:.6f}, reverse limit t={reverse}, "
               f"p(4)={n[4].min():.4f}..{n[4].max():.4f}")
 
