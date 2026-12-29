@@ -7,6 +7,7 @@
 #include "CaeInterchange.h"
 #include "CaeJobProgress.h"
 #include "CaeJobLog.h"
+#include "CaeJobJournal.h"
 #include "CaeLoadNodes.h"
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
@@ -956,6 +957,64 @@ class CaeWorkspace : public QObject {
     connect(table, &QTableWidget::currentCellChanged, box, refresh);
     refresh();
   }
+  monitor::JobJournal jobJournal() const {
+    return {w->project_path_, w->model_workspace_,
+            w->model_session_.metadata().value("project_uuid").toString()};
+  }
+
+  QList<Data> untrackedJobs() const {
+    auto pending = jobJournal().pending();
+    const auto jobs = rows("Jobs");
+    pending.removeIf([&](const Data &p) {
+      if (!validServer(p.value("server").toString(), p.value("cloud").toBool()))
+        return true;
+      for (auto r : jobs) {
+        const auto current = data(r);
+        if (current.value("job_id") == p.value("job_id") &&
+            current.value("server") == p.value("server"))
+          return true;
+      }
+      return false;
+    });
+    return pending;
+  }
+
+  void recoverMonitoring() {
+    const auto pending = untrackedJobs();
+    if (pending.isEmpty()) {
+      manager("Jobs");
+      return;
+    }
+    auto l = window("恢复作业监控", 820);
+    grid(l, {"提交名称", "作业编号", "提交时间", "服务器"});
+    for (const auto &p : pending)
+      append({p.value("name").toString(), p.value("job_id").toString(),
+              p.value("start_time").toString(), p.value("server").toString()});
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table->selectRow(0);
+    auto actions = line(l);
+    button(actions, "恢复记录", "caeRestoreReceipt", [=] {
+      const auto index = table->currentRow();
+      if (index < 0 || index >= pending.size() || !running.isEmpty())
+        return;
+      auto p = pending[index];
+      if (!untrackedJobs().contains(p)) {
+        notice("提交记录已变化，请返回作业管理器重新核对");
+        return;
+      }
+      const auto name = w->unique_child_name(w->find_root_item("Jobs"), p.take("name").toString());
+      const auto path = monitor::LogStream::monitorPath(QDir(p["workdir"].toString()),
+                                                       p["job_id"].toString());
+      if (QFileInfo(path).isFile())
+        p["log"] = path;
+      if (save("Jobs", {}, name, p))
+        monitor(name);
+    });
+    button(actions, "取消", "caeCancel", [this] { manager("Jobs"); });
+    notice("下列作业已有服务器编号，尚未保存到当前模型。恢复记录后，点“重新连接”查询状态。同名作业将保留。");
+    show();
+  }
+
   void manager(QString k, QString focus = {}) {
     stepSelector();
     bool matrix = byStep(k);
@@ -1170,6 +1229,12 @@ class CaeWorkspace : public QObject {
       historyControls(k, keys, side, actions, editButton);
     } else if (k == "Jobs") {
       box->setProperty("jobManager", true);
+      const auto pending = untrackedJobs();
+      if (!pending.isEmpty()) {
+        auto recover = button(l, QString("恢复监控…  %1 份未保存的提交记录").arg(pending.size()),
+                              "caeRecoverReceipts", [this] { recoverMonitoring(); });
+        recover->setEnabled(running.isEmpty());
+      }
       auto submitBtn =
           button(actions, "提交", "caeSubmit", [this] { submit(selected()); });
       auto write = button(actions, "写入输入", "caeWrite", [this] {
@@ -1190,6 +1255,9 @@ class CaeWorkspace : public QObject {
         auto d = data(row("Jobs", n));
         bool ready = !d.empty() && running.isEmpty() &&
                      !d["archived"].toBool() && !pendingRemote(d);
+        for (const auto &receipt : pending)
+          if (receipt.value("name") == n)
+            ready = false;
         write->setEnabled(ready && !d["recover_pending"].toBool());
         submitBtn->setEnabled(ready);
         kill->setEnabled(!running.isEmpty() && running == n &&
@@ -5058,6 +5126,11 @@ class CaeWorkspace : public QObject {
       notice("请选择可提交作业并等待当前任务结束");
       return false;
     }
+    for (const auto &receipt : untrackedJobs())
+      if (receipt.value("name") == job) {
+        notice("该名称有未保存的提交记录，请先在作业管理器恢复监控");
+        return false;
+      }
     if (!w->validate_workflow_for_submit(false))
       return false;
     if (w->project_path_.isEmpty()) {
@@ -5354,7 +5427,14 @@ class CaeWorkspace : public QObject {
     terminating = false;
     auto sid = w->model_session_.session_id();
     auto identity = id(r);
+    const auto journal = jobJournal();
     auto report = [=](Data patch, bool done) {
+      if (!patch.value("job_id").toString().isEmpty()) {
+        auto receipt = p;
+        receipt.insert(patch);
+        if (!journal.remember(name, receipt))
+          patch["reason"] = "无法保存本机提交记录，请立即保存工程并记下作业编号";
+      }
       auto item = row("Jobs", name);
       if (w->model_session_.session_id() != sid || id(item) != identity ||
           !item) {
@@ -5457,6 +5537,13 @@ class CaeWorkspace : public QObject {
     if (!item)
       return;
     auto p = data(item);
+    if (running != name && pendingRemote(p)) {
+      p["status"] = "Disconnected";
+      const auto path = monitor::LogStream::monitorPath(QFileInfo(p["input"].toString()).absoluteDir(),
+                                                       p["job_id"].toString());
+      if (QFileInfo(path).isFile())
+        p["log"] = path;
+    }
     auto l = window("监控作业 · " + name, 790);
     box->setProperty("jobMonitor", name);
     if (p["queue"].toBool()) {
@@ -5639,6 +5726,11 @@ class CaeWorkspace : public QObject {
         return;
       auto d = data(row("Jobs", name));
       bool live = running == name;
+      if (!live && pendingRemote(d)) {
+        d["status"] = "Disconnected";
+        d["state"] = QString();
+        d["log"] = p.value("log");
+      }
       if (!live)
         timer->stop();
       auto state = d["status"].toString();

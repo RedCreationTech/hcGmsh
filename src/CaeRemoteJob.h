@@ -22,7 +22,13 @@ class CaeRemoteJob final : public QObject {
   // before removing its staging directory, including on detach.
   QTemporaryDir staging;
   SimClient snapshots;
-  QElapsedTimer retrySnapshot;
+  QElapsedTimer retrySnapshot, checkpointTime;
+  void checkpointMonitor() {
+    if (!checkpointTime.isValid() || checkpointTime.elapsed() >= 2000) {
+      stream.saveMonitor(folder, id);
+      checkpointTime.start();
+    }
+  }
   QString syncMessage;
   quint64 revision = 0;
   struct Artifact {
@@ -101,7 +107,8 @@ public:
       : QObject(parent),
         folder(QFileInfo(p.value("input").toString()).absoluteDir()),
         id(p.value("job_id").toString()), report(std::move(onChange)) {
-    cached = stream.loadMonitor(p.value("log").toString(), id);
+    cached = stream.loadMonitor(monitor::LogStream::monitorPath(folder, id), id) ||
+             stream.loadMonitor(p.value("log").toString(), id);
     client.set_base_url(p.value("server").toString());
     snapshots.set_base_url(p.value("server").toString());
     connect(&snapshots, &SimClient::job_file_downloaded, this,
@@ -113,6 +120,7 @@ public:
                 cached = false;
                 syncMessage = "历史已补齐";
                 retrySnapshot.invalidate();
+                checkpointMonitor();
               } else {
                 syncMessage = "进度待补齐";
                 retrySnapshot.start();
@@ -162,6 +170,7 @@ public:
                   ++revision;
                 } else if (syncMessage != "历史已补齐")
                   syncMessage.clear();
+                checkpointMonitor();
                 return;
               }
               if (retrySnapshot.isValid() && retrySnapshot.elapsed() < 5000)

@@ -355,6 +355,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E06BJ](p0-e06bj/verification.md) 修复超过 1 MiB 时末段进度缺失。已验证跨页查找、诊断标签、历次日志和 LIMS 三步实算。实时窗口之外的历史、Windows 与 Abaqus 双端待验。
 - [x] [E06BK](p0-e06bk/verification.md) 实时日志滚动后保留初始行与步内增量，按原编号重连后从快照补齐历史。三步十二增量实算、缩步重试定向测试、独立 MCP 验证通过。持续断网、多作业监控和双端实机待验。
 - [x] [E06BL](p0-e06bl/verification.md) 在 LIMS 实算中用本地代理断开查询连接，离线重开后按原编号恢复，再中断最终日志下载并重新获取。三步二十四个增量、MCP 及文件比对通过。服务重启、客户端崩溃和双端待验。
+- [x] [E06BM](p0-e06bm/verification.md) 真实 LIMS 提交后强制结束测试进程。新进程离线找回编号，手动重连，核对提交次数、支座反力、下载文件与独立 MCP。回执落盘前退出、服务重启和双端待验。
 - 待验 MOOSE 整片缺失、连续中断和多步时程对齐、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
@@ -924,6 +925,13 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BL / TASK-020 | 离线保存、重开及重试失败 | 待录 | [01:21.50～01:26.30](p0-e06bl/index.html#E06BL-20) | [复测](p0-e06bl/verification.md) | 通过 | 待核 | 待签 |
 | E06BL / TASK-020 | 网络恢复后按原编号补齐记录 | 待录 | [01:26.30～01:59.25](p0-e06bl/index.html#E06BL-22) | [复测](p0-e06bl/verification.md) | 通过 | 待核 | 待签 |
 | E06BL / TASK-020 | 下载中断后重新获取与 MCP 回读 | 待录 | [01:59.25～02:12.80](p0-e06bl/index.html#E06BL-24) | [复测](p0-e06bl/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 连续分析与分步压力 | 待录 | [00:00.00～00:23.35](p0-e06bm/index.html#E06BM-01) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 集中力、力矩与卸载 | 待录 | [00:23.35～00:42.95](p0-e06bm/index.html#E06BM-08) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 取得编号后强制退出测试进程 | 待录 | [00:42.95～01:07.30](p0-e06bm/index.html#E06BM-14) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 工程副本隔离与原工程重开 | 待录 | [01:07.30～01:12.80](p0-e06bm/index.html#E06BM-19) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 核对回执、取消与离线恢复 | 待录 | [01:12.80～01:20.15](p0-e06bm/index.html#E06BM-21) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 禁止重复提交与按原编号重连 | 待录 | [01:20.15～02:02.65](p0-e06bm/index.html#E06BM-24) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
+| E06BM / TASK-020 | 核对增量、保存重开与 MCP 回读 | 待录 | [02:02.65～02:13.80](p0-e06bm/index.html#E06BM-27) | [复测](p0-e06bm/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 连续三步与端面总力 | 待录 | [00:00.00～00:10.75](p0-e05q/index.html#E05Q-01) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 停用、空白格和恢复传递 | 待录 | [00:10.75～00:18.05](p0-e05q/index.html#E05Q-04) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 变幅三分量集中力 | 待录 | [00:18.05～00:28.30](p0-e05q/index.html#E05Q-07) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |

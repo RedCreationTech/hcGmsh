@@ -1,0 +1,40 @@
+job_id  job_20261229_161544_g0812o
+state  succeeded
+started_at  2026-12-29T08:15:48Z
+solver_finished_at  2026-12-29T08:16:56Z
+finished_at  2026-12-29T08:16:57Z
+solver  hc_moose-opt
+input_sha256  e292aa7077c60bc092a7a9d4417ae8946f0cc199458262a4ad90d7fe1a1d37a5
+mesh_sha256  8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed
+solve.log lines  7453
+cached after crash  job_20261229_161544_g0812o   increment 4
+after reconnect  job_20261229_161544_g0812o   increment 11
+Time Step 0, time = 0
+Time Step 1, time = 0.25, dt = 0.25
+Time Step 2, time = 0.5, dt = 0.25
+Time Step 3, time = 0.75, dt = 0.25
+Time Step 4, time = 1, dt = 0.25
+Time Step 5, time = 1.25, dt = 0.25
+Time Step 6, time = 1.5, dt = 0.25
+Time Step 7, time = 1.75, dt = 0.25
+Time Step 8, time = 2, dt = 0.25
+Time Step 9, time = 2.25, dt = 0.25
+Time Step 10, time = 2.5, dt = 0.25
+Time Step 11, time = 2.75, dt = 0.25
+Time Step 12, time = 3, dt = 0.25
+Time Step 13, time = 3.25, dt = 0.25
+Time Step 14, time = 3.5, dt = 0.25
+Time Step 15, time = 3.75, dt = 0.25
+Time Step 16, time = 4, dt = 0.25
+Time Step 17, time = 4.25, dt = 0.25
+Time Step 18, time = 4.5, dt = 0.25
+Time Step 19, time = 4.75, dt = 0.25
+Time Step 20, time = 5, dt = 0.25
+Time Step 21, time = 5.25, dt = 0.25
+Time Step 22, time = 5.5, dt = 0.25
+Time Step 23, time = 5.75, dt = 0.25
+Time Step 24, time = 6, dt = 0.25
+t=2 reaction (N)  100.00005333337 7.3328597260947e-07 4.7041076900456e-07
+t=4 reaction (N)  -120 19.999999999843 -29.999999999998
+t=6 reaction (N)  -1.3836640738989e-10 6.2893257142517e-10 -3.9469356081171e-10
+history_sha256  2b78bb19a5cd8abe687fe88195d70ab06527d5e4ab9ea49e3c385b4b02b60680

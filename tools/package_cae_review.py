@@ -280,6 +280,7 @@ VOLUMES = [
     ("p0-e06bj", "E06BJ", "长日志查找与远端作业实时监控", "跨页搜索日志、检查警告和失败原因，随后提交三步作业，比较运行中可见的进度与下载后的完整记录。"),
     ("p0-e06bk", "E06BK", "远端日志滚动与监控重连", "在三步求解中观察日志超过两千行后的进度。断开后按原编号恢复监控，核对十二个增量、支座反力与 MCP 读回的作业编号。"),
     ("p0-e06bl", "E06BL", "断网期间保留作业进度与恢复下载", "运行中断网，离线保存重开工程，并按原编号补齐监控。最终日志下载中断后再取结果，核对二十四个增量、支座反力与 MCP 读回。"),
+    ("p0-e06bm", "E06BM", "客户端异常退出后找回未保存的作业", "取得作业编号后强制结束测试客户端，新进程离线恢复记录，按原编号重连，核对增量、提交次数、结果与 MCP。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -636,6 +637,7 @@ def build():
                   ROOT / "src/CaeHistoryReplay.h", ROOT / "src/CaeJobProgress.h",
                   ROOT / "src/CaeJobLog.h", ROOT / "src/CaeRemoteJob.h",
                   ROOT / "src/CaeJobLogStream.h",
+                  ROOT / "src/CaeJobJournal.h", ROOT / "tests/e06_crash_monitor.py",
                   ROOT / "tests/e06_offline_monitor.py", ROOT / "tests/r23_recovery_tour.py",
                   *(ROOT / "tests/fixtures/cae/monitor" / f"{name}.txt"
                     for name in ("full", "initial", "middle", "final")),

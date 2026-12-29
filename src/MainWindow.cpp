@@ -2,6 +2,7 @@
 #include "gmp/InputWorkflow.h"
 #include "AssemblySources.h"
 #include "CaeProgress.h"
+#include "CaeJobJournal.h"
 #include "CaeXYWorkspace.h"
 #include "gmp/ThermalPrism.h"
 #include "gmp/MooseSnapshot.h"
@@ -12351,8 +12352,10 @@ bool MainWindow::save_project(const QString& path) {
                     task.error.isEmpty())
                   task.error = "无法保存工程";
               },
-              false))
+              false)) {
+        monitor::JobJournal::saved(path, data);
         return true;
+      }
       QMessageBox::warning(this, "保存工程", task.error);
       return false;
     }
@@ -12360,6 +12363,7 @@ bool MainWindow::save_project(const QString& path) {
       QMessageBox::warning(this, "Project Save", save_error);
       return false;
     }
+    monitor::JobJournal::saved(path, data);
     return true;
   } catch (const std::exception& e) {
     QMessageBox::warning(this, "Project Save",
@@ -22594,6 +22598,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   if (!qEnvironmentVariableIsEmpty("GMP_E06_LIMS")) {
     steps.append({"cae_ui_e06_live_progress", [this, dir] { run_cae_contract(dir, 154); }, this});
     steps.append({"cae_ui_e06_log_reconnect", [this, dir] { run_cae_contract(dir, 155); }, this});
+  }
+  if (!qEnvironmentVariableIsEmpty("GMP_E06_CRASH")) {
+    steps.append({"cae_ui_e06_crash_dispatch", [this, dir] { run_cae_contract(dir, 157); }, this});
+    steps.append({"cae_ui_e06_crash_restore", [this, dir] { run_cae_contract(dir, 158); }, this});
   }
   if (!qEnvironmentVariableIsEmpty("GMP_E06_OUTAGE"))
     steps.append({"cae_ui_e06_offline_monitor", [this, dir] { run_cae_contract(dir, 156); }, this});

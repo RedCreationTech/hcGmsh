@@ -1,0 +1,9 @@
+{
+  "job_id": "job_20261229_161544_g0812o",
+  "submissions": 1,
+  "exit_code": -9,
+  "state_after_exit": "running",
+  "project_before": "9536de451d64fd7fea9a97941b1800733559750540a7d57d96c506326e071d66",
+  "project_after_exit": "9536de451d64fd7fea9a97941b1800733559750540a7d57d96c506326e071d66",
+  "project_after_save": "b72d8683446cd3a62ea82cac4f82a38e07efc7dbfda7dd130dd594510f26c713"
+}

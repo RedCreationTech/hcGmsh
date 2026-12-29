@@ -251,6 +251,7 @@
 | E06 | [E06BJ 实录](p0-e06bj/index.html) · [复测](p0-e06bj/verification.md) | 超过 1 MiB 的日志按行分页，跨页查找与警告汇总。LIMS 实算对照运行中滚动窗口与下载后的三步记录。 |
 | E06 | [E06BK 实录](p0-e06bk/index.html) · [复测](p0-e06bk/verification.md) | 日志滚动后保留步内编号与诊断。断开后按原编号补齐历史，在求解中复核增量、步时间与作业数量。 |
 | E06 | [E06BL 实录](p0-e06bl/index.html) · [复测](p0-e06bl/verification.md) | 断网中保存与重开工程，保留进度及诊断。恢复连接后补齐增量，最终日志下载中断后按原编号重新取回。 |
+| E06 | [E06BM 实录](p0-e06bm/index.html) · [复测](p0-e06bm/verification.md) | 未保存作业时强制退出测试客户端，新进程从本机回执恢复并按原编号重连，核对仅提交一次。 |
 | E05 | [E05Q 实录](p0-e05q/index.html) · [复测](p0-e05q/verification.md) · [平衡](p0-e05q/balance.txt) | 三步连续求解。端面压力、变幅集中力和力偶、完全卸载。138 上单进程核对七帧节点力、支座反力和力矩。重开与 MCP 回读通过。 |
 | E05 | [E05R 实录](p0-e05r/index.html) · [复测](p0-e05r/verification.md) · [实算](p0-e05r/history.csv) | 一二阶混合外表面按曲率积分，拒绝混阶内表面和错配边中点。重开、预览、独立 MCP 通过。138 单个 HEX20 的二阶反力与节点力复核通过。 |
 | E05 | [E05S 实录](p0-e05s/index.html) · [复测](p0-e05s/verification.md) · [实算](p0-e05s/history.csv) | 138 以单个作业计算不相连的 HEX20 和 HEX8，核对 84 个位移自由度、三帧反力和力矩。共节点拦截、重开、MCP 通过。 |

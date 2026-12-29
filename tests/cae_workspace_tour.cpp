@@ -1,5 +1,7 @@
 #if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
 #include "../src/CaeHistory.h"
+#include "../src/CaeJobJournal.h"
+#include "../src/CaeJobLogStream.h"
 #include "../src/CaeXYWorkspace.h"
 #include "../src/MixedOrderMesh.h"
 #include "../src/PressureArea.h"
@@ -74,7 +76,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool longJob = scenario == 153;
   const bool reconnectLog = scenario == 155;
   const bool offlineJob = scenario == 156;
-  const bool liveJob = scenario == 154 || reconnectLog || offlineJob;
+  const bool crashSubmit = scenario == 157;
+  const bool crashRestore = scenario == 158;
+  const bool liveJob = scenario == 154 || reconnectLog || offlineJob || crashSubmit;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -227,7 +231,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
-                              "log_pages", "live_progress", "log_reconnect", "offline_monitor"}[scenario],
+                              "log_pages", "live_progress", "log_reconnect", "offline_monitor",
+                              "crash_dispatch", "crash_restore"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -259,7 +264,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (offlineJob ? "E06BL"
+      qInfo().noquote() << (crashSubmit || crashRestore ? "E06BM"
+                          : offlineJob ? "E06BL"
                           : reconnectLog ? "E06BK"
                           : longJob || liveJob ? "E06BJ"
                           : scenario == 152   ? "E06BI"
@@ -20370,7 +20376,7 @@ $EndElements
   }
   if (!contactPairs && scenario >= 10 && scenario != 43 && scenario != 97 &&
       scenario != 104 && scenario != 105 && scenario != 106 &&
-      !meshCheckpoint && !mixed && !liveJob && scenario != 108 && scenario != 109) {
+      !meshCheckpoint && !mixed && !liveJob && !crashRestore && scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -20955,7 +20961,7 @@ $EndElements
     auto until = [&](auto condition, QString why) {
       QElapsedTimer deadline;
       deadline.start();
-      while (!condition() && deadline.elapsed() < (offlineJob ? 240000 : 90000))
+      while (!condition() && deadline.elapsed() < (offlineJob || crashRestore ? 240000 : 90000))
         wait(120);
       check(condition(), why);
     };
@@ -20989,6 +20995,101 @@ $EndElements
       }
       button("caeClose");
     };
+    auto receipts = [&] {
+      return gmp::monitor::JobJournal(project_path_, model_workspace_,
+                                     model_session_.metadata().value("project_uuid").toString()).pending();
+    };
+    if (crashRestore) {
+      const auto project = qEnvironmentVariable("GMP_E06_REOPEN");
+      const auto original = read(QFileInfo(project).absoluteDir().filePath("ready.txt")).trimmed();
+      check(!original.isEmpty() && !read(project).contains(original), "uncommitted job");
+      const auto copy = QFileInfo(project).absoluteDir().filePath("Other.gmp.yaml");
+      mark("新进程打开工程副本，检查作业记录隔离");
+      check(QFile::copy(project, copy) && load_project(copy) && receipts().empty(),
+            "project copy leaked receipts");
+      module(10);
+      button("caeJobs");
+      check(table()->rowCount() == 0, "other job list");
+      wait(900);
+      button("caeClose");
+      mark("打开原工程，进入作业管理器");
+      check(load_project(project) && receipts().size() == 1 && !child_count("Jobs"),
+            "missing receipt after process death");
+      viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+      viewer_->apply_stage_view(4);
+      viewer_->orbit_camera(-12, 5, 1.55);
+      module(10);
+      button("caeJobs");
+      wait(1150);
+      mark("查看未保存的服务器编号与提交目标");
+      button("caeRecoverReceipts");
+      check(table()->rowCount() == 1 && text(0, 1) == original &&
+                text(0, 3) == qEnvironmentVariable("GMP_E06_CRASH"), "receipt identity");
+      wait(1200);
+      mark("取消恢复，工程中仍没有新作业");
+      button("caeCancel");
+      check(!child_count("Jobs") && table()->rowCount() == 0, "cancel changed model");
+      mark("恢复记录，离线查看异常退出前的进度");
+      button("caeRecoverReceipts");
+      button("caeRestoreReceipt");
+      const int savedRows = table()->rowCount();
+      check(child_count("Jobs") == 1 && params("Jobs")["status"] == "Disconnected" &&
+                params("Jobs")["job_id"] == original && savedRows >= 2 &&
+                get("caeRetry")->isEnabled() && !get("caeResults")->isEnabled() &&
+                !read(project).contains(original), "offline restored progress");
+      qInfo() << "E06BM cached" << original << savedRows;
+      wait(1200);
+      mark("检查普通提交已禁用，避免重复排队");
+      button("caeBack");
+      check(!get("caeSubmit")->isEnabled(), "duplicate submission allowed");
+      button("caeMonitorJob");
+      mark("按原编号重新连接，追上服务器当前进度");
+      QFile signal(dir + "/reconnect");
+      check(signal.open(QIODevice::WriteOnly), "relay signal");
+      signal.close();
+      button("caeRetry");
+      bool caughtUp = false;
+      until([&] {
+        const auto state = params("Jobs")["status"].toString();
+        if (!caughtUp && state == "Running" && table()->rowCount() > savedRows &&
+            qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("历史已补齐")) {
+          caughtUp = true;
+          mark("核对客户端退出期间继续计算的增量");
+          qInfo() << "E06BM resumed" << original << table()->rowCount();
+        }
+        return state == "Completed" || state == "Failed" || state == "Disconnected";
+      }, "remote completion timeout");
+      const auto job = params("Jobs");
+      check(caughtUp && job["status"] == "Completed" && job["job_id"] == original &&
+                job["solver_id"] == "hc_moose-opt" && child_count("Jobs") == 1 &&
+                QFileInfo(job["csv"].toString()).isFile() && QFileInfo(job["exodus"].toString()).isFile(),
+            "remote restore " + job["reason"].toString());
+      mark("核对二十四个增量，末行总时间六秒");
+      wait(950);
+      check(table()->rowCount() == 25 && text(0, 4) == "0", "restored row count");
+      for (int i = 1; i <= 24; ++i)
+        check(text(i, 0).toInt() == (i - 1) / 8 + 1 && text(i, 1).toInt() == (i - 1) % 8 + 1 &&
+                  text(i, 4).toDouble() == i * .25 &&
+                  text(i, 5).toDouble() == ((i - 1) % 8 + 1) * .25, "restored increment");
+      wait(1050);
+      button("caeBack");
+      button("caeClose");
+      mark("正式保存再打开，只保留一份已完成的作业");
+      check(receipts().size() == 1 && save_project(project) && receipts().empty() &&
+                load_project(project) && receipts().empty() && child_count("Jobs") == 1 &&
+                params("Jobs")["job_id"] == original && params("Jobs")["status"] == "Completed",
+            "retire only after save");
+      module(10);
+      button("caeJobs");
+      check(table()->rowCount() == 1, "saved row count");
+      wait(1150);
+      button("caeClose");
+      bridge();
+      qInfo() << "E06BM PASS restored" << original << "saved rows" << savedRows
+              << "25 final rows, isolated copy, no resubmit, saved and MCP";
+      qInfo("cae_ui_e06_crash_restore PASS");
+      return;
+    }
     auto relay = qEnvironmentVariable("GMP_R23_RELAY");
     auto confirmAction = [&](QString key) {
       QTimer::singleShot(recording ? 470 : 55, this, [] {
@@ -21020,7 +21121,7 @@ $EndElements
         auto p = edit.params;
         if (k == "Steps") {
           p["type"] = "Transient";
-          p["dt"] = offlineJob ? "0.25" : reconnectLog ? "0.5" : "1";
+          p["dt"] = (offlineJob || crashSubmit) ? "0.25" : reconnectLog ? "0.5" : "1";
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
@@ -23784,7 +23885,8 @@ $EndElements
       if (liveJob) {
         mark("选择 LIMS 队列，检查远端求解服务");
         select("caeTarget", 1);
-        input("caeServer", qEnvironmentVariable(offlineJob ? "GMP_E06_OUTAGE" : "GMP_E06_LIMS"));
+        input("caeServer", qEnvironmentVariable(crashSubmit ? "GMP_E06_CRASH"
+                                              : offlineJob ? "GMP_E06_OUTAGE" : "GMP_E06_LIMS"));
         button("queueCheck");
         until([&] { return get("queueCheck")->isEnabled(); }, "check queue");
         check(qobject_cast<QLabel *>(get("queueStatus"))->toolTip().contains("hc_moose-opt"),
@@ -23815,6 +23917,31 @@ $EndElements
       if (liveJob) {
         mark("提交三步作业，查看队列分配的作业编号");
         button("caeSubmit");
+        if (crashSubmit) {
+          mark("等待服务器分配编号，检查本机回执");
+          until([&] {
+            return params("Jobs")["status"] == "Running" && table()->rowCount() >= 4;
+          }, "running before exit");
+          const auto job = params("Jobs");
+          const auto original = job["job_id"].toString();
+          const auto pending = receipts();
+          check(!original.isEmpty() && pending.size() == 1 &&
+                    pending.first()["job_id"] == original && !read(project).contains(original),
+                "server acknowledgement before project save");
+          gmp::monitor::LogStream saved;
+          const auto cache = gmp::monitor::LogStream::monitorPath(QDir(job["workdir"].toString()), original);
+          until([&] { return saved.loadMonitor(cache, original) && saved.records().contains("Time Step 2,"); },
+                "write monitor cache");
+          mark("未保存作业，测试程序即将强制结束本次客户端");
+          wait(1800);
+          QFile ready(dir + "/ready.txt");
+          check(ready.open(QIODevice::WriteOnly) && ready.write(original.toUtf8()) == original.size(),
+                "write exit signal");
+          ready.close();
+          wait(25000);
+          check(false, "test controller did not kill this process");
+          return;
+        }
         QString original;
         bool restored = false;
         const int perStep = offlineJob ? 8 : reconnectLog ? 4 : 2;

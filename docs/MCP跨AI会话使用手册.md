@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -473,6 +473,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 使用 cae_session_get 和 cae_model_read 只读查询 Jobs。连接中断时保留原编号，不能把 Disconnected 当作求解失败或完成。不要替我再次提交。待状态为 Completed 时核对 job_id、求解器、时程和场文件，检查没有第二份作业。
 
 [第 27 步](p0-e06bl/index.html#E06BL-27) · [复测](p0-e06bl/verification.md)。MCP 巡览验证完成后的作业编号。代理记录单次提交，另将日志、时程和场文件与服务端逐字节比较。
+
+**异常退出后检查作业（E06BM）**
+
+> 我已在作业管理器恢复原作业。请只读调用 cae_session_get 和 cae_model_read，核对 Jobs 中服务器和 job_id 是否与我提供的记录一致，是否只有一条对应作业。查不到时请提示我检查原工程和恢复监控入口，不要再次提交。
+
+[第 29 步](p0-e06bm/index.html#E06BM-29) · [复测](p0-e06bm/verification.md)。桌面端恢复记录和重新连接后，由独立 MCP 验证模型和编号。MCP 不直接读取本机回执。
+
 
 
 

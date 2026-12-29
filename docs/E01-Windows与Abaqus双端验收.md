@@ -293,6 +293,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 252 | [E06BJ 复测](p0-e06bj/verification.md) · [00:00.00～02:07.35](p0-e06bj/index.html#E06BJ-01) | Windows 运行 cae_ui_e06_log_pages，验证 CaseNeedle 前后跳转和大小写、警告及失败页。有测试队列时设置 GMP_E06_LIMS，运行 cae_ui_e06_live_progress 并记录作业号。Abaqus 对照本地作业监控的查找、标签提示与更新行为，单列远端文件可见性差异。 |
 | 253 | [E06BK 复测](p0-e06bk/verification.md) · [00:00.00～01:41.15](p0-e06bk/index.html#E06BK-01) | Windows 设置 GMP_E06_LIMS，运行 cae_ui_e06_log_reconnect。确认初始行仍在，重连后编号相同，结束时共 13 行，末行为第三步第四个增量。Abaqus 提交长作业，关闭再打开监控，核对历史行和步时间，单列 LIMS 的断开与快照扩展。 |
 | 254 | [E06BL 复测](p0-e06bl/verification.md) · [00:00.00～02:12.80](p0-e06bl/index.html#E06BL-01) | Windows 本机编译版按复测说明运行 tests/e06_offline_monitor.py。免安装版在独立测试队列按实录手工复查，未注入断线的部分留待核实。核对离线记录、重新连接、恢复下载及仅一次提交。Abaqus 关闭再打开模型数据库，对照求解继续与监控更新范围，单列 LIMS 离线扩展。 |
+| 255 | [E06BM 复测](p0-e06bm/verification.md) · [00:00.00～02:13.80](p0-e06bm/index.html#E06BM-01) | Windows 在单独的测试工程向测试队列提交，记录作业编号。仅结束本次测试客户端，重开原工程，核对恢复监控、取消、重连、单次提交与保存后不再提示。Abaqus 退出并重开数据库，核对远端继续计算与原监控停止刷新。单列 LIMS 扩展。 |
 
 ## 3　交付记录
 
@@ -300,4 +301,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～254 逐行复制 | | | | 待验 |
+| 01～255 逐行复制 | | | | 待验 |

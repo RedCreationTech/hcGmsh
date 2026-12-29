@@ -42,11 +42,15 @@ public:
   // A local monitor snapshot is not a solver log. Bind it to this job,
   // keep the raw window separate from the compact history, and reject torn
   // files before replacing the last known progress.
-  QString saveMonitor(const QDir &folder, const QString &id) const {
+  static QString monitorPath(const QDir &folder, const QString &id) {
     static const QRegularExpression safeId("^[A-Za-z0-9_-]{1,120}$");
-    if (!safeId.match(id).hasMatch() || window.isEmpty() || visible().isEmpty())
+    return safeId.match(id).hasMatch() ? folder.filePath("gmp-monitor-" + id + ".log") : QString();
+  }
+
+  QString saveMonitor(const QDir &folder, const QString &id) const {
+    const auto path = monitorPath(folder, id);
+    if (path.isEmpty() || window.isEmpty() || visible().isEmpty())
       return {};
-    const auto path = folder.filePath("gmp-monitor-" + id + ".log");
     QSaveFile file(path);
     const auto history = prefix.toUtf8(), tail = visible().toUtf8();
     const auto header = "GMP-ISE monitor " + id.toUtf8() + "\n" +

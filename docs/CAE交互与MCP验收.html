@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bl/E06BL.mp4">E06BL　断网期间保留作业进度与恢复下载</a><small><a href="p0-e06bl/index.html" aria-label="E06BL 分章播放">分章播放</a></small></span><span><a href="p0-e06bk/E06BK.mp4">E06BK　远端日志滚动与监控重连</a><small><a href="p0-e06bk/index.html" aria-label="E06BK 分章播放">分章播放</a></small></span><span><a href="p0-e06bj/E06BJ.mp4">E06BJ　长日志查找与远端作业实时监控</a><small><a href="p0-e06bj/index.html" aria-label="E06BJ 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bm/E06BM.mp4">E06BM　客户端异常退出后找回未保存的作业</a><small><a href="p0-e06bm/index.html" aria-label="E06BM 分章播放">分章播放</a></small></span><span><a href="p0-e06bl/E06BL.mp4">E06BL　断网期间保留作业进度与恢复下载</a><small><a href="p0-e06bl/index.html" aria-label="E06BL 分章播放">分章播放</a></small></span><span><a href="p0-e06bk/E06BK.mp4">E06BK　远端日志滚动与监控重连</a><small><a href="p0-e06bk/index.html" aria-label="E06BK 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 260 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06bl/index.html">E06 作业与结果 · 64 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 937 行本机通过、待双端复核和签收。E01 手册按操作整理了 254 项复测。
+E02～E07 共 261 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06bm/index.html">E06 作业与结果 · 65 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 944 行本机通过、待双端复核和签收。E01 手册按操作整理了 255 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1334,6 +1334,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06bl/verification.md">E06BL 复测</a> · <a href="p0-e06bl/index.html#E06BL-01">00:00.00～02:12.80</a></td>
 <td>Windows 本机编译版按复测说明运行 tests/e06_offline_monitor.py。免安装版在独立测试队列按实录手工复查，未注入断线的部分留待核实。核对离线记录、重新连接、恢复下载及仅一次提交。Abaqus 关闭再打开模型数据库，对照求解继续与监控更新范围，单列 LIMS 离线扩展。</td>
 </tr>
+<tr>
+<td>255</td>
+<td><a href="p0-e06bm/verification.md">E06BM 复测</a> · <a href="p0-e06bm/index.html#E06BM-01">00:00.00～02:13.80</a></td>
+<td>Windows 在单独的测试工程向测试队列提交，记录作业编号。仅结束本次测试客户端，重开原工程，核对恢复监控、取消、重连、单次提交与保存后不再提示。Abaqus 退出并重开数据库，核对远端继续计算与原监控停止刷新。单列 LIMS 扩展。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1350,7 +1355,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～254 逐行复制</td>
+<td>01～255 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2152,7 +2157,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06bk/E06BK.mp4">整片播放</a>　<a href="p0-e06bk/timeline.json">时间索引</a></small></article><article><span>E06BL</span><h2>断网期间保留作业进度与恢复下载</h2>
         <small>1 章　·　27 段　·　约 02:13</small>
         <p>运行中断网，离线保存重开工程，并按原编号补齐监控。最终日志下载中断后再取结果，核对二十四个增量、支座反力与 MCP 读回。</p><a href="p0-e06bl/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06bl/E06BL.mp4">整片播放</a>　<a href="p0-e06bl/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06bl/E06BL.mp4">整片播放</a>　<a href="p0-e06bl/timeline.json">时间索引</a></small></article><article><span>E06BM</span><h2>客户端异常退出后找回未保存的作业</h2>
+        <small>2 章　·　29 段　·　约 02:14</small>
+        <p>取得作业编号后强制结束测试客户端，新进程离线恢复记录，按原编号重连，核对增量、提交次数、结果与 MCP。</p><a href="p0-e06bm/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06bm/E06BM.mp4">整片播放</a>　<a href="p0-e06bm/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3369,6 +3377,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>E06</td>
 <td><a href="p0-e06bl/index.html">E06BL 实录</a> · <a href="p0-e06bl/verification.md">复测</a></td>
 <td>断网中保存与重开工程，保留进度及诊断。恢复连接后补齐增量，最终日志下载中断后按原编号重新取回。</td>
+</tr>
+<tr>
+<td>E06</td>
+<td><a href="p0-e06bm/index.html">E06BM 实录</a> · <a href="p0-e06bm/verification.md">复测</a></td>
+<td>未保存作业时强制退出测试客户端，新进程从本机回执恢复并按原编号重连，核对仅提交一次。</td>
 </tr>
 <tr>
 <td>E05</td>
@@ -4738,6 +4751,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm">作业监控</a></td>
 <td>监控中断与求解状态分离，关闭模型后服务端继续运行。</td>
 <td><a href="p0-e06bl/verification.md">E06BL</a> 已验 LIMS 离线缓存与中断下载恢复，双端、服务重启待验</td>
+</tr>
+<tr>
+<td>A180</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm">作业监控</a></td>
+<td>退出客户端后求解可继续，原监控停止更新。</td>
+<td><a href="p0-e06bm/verification.md">E06BM</a> 已验 LIMS 扩展的本机回执、离线恢复与原编号重连，双端待验</td>
 </tr>
 </tbody>
 </table>
