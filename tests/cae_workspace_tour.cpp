@@ -202,7 +202,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "diagonal_tie",
                               "contact_pairs",
                               "friction_slide",
-                              "shared_contact"}[scenario],
+                              "shared_contact",
+                              "pressure_friction"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -234,7 +235,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 132   ? "E05AO"
+      qInfo().noquote() << (scenario == 133   ? "E05AP"
+                            : scenario == 132 ? "E05AO"
                             : scenario == 131 ? "E05AN"
                             : scenario == 130 ? "E05AM"
                             : scenario == 129 ? "E05AL"
@@ -458,7 +460,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  const bool sharedContact = scenario == 132;
+  const bool pressureFriction = scenario == 133;
+  const bool sharedContact = scenario == 132 || pressureFriction;
   QString sharedId;
   const bool frictionSlide = scenario == 131 || sharedContact;
   const bool contactPairs = scenario == 130 || frictionSlide;
@@ -20831,15 +20834,20 @@ $EndElements
       if (frictionSlide) {
         add("Functions", "Travel",
             {{"type", "PiecewiseLinear"},
-             {"x", "0 1 8 9"},
-             {"y", "0 -0.004 -0.004 0"}});
+             {"x", pressureFriction ? "0 1 4 5 6 7 8 9" : "0 1 8 9"},
+             {"y", pressureFriction
+                       ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0"
+                       : "0 -0.004 -0.004 0"}});
         add("Functions", "Slide",
             {{"type", "PiecewiseLinear"},
              {"x", "0 1 2 3 4 5 6 7 8 9"},
-             {"y", sharedContact ? "0 0 0.00015 0.0006 0.003 0.0028 0.002 "
-                                   "-0.0008 -0.0023 -0.0023"
-                                 : "0 0 0.00015 0.001 0.003 0.0028 0.002 0.001 "
-                                   "0.0003 0.0003"}});
+             {"y", pressureFriction ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 "
+                                      "-0.0008 -0.003 -0.001"
+                   : sharedContact
+                       ? "0 0 0.00015 0.0006 0.003 0.0028 0.002 "
+                         "-0.0008 -0.0023 -0.0023"
+                       : "0 0 0.00015 0.001 0.003 0.0028 0.002 0.001 "
+                         "0.0003 0.0003"}});
       } else if (contactPairs)
         add("Functions", "Travel",
             {{"type", "PiecewiseLinear"}, {"x", "0 2 4"}, {"y", "0 -0.004 0"}});
@@ -21035,22 +21043,91 @@ $EndElements
                     table()->item(0, 0)->text() == "Steel",
                 "delete copy");
           button("caeClose");
-          mark("重开 PairB，核对 Steel 和 0.2");
+          if (pressureFriction) {
+            mark("编辑 Steel，切向行为选拉格朗日乘子");
+            button("caeInteractionProperties");
+            button("caeEdit");
+            select("caeLaw", 3);
+            wait(1200);
+            mark("勾选使用接触压力相关数据");
+            auto toggle = get("caePressureDependent");
+            click(toggle, {9, toggle->height() / 2});
+            auto grid = [&] {
+              return qobject_cast<QTableWidget *>(get("caeFrictionTable"));
+            };
+            auto cell = [&](int r, int c) {
+              auto edit = qobject_cast<QLineEdit *>(grid()->cellWidget(r, c));
+              check(edit && edit->isVisible(), "pressure grid");
+              return edit;
+            };
+            auto put = [&](int r, int c, QString text) {
+              cell(r, c)->setFocus();
+              cell(r, c)->setText(text);
+              wait(330);
+            };
+            check(!grid()->isColumnHidden(1) &&
+                      grid()->horizontalHeaderItem(1)->text() == "接触压力",
+                  "pressure column");
+            wait(1900);
+            mark("系数填 0.1 和 0.18，试填重复压力");
+            put(0, 0, "0.1");
+            put(0, 1, "0");
+            put(1, 0, "0.18");
+            put(1, 1, "0");
+            button("caePropertyOK");
+            check(qobject_cast<QLabel *>(get("caePropertyMessage"))
+                          ->text()
+                          .contains("严格递增") &&
+                      cell(1, 0)->text() == "0.18",
+                  "invalid pressure preserves draft");
+            wait(1600);
+            mark("改为 1000，添加压力 2000 的第三行");
+            put(1, 1, "1000");
+            button("caeAddFrictionRow");
+            put(2, 0, "0.3");
+            put(2, 1, "2000");
+            check(!qobject_cast<QLabel *>(get("caePropertyMessage"))->text().contains("严格递增"),"clear stale pressure error");
+            wait(1550);
+            button("caePropertyOK");
+            check(table()->item(0, 2)->text().contains("3 行"),
+                  "table description");
+            mark("试删第三行，取消后重开检查原表");
+            button("caeEdit");
+            grid()->setCurrentCell(2, 0);
+            button("caeRemoveFrictionRow");
+            check(grid()->rowCount() == 2, "remove pressure point");
+            wait(1000);
+            button("caePropertyCancel");
+            button("caeEdit");
+            check(grid()->rowCount() == 3 && cell(2, 1)->text() == "2000" &&
+                      cell(0, 0)->text() == "0.1",
+                  "table rollback");
+            wait(1350);
+            button("caePropertyCancel");
+            button("caeClose");
+          }
+          const auto expectedLabel = pressureFriction ? "3 行" : "0.2";
+          mark(pressureFriction ? "重开 PairB，检查三行压力表"
+                                : "重开 PairB，核对 Steel 和 0.2");
           button("caeInteractions");
           button("caeEdit");
           check(qobject_cast<QComboBox *>(get("caeInteractionProperty"))
                             ->currentText() == "Steel" &&
                     qobject_cast<QPushButton *>(get("caeContactProperty"))
                         ->text()
-                        .contains("0.2"),
+                        .contains(expectedLabel),
                 "reopen link");
+          if (pressureFriction)
+            check(qobject_cast<QComboBox *>(get("caeFormulation"))
+                          ->currentIndex() == 2,
+                  "LM formulation");
           wait(1200);
           mark("试解除引用，取消后保持共享");
           select("caeInteractionProperty", 0);
           check(get("caeContactProperty")->isEnabled() &&
                     qobject_cast<QPushButton *>(get("caeContactProperty"))
                         ->text()
-                        .contains("0.2"),
+                        .contains(expectedLabel),
                 "unlink keeps effective law");
           wait(1100);
         } else {
@@ -21086,14 +21163,43 @@ $EndElements
         module(7);
         button("caeInteractions");
         auto deck = preview_input();
-        check(deck.errors.empty() &&
-                  deck.text.count("normalize_penalty = true") == 1 &&
-                  deck.text.count("normalize_penalty = false") == 1 &&
-                  deck.text.contains("primary = MainB") &&
-                  deck.text.contains("secondary = SecondaryB"),
-              "contact deck " + deck.errors.join(",") + deck.text);
-        if (frictionSlide)
-          check(deck.text.count("model = coulomb") == 2 &&
+        if (pressureFriction) {
+          check(deck.errors.empty() &&
+                    deck.text.count("function_friction = ") == 2 &&
+                    deck.text.count("type = LowerDBlockFromSidesetGenerator") ==
+                        4 &&
+                    deck.text.count(
+                        "type = TangentialMortarMechanicalContact") == 12 &&
+                    !deck.text.contains("[Contact]") &&
+                    !deck.text.contains("penalty =") &&
+                    !deck.text.contains("contact_property_id"),
+                "pressure deck " + deck.errors.join(",") + deck.text);
+          auto model = generator_input();
+          auto again = InputWorkflow::preview(model, deck.text, {});
+          check(again.errors.empty() &&
+                    again.text.count("function_friction = ") == 2,
+                "repeat deck");
+          for (auto &e : model.entries)
+            if (e.kind == "InteractionProperties") {
+              e.params["formulation"] = "penalty";
+              e.params.remove("friction_pressures");
+              e.params.remove("friction_coefficients");
+              e.params["friction_coefficient"] = "0.2";
+            }
+          auto back = InputWorkflow::preview(model, again.text, {});
+          check(back.errors.empty() && !back.text.contains("gmp_mortar_") &&
+                    back.text.count("friction_coefficient = 0.2") == 2,
+                "restore penalty " + back.errors.join(",") + back.text);
+        } else {
+          check(deck.errors.empty() &&
+                    deck.text.count("normalize_penalty = true") == 1 &&
+                    deck.text.count("normalize_penalty = false") == 1 &&
+                    deck.text.contains("primary = MainB") &&
+                    deck.text.contains("secondary = SecondaryB"),
+                "contact deck " + deck.errors.join(",") + deck.text);
+          if (frictionSlide)
+            check(
+                deck.text.count("model = coulomb") == 2 &&
                     deck.text.contains("friction_coefficient = 0.2") &&
                     (sharedContact
                          ? deck.text.count("friction_coefficient = 0.2") == 2 &&
@@ -21101,6 +21207,7 @@ $EndElements
                          : deck.text.contains("friction_coefficient = 0.35")) &&
                     deck.text.contains("function = Slide"),
                 "friction deck");
+        }
         wait(1100);
         button("caeClose");
       } else if (mixed) {
@@ -21813,11 +21920,16 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(sharedContact   ? "作业摘要显示两处 Steel 与独立罚刚度"
-             : frictionSlide ? "核对两组摩擦系数和罚刚度"
-                             : "核对主从面、罚刚度与两种归一化设置");
+        mark(pressureFriction ? "作业摘要显示两组压力相关摩擦"
+             : sharedContact  ? "作业摘要显示两处 Steel 与独立罚刚度"
+             : frictionSlide  ? "核对两组摩擦系数和罚刚度"
+                              : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
-        if (sharedContact)
+        if (pressureFriction)
+          check(summary.count("Steel") == 2 && summary.count("压力相关") == 2 &&
+                    !summary.contains("罚刚度"),
+                summary);
+        else if (sharedContact)
           check(summary.count("Steel") == 2 && summary.count("μ = 0.2") == 2,
                 summary);
         else if (frictionSlide)
@@ -21825,7 +21937,8 @@ $EndElements
                 summary);
         check(summary.contains("MainA → SecondaryA") &&
                   summary.contains("MainB → SecondaryB") &&
-                  summary.contains("按面积") && summary.contains("逐节点"),
+                  (pressureFriction ||
+                   (summary.contains("按面积") && summary.contains("逐节点"))),
               summary);
         wait(2200);
       }
@@ -21898,7 +22011,9 @@ $EndElements
                   (frictionSlide ? 10 : 5),
               "contact frames");
         auto field = qobject_cast<QComboBox *>(get("caePrimaryField"));
-        int pressure = field->findData("P:contact_pressure");
+        const QString pressureField =
+            pressureFriction ? "P:gmp_mortar_1_n" : "P:contact_pressure";
+        int pressure = field->findData(pressureField);
         check(pressure >= 0, "pressure field");
         field->setCurrentIndex(pressure);
         field->activated(pressure);
@@ -21907,6 +22022,15 @@ $EndElements
           select("caeFrame", 1);
           choose("caeCurve", "FixedA_reaction_z");
           wait(1500);
+          if (pressureFriction) {
+            mark("切到第二对法向乘子，比较预压力");
+            const int second = field->findData("P:gmp_mortar_2_n");
+            check(second >= 0, "second pressure field");
+            field->setCurrentIndex(second);
+            field->activated(second);
+            choose("caeCurve", "FixedB_reaction_z");
+            wait(1650);
+          }
           mark("第二秒，切换切向反力与水平位移");
           int x = field->findData("P:disp_");
           check(x >= 0, "horizontal field");
@@ -21941,14 +22065,19 @@ $EndElements
                   "friction histories");
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
-            const double expected = sharedContact ? (frame == 3   ? -74.906367
-                                                     : frame == 4 ? -296.587576
-                                                     : frame == 7 ? 99.668024
-                                                                  : 296.675441)
-                                    : frame == 3  ? -124.843945
-                                    : frame == 4  ? -296.587576
-                                    : frame == 7  ? 75.728837
-                                                  : 40.491182;
+            const double expected =
+                pressureFriction ? (frame == 3   ? -56.25
+                                    : frame == 4 ? -357.592877
+                                    : frame == 7 ? 37.152493
+                                                 : 279.222315)
+                : sharedContact  ? (frame == 3   ? -74.906367
+                                    : frame == 4 ? -296.587576
+                                    : frame == 7 ? 99.668024
+                                                 : 296.675441)
+                : frame == 3     ? -124.843945
+                : frame == 4     ? -296.587576
+                : frame == 7     ? 75.728837
+                                 : 40.491182;
             check(value.endsWith(QString("time = %1").arg(frame)) &&
                       std::abs(value.section(" = ", 1, 1)
                                    .section(' ', 0, 0)
@@ -21961,8 +22090,7 @@ $EndElements
           field->activated(pressure);
           select("caeFrame", 9);
           wait(1750);
-          check(field->currentData() == "P:contact_pressure",
-                "unload pressure");
+          check(field->currentData() == pressureField, "unload pressure");
         } else {
           for (int frame : {1, 2, 3, 4}) {
             mark(QStringList{"", "第一秒，PairA 闭合",
@@ -21991,15 +22119,20 @@ $EndElements
           request["kind"] = "InteractionProperties";
           auto props =
               native_model_rpc("cae_model_read", request)["objects"].toArray();
+          auto def = props.first().toObject()["params"].toObject();
           check(props.size() == 1 &&
                     props.first().toObject()["name"] == "Steel" &&
                     props.first().toObject()["object_id"].toString() ==
                         sharedId &&
-                    props.first()
-                            .toObject()["params"]
-                            .toObject()["friction_coefficient"]
-                            .toVariant()
-                            .toDouble() == .2,
+                    (pressureFriction
+                         ? (def["friction_pressures"] == "0 1000 2000" &&
+                            def["friction_coefficients"] == "0.1 0.18 0.3" &&
+                            !def.contains("friction_coefficient"))
+                         : props.first()
+                                   .toObject()["params"]
+                                   .toObject()["friction_coefficient"]
+                                   .toVariant()
+                                   .toDouble() == .2),
                 "MCP shared property");
         }
         request["kind"] = "Interactions";
@@ -22014,6 +22147,17 @@ $EndElements
             check(p["contact_property_id"].toString() == sharedId &&
                       p["contact_property_name"] == "Steel",
                   "MCP reference");
+          if (pressureFriction) {
+            check(p["primary"] == "Main" + key &&
+                      p["secondary"] == "Secondary" + key &&
+                      p["formulation"] == "mortar" && p["model"] == "coulomb" &&
+                      p["friction_pressures"] == "0 1000 2000" &&
+                      p["friction_coefficients"] == "0.1 0.18 0.3" &&
+                      !p.contains("penalty") &&
+                      !p.contains("friction_coefficient"),
+                  "MCP pressure pair " + key);
+            continue;
+          }
           check(
               p["primary"] == "Main" + key &&
                   p["secondary"] == "Secondary" + key &&
@@ -22026,6 +22170,12 @@ $EndElements
                   p.contains("normalize_penalty") &&
                   p["normalize_penalty"].toBool() == (key == "A"),
               "MCP pair " + key);
+        }
+        if (pressureFriction) {
+          qInfo("E05AP PASS pressure table, invalid order, edit cancellation, "
+                "reopen, export cleanup, two LM pairs, ten frames and MCP");
+          qInfo("cae_ui_e05_pressure_friction PASS");
+          return;
         }
         if (sharedContact) {
           qInfo("E05AO PASS shared property ID, two users, copy, rename, "

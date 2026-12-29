@@ -160,6 +160,40 @@ void test_project_schema(TestContext& test) {
   if (!test.failures)
     qInfo("E05AO PASS named contact schema, invalid references, dormant settings and suppressed updates");
 
+  QVariantMap tabular{{"type", "ContactProperty"},
+                      {"model", "coulomb"},
+                      {"formulation", "mortar"},
+                      {"friction_pressures", "0 1000 2000"},
+                      {"friction_coefficients", "0.1 0.18 0.3"}};
+  props[prop.id].params = tabular;
+  pair = {{"contact_property_id", prop.id},
+          {"penalty", "1e8"},
+          {"friction_coefficient", "0.8"},
+          {"tangential_tolerance", "0.01"}};
+  test.expect(resolve(pair, props) && !pair.contains("friction_coefficient") &&
+                  !pair.contains("penalty") &&
+                  !pair.contains("tangential_tolerance") &&
+                  frictionExpression(pair).count("min(") == 2,
+              "project current pressure table");
+  for (QString bad :
+       {"0 0 2000", "2 1 0", "0 1", "-1 0 2", "0 NaN 3", "0 inf 3"}) {
+    auto draft = tabular;
+    draft["friction_pressures"] = bad;
+    test.expect(frictionExpression(draft).isEmpty(),
+                "reject invalid pressures or incomplete columns");
+  }
+  for (QString bad : {"0 -1 2", "0 nan 1", "0 1 inf", "0 1 2;quit"}) {
+    auto draft = tabular;
+    draft["friction_coefficients"] = bad;
+    test.expect(frictionExpression(draft).isEmpty(),
+                "reject invalid friction coefficients");
+  }
+  tabular["formulation"] = "penalty";
+  test.expect(frictionExpression(tabular).isEmpty(),
+              "no fallback to constant penalty");
+  if (!test.failures)
+    qInfo("E05AP PASS pressure table, projection, finite ranges, strict "
+          "ordering and no scalar fallback");
   const YAML::Node yaml = YAML::Load(R"(
 name: SI
 length: m

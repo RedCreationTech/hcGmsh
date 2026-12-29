@@ -90,6 +90,7 @@ class MooseInputGenerator {
     QStringList physics_headers;  // 与 physics_blocks 对齐
     QStringList physics_blocks;
     QString interactions;  // [Contact]
+    QString mortar_contact;  // Explicit pressure-dependent contact blocks
     QString tie_constraints;  // Generated [Constraints/gmp_tie_*] blocks
     QString aux_variables;
     QString aux_kernels;

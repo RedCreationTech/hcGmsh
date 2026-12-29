@@ -844,7 +844,7 @@ class CaeWorkspace : public QObject {
       pages[0]->setPlainText(out.loads + out.bcs + out.functions);
       pages[1]->setPlainText(out.times + out.aux_kernels + out.postprocessors +
                              out.outputs);
-      pages[2]->setPlainText(out.interactions);
+      pages[2]->setPlainText(out.interactions + out.mortar_contact);
       pages[3]->setPlainText(out.executioner);
       notice(out.errors.empty()
                  ? combined->isChecked()
@@ -3025,9 +3025,18 @@ class CaeWorkspace : public QObject {
     return false;
   }
   static TangentialBehavior propertyBehavior(const Data &p) {
+    auto column = [&](const char *key) {
+      return p.value(key).toString().simplified().split(' ',
+                                                        Qt::SkipEmptyParts);
+    };
+    auto coefficients = column("friction_coefficients");
     return {p.value("model") == "coulomb",
-            p.value("friction_coefficient", "0.15").toString(),
-            p.value("tangential_defined").toBool()};
+            p.value("friction_coefficient", coefficients.value(0, "0.15"))
+                .toString(),
+            p.value("tangential_defined").toBool(),
+            p.value("formulation") == "mortar",
+            column("friction_pressures"),
+            coefficients};
   }
   QStringList propertyUsers(const QString &key) const {
     QStringList users;
@@ -3067,10 +3076,10 @@ class CaeWorkspace : public QObject {
         Data params{{"type", "ContactProperty"},
                     {"tangential_defined", behavior.defined},
                     {"model", behavior.coulomb ? "coulomb" : "frictionless"},
-                    {"formulation",
-                     editor->penaltySelected() ? "penalty" : "kinematic"}};
-        if (behavior.coulomb)
-          params["friction_coefficient"] = behavior.coefficient;
+                    {"formulation", behavior.mortar             ? "mortar"
+                                    : editor->penaltySelected() ? "penalty"
+                                                                : "kinematic"}};
+        behavior.write(params);
         write(name, params);
       });
       editor->show();
@@ -3229,7 +3238,14 @@ class CaeWorkspace : public QObject {
     options->addRow("切向行为", property);
     auto mode =
         choice(options, "约束实施方法", "caeFormulation", {"运动学", "罚函数"});
-    mode->setCurrentIndex(local["formulation"] == "penalty");
+    mode->addItem("拉格朗日乘子");
+    // The LM method and its pressure table are selected together in Tangential
+    // Behavior.
+    qobject_cast<QStandardItemModel *>(mode->model())
+        ->item(2)
+        ->setEnabled(false);
+    mode->setCurrentIndex(behavior->mortar ? 2
+                                           : local["formulation"] == "penalty");
     auto localMode = std::make_shared<int>(mode->currentIndex());
     connect(mode, &QComboBox::currentIndexChanged, box, [=](int i) {
       if (mode->isEnabled())
@@ -3237,7 +3253,7 @@ class CaeWorkspace : public QObject {
     });
     auto displayProperty = [=] {
       bool linked = !constraint && !general() && selector->currentIndex() > 0;
-      mode->setEnabled(!linked);
+      mode->setEnabled(!linked && !behavior->mortar);
       property->setEnabled(!linked);
       property->setToolTip(linked ? "请在相互作用属性管理器中修改共享属性"
                                   : "编辑接触属性 · 力学 → 切向行为");
@@ -3250,7 +3266,9 @@ class CaeWorkspace : public QObject {
       if (contact::resolve(resolved,
                            contact::index(w->collect_model_entries()))) {
         property->setText(propertyBehavior(resolved).label());
-        mode->setCurrentIndex(resolved.value("formulation") == "penalty");
+        mode->setCurrentIndex(resolved.value("formulation") == "mortar"
+                                  ? 2
+                                  : resolved.value("formulation") == "penalty");
       } else
         property->setText("属性失效，请重新指定");
     };
@@ -3263,8 +3281,10 @@ class CaeWorkspace : public QObject {
       connect(editor, &QDialog::accepted, box, [=] {
         *behavior = editor->behavior();
         property->setText(behavior->label() + "…");
-        if (!general() && behavior->coulomb)
-          mode->setCurrentIndex(editor->penaltySelected() ? 1 : 0);
+        if (!general()) {
+          *localMode = behavior->mortar ? 2 : editor->penaltySelected() ? 1 : 0;
+          displayProperty();
+        }
       });
       editor->show();
     });
@@ -3343,10 +3363,10 @@ class CaeWorkspace : public QObject {
       options->setRowVisible(propertyRow, !constraint && !general());
       options->setRowVisible(property, !constraint);
       options->setRowVisible(mode, !constraint && !general());
-      options->setRowVisible(penalty,
-                             !constraint && !general() && mode->currentIndex());
-      options->setRowVisible(normalize,
-                             !constraint && !general() && mode->currentIndex());
+      options->setRowVisible(penalty, !constraint && !general() &&
+                                          mode->currentIndex() == 1);
+      options->setRowVisible(normalize, !constraint && !general() &&
+                                            mode->currentIndex() == 1);
       options->setRowVisible(slide, !constraint && !general());
       options->setRowVisible(definition, !constraint && !general() &&
                                              slide->currentIndex());
@@ -3359,7 +3379,8 @@ class CaeWorkspace : public QObject {
                                  : "切向容差");
       options->setRowVisible(tolMode, constraint);
       options->setRowVisible(
-          tolerance, !general() && (!constraint || tolMode->currentIndex()));
+          tolerance, !general() && (constraint ? tolMode->currentIndex() != 0
+                                               : mode->currentIndex() != 2));
       options->setRowVisible(method, constraint && !embedded());
       options->setRowVisible(adjust, constraint && !embedded());
       detect->setText(embedded() ? "检查内嵌节点与宿主" : "查找邻近从面");
@@ -3658,6 +3679,10 @@ class CaeWorkspace : public QObject {
         return ok && std::isfinite(v) && (positive ? v > 0 : v >= 0);
       };
       if (general()) {
+        if (behavior->mortar) {
+          notice("通用接触不支持拉格朗日摩擦，请重新选择切向行为");
+          return;
+        }
         if (!behavior->valid()) {
           notice("摩擦系数必须是非负数");
           return;
@@ -3676,7 +3701,9 @@ class CaeWorkspace : public QObject {
                 stepId(step->currentText()));
         return;
       }
-      if ((!constraint || tolMode->currentIndex()) && !valid(tolerance)) {
+      if ((constraint ? tolMode->currentIndex() != 0
+                      : mode->currentIndex() != 2) &&
+          !valid(tolerance)) {
         notice("容差必须是非负数");
         return;
       }
@@ -3725,8 +3752,7 @@ class CaeWorkspace : public QObject {
         notice("摩擦系数必须是非负数");
         return;
       }
-      if ((mode->currentIndex() || selector->currentIndex() > 0) &&
-          !valid(penalty, true)) {
+      if (mode->currentIndex() == 1 && !valid(penalty, true)) {
         notice("罚刚度必须为正数");
         return;
       }
@@ -3755,15 +3781,25 @@ class CaeWorkspace : public QObject {
       }
       patch["type"] = "Contact";
       patch["sliding"] = slide->currentIndex() ? QVariant("small") : QVariant();
-      patch["formulation"] = mode->currentIndex() ? "penalty" : "kinematic";
+      patch["formulation"] = behavior->mortar       ? "mortar"
+                             : mode->currentIndex() ? "penalty"
+                                                    : "kinematic";
       patch["model"] = behavior->coulomb ? "coulomb" : "frictionless";
       patch["tangential_tolerance"] = tolerance->text();
-      patch["friction_coefficient"] =
-          behavior->coulomb ? QVariant(behavior->coefficient) : QVariant();
+      for (auto key : {"friction_coefficient", "friction_pressures",
+                       "friction_coefficients"})
+        patch[key] = QVariant();
+      if (link.isEmpty()) {
+        Data law;
+        behavior->write(law);
+        patch.insert(law);
+        if (behavior->mortar)
+          patch["tangential_tolerance"] = QVariant();
+      }
       patch["penalty"] =
-          mode->currentIndex() ? QVariant(penalty->text()) : QVariant();
+          mode->currentIndex() == 1 ? QVariant(penalty->text()) : QVariant();
       patch["normalize_penalty"] =
-          mode->currentIndex()
+          mode->currentIndex() == 1
               ? QVariant(normalize->isChecked() ? "true" : "false")
               : QVariant();
       patch["contact_property_id"] =
@@ -3771,7 +3807,9 @@ class CaeWorkspace : public QObject {
       if (!link.isEmpty()) {
         for (auto key : {"model", "formulation", "friction_coefficient"})
           patch[key] = QVariant();
-        patch["penalty"] = penalty->text();
+        patch["penalty"] = mode->currentIndex() == 1
+                               ? penalty->text()
+                               : p.value("penalty", "1e12").toString();
         patch["normalize_penalty"] = normalize->isChecked() ? "true" : "false";
       }
       storeAt(k, old, n, base, patch, stepId(step->currentText()));
@@ -3977,7 +4015,11 @@ class CaeWorkspace : public QObject {
         method = QString("罚刚度 %1 · %2")
                      .arg(active.value("penalty").toString(), scale);
       }
-      if (active.value("model") == "coulomb")
+      if (active.value("formulation") == "mortar")
+        method = "拉格朗日乘子";
+      if (contact::hasTable(active))
+        method += " · " + propertyBehavior(active).label();
+      else if (active.value("model") == "coulomb")
         method += " · μ = " + active.value("friction_coefficient").toString();
       if (!ref.isEmpty())
         method = properties.value(ref).name + " · " + method;

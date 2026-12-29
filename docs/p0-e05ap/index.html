@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AP · 按接触压力插值的摩擦系数 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AP</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AP · 按接触压力插值的摩擦系数</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AP.mp4", "sha256": "d240effad128b01619edcbd3e54d15db4d3c69bec2afbbc6fd89b5d6097e97ca", "groups": [{"id": "pressure_friction", "title": "压力相关摩擦与往复滑移", "start": 0.0}], "rows": [{"id": "E05AP-01", "group": "pressure_friction", "title": "打开相互作用管理器，新建表面与表面接触", "start": 0.0, "end": 2.4}, {"id": "E05AP-02", "group": "pressure_friction", "title": "命名 PairA，创建步选 Initial", "start": 2.4, "end": 4.8}, {"id": "E05AP-03", "group": "pressure_friction", "title": "主面选择下方实体顶面 MainA", "start": 4.8, "end": 7.2}, {"id": "E05AP-04", "group": "pressure_friction", "title": "从面选择上方实体底面 SecondaryA", "start": 7.2, "end": 9.6}, {"id": "E05AP-05", "group": "pressure_friction", "title": "在接触编辑器中新建接触属性 Grip", "start": 9.6, "end": 13.25}, {"id": "E05AP-06", "group": "pressure_friction", "title": "从力学菜单设置切向行为，罚函数系数 0.15", "start": 13.25, "end": 19.25}, {"id": "E05AP-07", "group": "pressure_friction", "title": "核对引用，保留本对罚刚度与容差", "start": 19.25, "end": 21.65}, {"id": "E05AP-08", "group": "pressure_friction", "title": "按节点分摊面积归一化罚刚度", "start": 21.65, "end": 24.05}, {"id": "E05AP-09", "group": "pressure_friction", "title": "创建第二对接触 PairB", "start": 24.05, "end": 26.45}, {"id": "E05AP-10", "group": "pressure_friction", "title": "先复选第一对主从面", "start": 26.45, "end": 29.0}, {"id": "E05AP-11", "group": "pressure_friction", "title": "拒绝重复的主从面，保留编辑内容", "start": 29.0, "end": 31.4}, {"id": "E05AP-12", "group": "pressure_friction", "title": "改选 MainB 与 SecondaryB", "start": 31.4, "end": 33.8}, {"id": "E05AP-13", "group": "pressure_friction", "title": "第二对直接选择已有属性 Grip", "start": 33.8, "end": 36.2}, {"id": "E05AP-14", "group": "pressure_friction", "title": "核对第二对独立罚刚度", "start": 36.2, "end": 38.6}, {"id": "E05AP-15", "group": "pressure_friction", "title": "取消面积归一化，逐节点施加罚刚度", "start": 38.6, "end": 42.0}, {"id": "E05AP-16", "group": "pressure_friction", "title": "相互作用属性管理器显示两处引用", "start": 42.0, "end": 44.4}, {"id": "E05AP-17", "group": "pressure_friction", "title": "删除被引用属性，提示两对名称", "start": 44.4, "end": 47.5}, {"id": "E05AP-18", "group": "pressure_friction", "title": "试改并删除切向行为，取消后保留 0.15", "start": 47.5, "end": 52.5}, {"id": "E05AP-19", "group": "pressure_friction", "title": "将 Grip 重命名为 Steel，保留引用", "start": 52.5, "end": 55.9}, {"id": "E05AP-20", "group": "pressure_friction", "title": "一次编辑，将两对摩擦系数更新为 0.2", "start": 55.9, "end": 59.5}, {"id": "E05AP-21", "group": "pressure_friction", "title": "复制为 Spare，确认副本没有引用", "start": 59.5, "end": 64.9}, {"id": "E05AP-22", "group": "pressure_friction", "title": "编辑 Steel，切向行为选拉格朗日乘子", "start": 64.9, "end": 68.3}, {"id": "E05AP-23", "group": "pressure_friction", "title": "勾选使用接触压力相关数据", "start": 68.3, "end": 70.8}, {"id": "E05AP-24", "group": "pressure_friction", "title": "系数填 0.1 和 0.18，试填重复压力", "start": 70.8, "end": 74.5}, {"id": "E05AP-25", "group": "pressure_friction", "title": "改为 1000，添加压力 2000 的第三行", "start": 74.5, "end": 78.7}, {"id": "E05AP-26", "group": "pressure_friction", "title": "试删第三行，取消后重开检查原表", "start": 78.7, "end": 86.1}, {"id": "E05AP-27", "group": "pressure_friction", "title": "重开 PairB，检查三行压力表", "start": 86.1, "end": 88.7}, {"id": "E05AP-28", "group": "pressure_friction", "title": "试解除引用，取消后保持共享", "start": 88.7, "end": 91.7}, {"id": "E05AP-29", "group": "pressure_friction", "title": "保存并重开，校验两处属性引用", "start": 91.7, "end": 95.75}, {"id": "E05AP-30", "group": "pressure_friction", "title": "创建完整分析作业，指定求解程序", "start": 95.75, "end": 98.15}, {"id": "E05AP-31", "group": "pressure_friction", "title": "作业摘要显示两组压力相关摩擦", "start": 98.15, "end": 101.5}, {"id": "E05AP-32", "group": "pressure_friction", "title": "提交预压、往复滑移与卸载作业", "start": 101.5, "end": 110.0}, {"id": "E05AP-33", "group": "pressure_friction", "title": "查看九个增量及初始帧", "start": 110.0, "end": 112.55}, {"id": "E05AP-34", "group": "pressure_friction", "title": "第一秒，两对接触同时预压", "start": 112.55, "end": 115.4}, {"id": "E05AP-35", "group": "pressure_friction", "title": "切到第二对法向乘子，比较预压力", "start": 115.4, "end": 117.8}, {"id": "E05AP-36", "group": "pressure_friction", "title": "第二秒，切换切向反力与水平位移", "start": 117.8, "end": 120.7}, {"id": "E05AP-37", "group": "pressure_friction", "title": "第三秒，两对接触仍粘着", "start": 120.7, "end": 123.15}, {"id": "E05AP-38", "group": "pressure_friction", "title": "第四秒，达到摩擦极限并滑移", "start": 123.15, "end": 125.6}, {"id": "E05AP-39", "group": "pressure_friction", "title": "第七秒，B 已反向滑移，A 仍粘着", "start": 125.6, "end": 128.7}, {"id": "E05AP-40", "group": "pressure_friction", "title": "第八秒，两对均反向滑移", "start": 128.7, "end": 131.8}, {"id": "E05AP-41", "group": "pressure_friction", "title": "第九秒，法向卸载后接触压力归零", "start": 131.8, "end": 136.2}, {"id": "E05AP-42", "group": "pressure_friction", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 136.2, "end": 140.65}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "8f5bf9e0a9ce1dda115838d63fd581b5d68c29a1b24256d233f299c93d31610a", "cues": [[0.1, 1.94, "打开相互作用管理器"], [2.5, 4.44, "第一对，在初始步创建"], [4.9, 6.7, "先选下方实体顶面"], [7.3, 9.01, "再选上方实体底面"], [9.7, 11.96, "点击加号，新建接触属性"], [13.35, 17.45, "力学菜单选择切向行为，罚函数系数填零点一五"], [19.35, 21.2, "保留本对独立的罚刚度"], [21.75, 23.37, "按节点面积归一化"], [24.15, 25.64, "创建第二对接触"], [26.55, 28.21, "重复选择第一对面"], [29.1, 30.64, "重复定义被拦截"], [31.5, 33.14, "改选第二组主从面"], [33.9, 35.77, "复用第一对的接触属性"], [36.3, 38.07, "核对第二组罚刚度"], [38.7, 40.18, "取消面积归一化"], [42.1, 44.36, "属性管理器显示两处引用"], [44.5, 46.96, "删除被拦截，列出两对名称"], [47.6, 51.02, "试改并删除切向行为，取消后保留原值"], [52.6, 54.72, "重命名，两个引用都保留"], [56.0, 58.94, "修改一次，两对同步更新为零点二"], [59.6, 62.85, "复制后，检查引用数为零，再删除副本"], [65.0, 66.65, "改选拉格朗日乘子"], [68.4, 70.11, "启用压力相关数据"], [70.9, 72.9, "压力重复，原值保留"], [74.6, 76.72, "修正压力，再加第三行"], [78.8, 81.32, "试删一行，取消后检查原表"], [86.2, 88.3, "重开第二对，核对属性"], [88.8, 90.33, "解除引用后取消"], [91.8, 94.14, "保存重开，检查两对接触"], [95.85, 97.56, "创建完整分析作业"], [98.25, 100.25, "确认两组都使用压力表"], [101.6, 103.22, "提交往复滑移作业"], [110.1, 111.52, "查看十帧结果"], [112.65, 114.07, "第一秒同时预压"], [115.5, 117.04, "比较第二组预压力"], [117.9, 119.48, "橙点跟随当前帧"], [120.8, 122.27, "第三秒仍然粘着"], [123.25, 124.78, "第四秒开始滑移"], [125.7, 127.22, "第二组反向滑移"], [128.8, 130.37, "两组都反向滑移"], [131.9, 133.9, "卸载，接触压力归零"], [136.3, 138.55, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"pressure_friction": "<h1 id=\"e05ap--按接触压力插值的摩擦系数\">E05AP · 按接触压力插值的摩擦系数<\/h1>\n<p><a href=\"index.html\">分段实录<\/a> · <a href=\"bar.msh\">网格<\/a> · <a href=\"model.i\">输入<\/a> · <a href=\"field.e\">场数据<\/a> · <a href=\"history.csv\">支座反力<\/a> · <a href=\"solver.txt\">求解摘要<\/a> · <a href=\"checks.txt\">定向记录<\/a><\/p>\n<p>两个独立的接触面对共用 Steel。A 和 B 的初始间隙分别为 0.001 和 0.003。两组顶面执行同一段位移历史，间隙不同使接触压力不同。用这个差别检查求解器是否在每个增量、每个接触节点按实际压力查表。<\/p>\n<h2 id=\"逐步复测\">逐步复测<\/h2>\n<table>\n<thead>\n<tr>\n<th>录像<\/th>\n<th>操作<\/th>\n<th>观察点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05AP-01\">01～08<\/a><\/td>\n<td>在相互作用模块创建 PairA，选 MainA、SecondaryA。在属性选择框旁创建 Grip，力学 → 切向行为 → 罚函数，系数填 0.15。<\/td>\n<td>检查初始罚刚度和面积归一化。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-09\">09～15<\/a><\/td>\n<td>创建 PairB，试选同一对面，再改选 MainB、SecondaryB，复用 Grip。<\/td>\n<td>重复面被拦截，修改后可保存，管理器显示两处引用。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-16\">16～21<\/a><\/td>\n<td>尝试删除被引用的属性，取消修改。改名为 Steel，系数改成 0.2，复制后删除副本。<\/td>\n<td>两处引用仍指向同一属性。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-22\">22～25<\/a><\/td>\n<td>编辑 Steel，摩擦公式选拉格朗日乘子，在摩擦系数页勾选使用接触压力相关数据。第一列填 0.1、0.18，第二列先填 0、0，确定。将第二行压力改成 1000，添加第三行 0.3、2000。<\/td>\n<td>重复压力不关闭编辑器，输入保留。修正后旧错误消失，三行可保存。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-26\">26～29<\/a><\/td>\n<td>试删第三行再取消，重开属性和 PairB，试解除引用后取消，保存重开工程。<\/td>\n<td>表格和引用不变。输入预览生成两套独立的法向及切向乘子。另在内存副本检查切回常系数时旧块清理。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-30\">30～32<\/a><\/td>\n<td>新建作业，检查摘要后提交。<\/td>\n<td>两对均显示 Steel 和三行压力相关数据，罚刚度不参与本次求解。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-33\">33～41<\/a><\/td>\n<td>看两组法向乘子，切换水平位移和支座反力。逐帧比较预压、滑移、回程及卸载。<\/td>\n<td>初始帧和 9 个增量共 10 帧。B 先反向滑移。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AP-42\">42<\/a><\/td>\n<td>启动独立 MCP 进程，检查工具、会话和对象版本。<\/td>\n<td>巡览随后读取命名属性和两对接触，核对引用 ID、压力列与系数列。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"如何判断是否按压力查表\">如何判断是否按压力查表<\/h2>\n<p>在仓库根目录用已安装 NumPy、netCDF4 的 Python 运行 <code>python3 tests/verify_pressure_friction.py<\/code>。在 0、1000、2000 三点指定系数 0.1、0.18、0.3。区间内线性插值，区间外沿用端点值。下面是界面实际导出的输入经 hc_moose-opt 求解的结果，压力及比值为每组四个从面节点的均值。<\/p>\n<table>\n<thead>\n<tr>\n<th>接触对<\/th>\n<th style=\"text-align: right;\">4 秒压力<\/th>\n<th style=\"text-align: right;\">4 秒切向合量 / 法向乘子<\/th>\n<th style=\"text-align: right;\">8 秒压力<\/th>\n<th style=\"text-align: right;\">8 秒切向合量 / 法向乘子<\/th>\n<th style=\"text-align: right;\">反向滑移起点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>A<\/td>\n<td style=\"text-align: right;\">1500.367522<\/td>\n<td style=\"text-align: right;\">0.24004410<\/td>\n<td style=\"text-align: right;\">1300.248969<\/td>\n<td style=\"text-align: right;\">0.21602988<\/td>\n<td style=\"text-align: right;\">8 秒<\/td>\n<\/tr>\n<tr>\n<td>B<\/td>\n<td style=\"text-align: right;\">501.209734<\/td>\n<td style=\"text-align: right;\">0.14009678<\/td>\n<td style=\"text-align: right;\">300.600910<\/td>\n<td style=\"text-align: right;\">0.12404807<\/td>\n<td style=\"text-align: right;\">6 秒<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>脚本独立地对每个从面节点使用线性插值，检查局部切向两分量的合量除以压力是否满足库仑界限。滑动帧与插值的允许绝对差为 2×10⁻⁷，粘着帧应低于滑动极限。再用相对位移和切向乘子变号判定往复方向，校核四层节点力与 CSV 支座反力、初始和末帧卸载。仅看支座水平反力变号会把 A 的反向滑移提前一帧。<\/p>\n<h2 id=\"对标和限制\">对标和限制<\/h2>\n<p>对照 <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm\">Abaqus 摩擦行为<\/a> 的切向行为、压力相关数据及库仑界限。HC 使用 <a href=\"https://mooseframework.inl.gov/docs/doxygen/modules/ComputeFrictionalForceLMMechanicalContact_8h_source.html\">MOOSE 摩擦接触乘子约束<\/a> 的当前接触压力。默认乘子缩放 c 与 c_t 均为 1e6。此值和求解设置只在随附算例中验证。<\/p>\n<p>已测 macOS 客户端经 SSH 调用 138 节点，三维小应变、各向同性、两个独立平面接触对。未验证 Windows 和 Abaqus 双端实机、LIMS 调度、共享面、不同步切换、曲面、其他网格尺度和表外压力工况。压力表只支持 HC 拉格朗日乘子方式。压力相关罚函数、速率、温度、场变量依赖与各向异性仍待实现。MCP 只读核对，不含属性写入。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

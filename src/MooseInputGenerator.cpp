@@ -289,6 +289,104 @@ QString build_loads_block(const EntryView& items) {
   return blocks;
 }
 
+// The Contact action only supports a constant coefficient. Explicit LM
+// objects evaluate the friction function at the current contact pressure.
+void buildMortarContact(const MooseInputGenerator::Input &input,
+                        const EntryView &items,
+                        MooseInputGenerator::Output &out) {
+  QString previous = "file";
+  int serial = 0;
+  QSet<QString> used;
+  for (const auto *pair : items) {
+    const auto &p = pair->params;
+    if (p.value("formulation") != "mortar")
+      continue;
+    if (!serial &&
+        (input.application_profile_id != "hc_moose-opt" ||
+         input.mesh_snapshot.mesh_dim != 3 || input.mesh_path.isEmpty() ||
+         input.displacements.simplified() != "disp_x disp_y disp_z" ||
+         !out.interactions.isEmpty() || !input.mixed_order.blocks.isEmpty() ||
+         !input.mixed_order.tie.isEmpty())) {
+      out.errors << "拉格朗日摩擦需要 HC "
+                    "三维实体和三向位移，不能混用其他接触、绑定或混阶。";
+      return;
+    }
+    const auto mu = contact::frictionExpression(p);
+    if (mu.isEmpty()) {
+      out.errors << pair->name + " · 摩擦系数或压力表无效";
+      return;
+    }
+    const QString prefix = QString("gmp_mortar_%1_").arg(++serial);
+    for (const auto &name : {"primary", "secondary"}) {
+      const auto side = p.value(name).toString().trimmed();
+      if (side.isEmpty() || used.contains(side) ||
+          side.contains(QRegularExpression(R"([\s'\[\]#])"))) {
+        out.errors << pair->name + " · 拉格朗日摩擦需为每对接触指定独立主从面";
+        return;
+      }
+      used.insert(side);
+      const QString block =
+          prefix + (QString(name) == "primary" ? "main" : "secondary");
+      out.mortar_contact +=
+          QString("[Mesh/%1]\n  type = LowerDBlockFromSidesetGenerator\n"
+                  "  input = %2\n  sidesets = %3\n  new_block_name = %1\n[]\n")
+              .arg(block, previous, side);
+      previous = block;
+    }
+    out.mortar_contact += QString("[Functions/%1mu]\n  type = ParsedFunction\n "
+                                  " expression = '%2'\n[]\n")
+                              .arg(prefix, mu);
+    const QString common =
+        QString("  primary_boundary = %1\n  secondary_boundary = %2\n"
+                "  primary_subdomain = %3main\n  secondary_subdomain = "
+                "%3secondary\n")
+            .arg(p.value("primary").toString(), p.value("secondary").toString(),
+                 prefix);
+    const QString disp =
+        "  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n";
+    const QString components[] = {"n", "t1", "t2"};
+    for (const auto &part : components)
+      out.mortar_contact += QString("[Variables/%1%2]\n  block = %1secondary\n "
+                                    " use_dual = true\n[]\n")
+                                .arg(prefix, part);
+    out.mortar_contact +=
+        QString(
+            "[UserObjects/%1vel]\n  type = LMWeightedVelocitiesUserObject\n"
+            "%2  lm_variable_normal = %1n\n  lm_variable_tangential_one = "
+            "%1t1\n"
+            "  lm_variable_tangential_two = %1t2\n  secondary_variable = "
+            "disp_x\n%3[]\n"
+            "[Constraints/%1law]\n  type = "
+            "ComputeFrictionalForceLMMechanicalContact\n"
+            "%2  variable = %1n\n%3  use_displaced_mesh = true\n  "
+            "function_friction = %1mu\n"
+            "  c = 1e6\n  c_t = 1e6\n  friction_lm = %1t1\n  friction_lm_dir = "
+            "%1t2\n"
+            "  weighted_gap_uo = %1vel\n  weighted_velocities_uo = %1vel\n[]\n")
+            .arg(prefix, common, disp);
+    for (const auto &part : components) {
+      const bool normal = part == "n";
+      for (QString axis : {"x", "y", "z"})
+        out.mortar_contact +=
+            QString(
+                "[Constraints/%1%2%3]\n  type = %4MortarMechanicalContact\n"
+                "%5  variable = %1%2\n  secondary_variable = disp_%3\n  "
+                "component = %3\n"
+                "  use_displaced_mesh = true\n  compute_lm_residuals = false\n"
+                "  weighted_%6_uo = %1vel\n%7[]\n")
+                .arg(prefix, part, axis, normal ? "Normal" : "Tangential",
+                     common, normal ? "gap" : "velocities",
+                     part == "t2" ? "  direction = direction_2\n" : "");
+    }
+    out.generation_report += pair->name + " · 接触压力 " + prefix +
+                             "n · 切向乘子 " + prefix + "t1 / " + prefix +
+                             "t2\n";
+  }
+  if (serial && !out.executioner.contains("[Preconditioning/"))
+    out.executioner +=
+        "\n[Preconditioning/smp]\n  type = SMP\n  full = true\n[]\n";
+}
+
 QString build_interactions_block(const EntryView& items) {
   if (items.isEmpty()) {
     return QString();
@@ -301,7 +399,8 @@ QString build_interactions_block(const EntryView& items) {
       "penalty",          "normalize_penalty"};
   for (const auto* child : items) {
     const QVariantMap params = child->params;
-    if (params.value("type").toString() != "Contact") {
+    if (params.value("type").toString() != "Contact" ||
+        params.value("formulation") == "mortar") {
       continue;
     }
     if (out.isEmpty()) {
@@ -1830,7 +1929,11 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
                               " 重复";
           contactPairs.insert(pair, e.name);
         }
-        if (p.value("model") == "coulomb") {
+        if (contact::hasTable(p) || p.value("formulation") == "mortar") {
+          if (contact::frictionExpression(p).isEmpty())
+            out.errors
+                << e.name + " · 压力须非负且严格递增，摩擦系数须非负，至少两行";
+        } else if (p.value("model") == "coulomb") {
           bool ok = false;
           const double mu =
               p.value("friction_coefficient").toString().toDouble(&ok);
@@ -2077,6 +2180,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
       vector_postprocessors, "VectorPostprocessors", "LineValueSampler", {});
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
+  buildMortarContact(input, interactions, out);
   if (split)
     out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
   if (!out.tie_constraints.isEmpty()) {

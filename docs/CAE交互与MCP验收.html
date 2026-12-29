@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ao/E05AO.mp4">E05AO　共享接触属性与往复滑移</a><small><a href="p0-e05ao/index.html" aria-label="E05AO 分章播放">分章播放</a></small></span><span><a href="p0-e05an/E05AN.mp4">E05AN　库仑摩擦、滑移与切向反力反向</a><small><a href="p0-e05an/index.html" aria-label="E05AN 分章播放">分章播放</a></small></span><span><a href="p0-e05am/E05AM.mp4">E05AM　两对接触的压缩、卸载和分离</a><small><a href="p0-e05am/index.html" aria-label="E05AM 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ap/E05AP.mp4">E05AP　压力相关摩擦与往复滑移</a><small><a href="p0-e05ap/index.html" aria-label="E05AP 分章播放">分章播放</a></small></span><span><a href="p0-e05ao/E05AO.mp4">E05AO　共享接触属性与往复滑移</a><small><a href="p0-e05ao/index.html" aria-label="E05AO 分章播放">分章播放</a></small></span><span><a href="p0-e05an/E05AN.mp4">E05AN　库仑摩擦、滑移与切向反力反向</a><small><a href="p0-e05an/index.html" aria-label="E05AN 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 237 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05ao/index.html">E05 分析与载荷 · 41 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 758 行本机通过、待双端复核和签收。E01 手册按操作整理了 231 项复测。
+E02～E07 共 238 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05ap/index.html">E05 分析与载荷 · 42 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 766 行本机通过、待双端复核和签收。E01 手册按操作整理了 232 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1219,6 +1219,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ao/verification.md">E05AO 复测</a> · <a href="p0-e05ao/bar.msh">网格</a> · <a href="p0-e05ao/index.html#E05AO-01">00:00.00～01:56.80</a></td>
 <td>创建属性 Grip，第二对复用，尝试删除、修改切向行为后取消。改名 Steel，系数 0.15 改为 0.2，复制并删除副本。检查重开后两处引用、作业输入及 MCP。对齐有效刚度后核对第 4 秒同达摩擦极限，B、A 分别在第 7、8 秒反向滑移。记录双端差异。</td>
 </tr>
+<tr>
+<td>232</td>
+<td><a href="p0-e05ap/verification.md">E05AP 复测</a> · <a href="p0-e05ap/bar.msh">网格</a> · <a href="p0-e05ap/index.html#E05AP-01">00:00.00～02:20.65</a></td>
+<td>在第 231 项复用的 Steel 上选拉格朗日乘子，勾选接触压力依赖。系数 0.1、0.18、0.3 对应压力 0、1000、2000。试重复压力后修正，删行取消再重开。按输入文件对齐位移与间隙，比较第 4、8 秒各节点切向合量与压力的比值，记录反向滑动和卸载时刻及双端差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1235,7 +1240,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～231 逐行复制</td>
+<td>01～232 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1965,7 +1970,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05an/E05AN.mp4">整片播放</a>　<a href="p0-e05an/timeline.json">时间索引</a></small></article><article><span>E05AO</span><h2>共享接触属性与往复滑移</h2>
         <small>1 章　·　36 段　·　约 01:57</small>
         <p>在接触对中新建属性，复用、改名和修改，核对两对反向滑移的时刻。</p><a href="p0-e05ao/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05ao/E05AO.mp4">整片播放</a>　<a href="p0-e05ao/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05ao/E05AO.mp4">整片播放</a>　<a href="p0-e05ao/timeline.json">时间索引</a></small></article><article><span>E05AP</span><h2>压力相关摩擦与往复滑移</h2>
+        <small>1 章　·　42 段　·　约 02:21</small>
+        <p>给共用属性输入三行摩擦系数和接触压力，核对两对接触的插值与反向滑移。</p><a href="p0-e05ap/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05ap/E05AP.mp4">整片播放</a>　<a href="p0-e05ap/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3273,6 +3281,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ao/index.html">E05AO 实录</a> · <a href="p0-e05ao/verification.md">复测</a> · <a href="p0-e05ao/field.e">场数据</a> · <a href="p0-e05ao/history.csv">支座反力</a></td>
 <td>两对接触共享 Steel。已验属性创建、取消、改名、复制、引用保护、删除副本、保存重开、MCP 回读和十帧往复滑移。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05ap/index.html">E05AP 实录</a> · <a href="p0-e05ap/verification.md">复测</a> · <a href="p0-e05ap/field.e">场数据</a> · <a href="p0-e05ap/history.csv">支座反力</a></td>
+<td>已验拉格朗日乘子法的压力相关摩擦。两组不同压力，三行数据插值，改错与取消、保存重开、MCP、十帧往复滑移及卸载。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3336,7 +3349,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、变系数与各向异性摩擦、共享接触面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、共享接触面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4299,6 +4312,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>新建、选择及复用属性。编辑选项，检查两处引用和求解输入。</td>
 <td><a href="p0-e05ao/verification.md">E05AO</a> 两对共享常系数及往复滑移实算通过。热电、法向属性、共享面、跨步和双端待验</td>
 </tr>
+<tr>
+<td>A157</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm">摩擦系数对接触压力的依赖</a></td>
+<td>切向行为中勾选压力相关数据，输入摩擦系数及压力，验证局部滑动极限。</td>
+<td><a href="p0-e05ap/verification.md">E05AP</a> HC 拉格朗日乘子法两对三点插值实算通过。压力相关罚函数、其他依赖和双端待验</td>
+</tr>
 </tbody>
 </table>
 <h2 id="后续核验范围">后续核验范围</h2>
@@ -4321,6 +4340,50 @@ python3 -B tools/verify_cae_narration.py</code></pre>
 </ul>
 <h2 id="验收范围">验收范围</h2>
 <p>合成时比对视频流摘要、帧数和原章节，检查音轨时长及字幕数量。离线复核脚本读取总包，逐个检查文件摘要、字幕文本和时间，解码每条音轨并检查每个字幕区间有声音。上述检查不能替代对中英文混排、缩写和专有名词读音的人工听审。</p>
+<h2 id="b-站发布与本地留存">B 站发布与本地留存</h2>
+<p>每轮先保留本机正式成片，完成总包、字幕和配音核验，再把可公开的成片发布到同一个 <strong>GMP-ISE实录</strong> 系列。标题包含系列关键词，分段以功能命名。没有新版合集权限时，使用个人空间的系列自动收录。投稿前检查画面和功能说明，不公开客户私有模型、访问令牌或未定稿画面。请勿直接上传 ZIP、日志、测试数据或扫目录上传全部 MP4。</p>
+<h3 id="视频范围">视频范围</h3>
+<table>
+<thead>
+<tr>
+<th>专题</th>
+<th>内容</th>
+<th>素材</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01</td>
+<td>R14 至 R26、MCP 人工交接</td>
+<td>三卷总片，另含文件交换、多视口、桌面桥接三个专项</td>
+</tr>
+<tr>
+<td>02 至 07</td>
+<td>草图、装配、网格、载荷与接触、后处理、文件及 MCP 建模</td>
+<td>从打包脚本的卷名和操作说明生成每个分段</td>
+</tr>
+</tbody>
+</table>
+<p>新增正式演示时同步维护 <code>tools/package_cae_review.py</code> 的 <code>VOLUMES</code> 和分卷时间轴。新专题和总包附带演示在 <code>tools/cae_bilibili.py</code> 登记。总包任一 MP4 未编目、重复列入或摘要与原片不一致，程序会停止。新录制的有声验收片使用 AI 合成配音声明。只上传总包内有中文字幕和晓晓配音的成片。脚本用 ffprobe 检查中文 AAC 音轨的配音标记和中文 mov_text 字幕轨。总包外的建模与分析指南、早期自测、R01 至 R13 三份历史无声总片仅留本地。</p>
+<h3 id="本机操作">本机操作</h3>
+<p>在仓库根目录执行。仅生成清单无需登录。投稿使用 macOS、FFmpeg、<a href="https://github.com/jackwener/bilibili-cli/blob/main/SKILL.md">bilibili-cli</a> 及其随附的 <code>bilibili-api-python</code> 投稿库。当前验证过的版本分别为 0.6.2 和 17.4.2。命令行工具负责登录、账号识别和公开视频查询，投稿库负责多分段上传、稿件状态和系列回读。</p>
+<pre class="bash"><code>python3 -B tools/cae_bilibili.py
+python3 -B tests/cae_bilibili_queue.py
+bili status --yaml</code></pre>
+<p>登录失效时用 <code>bili login</code>。核对目标账号与本人空间的系列编号，将两个编号分别设为本地环境变量 <code>BILI_UID</code>、<code>BILI_SERIES</code>。不要把登录凭据写到仓库、聊天或命令行。脚本会核对账号、系列归属、名称及关键词。</p>
+<pre class="bash"><code>BILI_PY=&quot;$(uv tool dir)/bilibili-cli/bin/python&quot;
+# 只查审核和收录
+&quot;$BILI_PY&quot; -B tools/cae_bilibili.py --uid &quot;$BILI_UID&quot; --series &quot;$BILI_SERIES&quot; --check
+# 发布已核对的待发成片，若只发一个专题则把 --sync 改为对应的 --submit 02 等
+&quot;$BILI_PY&quot; -u -B tools/cae_bilibili.py --uid &quot;$BILI_UID&quot; --series &quot;$BILI_SERIES&quot; --sync</code></pre>
+<h3 id="进度与恢复">进度与恢复</h3>
+<ul>
+<li>打开 <code>~/Movies/GMP-ISE-Bilibili/视频清单.csv</code>，按功能查找本地原片、状态和对应分段链接。视频沿用仓库本地路径，只另存封面、清单和投稿回执。此目录不提交 Git，迁移电脑时请一并保留回执。</li>
+<li>同时仅运行一个队列。每个分段完成后记录文件回执，限速时先暂停。重新运行会从尚未上传的分段继续。已取得 BV 号的相同文件按 SHA-256 跳过，审核中也不重复投。</li>
+<li>若提交过程中失去响应，程序会保留提交中标记。先从创作中心按标题和分段核实结果。确认已有稿件时，补齐对应的 BV 号和稿件编号后再恢复队列。禁止直接清空回执重投。</li>
+<li>投稿完成后再执行 <code>--check</code>。仅在稿件已公开、分段编号与名称逐一匹配、且系列能查到稿件时记为“已公开并收录”。如果自动收录延迟，先等审核和空间更新，再从系列管理添加现有稿件。</li>
+<li>B 站转码后的字幕显示以播放器为准。需要可切换字幕、逐项验收和模型附件时，仍使用本机总包。</li>
+</ul>
 </details>
 <footer>复核记录保存在当前浏览器。迁移前请导出 JSON。历史附件中指向其他批次的原片与开发环境路径需回仓库查阅。手册链接需联网。<br>
 <a href="p0-mcp/README.md">MCP 用例原文</a>　<a href="MCP跨AI会话使用手册.md">跨会话配置</a>　

@@ -345,8 +345,12 @@ QStringList FieldContext::validate(const QString& kind,
       }
       const QString friction =
           params.value("friction_coefficient").toString().trimmed();
-      if (params.value("model").toString() == "coulomb" &&
-          friction.isEmpty()) {
+      if (contact::hasTable(params) ||
+          params.value("formulation") == "mortar") {
+        if (!hc || contact::frictionExpression(params).isEmpty())
+          missing << "invalid mortar friction law or pressure table";
+      } else if (params.value("model").toString() == "coulomb" &&
+                 friction.isEmpty()) {
         missing << "friction_coefficient";
       } else if (!friction.isEmpty()) {
         bool ok = false;

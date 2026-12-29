@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AP · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -579,6 +579,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 先用 cae_session_get 确认活动工程。在同一模型版本下分别用 cae_model_read 读取 kind 为 InteractionProperties 和 Interactions 的对象。核对 Steel 的 object_id 是否等于 PairA、PairB 的 contact_property_id。报告 contact_property_name、friction_coefficient、penalty 和 normalize_penalty。出现 contact_property_error 时列出失效引用，不要假定无摩擦。保持只读。
 
 本例两处系数均为 0.2，罚刚度均为 1e8，面积归一化分别开启和关闭。返回的系数按创建步解析，不能据此判断后续步或实际滑移。用 [实录](p0-e05ao/index.html#E05AO-36) 和 [十帧复算](p0-e05ao/verification.md) 分别核对接口与求解证据。沿用 54 项工具。
+
+**检查压力相关摩擦（E05AP）**
+
+> 用 cae_session_get 确认活动工程，再用 cae_model_read 分别读取 InteractionProperties、Interactions。核对两对接触都指向 Steel 的 object_id。报告 formulation、friction_pressures、friction_coefficients，按顺序配对两列，检查压力严格递增。不要写入模型。
+
+预期为 mortar、`0 1000 2000` 和 `0.1 0.18 0.3`，没有常数 friction_coefficient。已解析的接触对不应携带罚刚度。接口只能确认定义，实际压力和滑动请核对[十帧数据](p0-e05ap/verification.md)。[独立进程实录](p0-e05ap/index.html#E05AP-42)。
+
 
 
 

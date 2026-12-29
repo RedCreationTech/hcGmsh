@@ -30,6 +30,55 @@ inline bool references(const QVariantMap &pair, const QString &id) {
   return false;
 }
 
+// Columns are stored together so a step override cannot leave a scalar law
+// active alongside the pressure curve. No unparsed text reaches ParsedFunction.
+inline bool hasTable(const QVariantMap &p) {
+  return p.contains("friction_pressures") ||
+         p.contains("friction_coefficients");
+}
+
+inline QString frictionExpression(const QVariantMap &p) {
+  if (p.value("model") != "coulomb")
+    return {};
+  constexpr auto number = [](double v) { return QString::number(v, 'g', 17); };
+  bool ok = false;
+  if (!hasTable(p)) {
+    const double mu = p.value("friction_coefficient").toString().toDouble(&ok);
+    return ok && std::isfinite(mu) && mu >= 0. ? number(mu) : QString();
+  }
+  if (p.contains("friction_coefficient") || p.value("formulation") != "mortar")
+    return {};
+  auto column = [&](const char *key) {
+    return p.value(key).toString().simplified().split(' ', Qt::SkipEmptyParts);
+  };
+  const auto x = column("friction_pressures"),
+             y = column("friction_coefficients");
+  if (x.size() < 2 || x.size() != y.size())
+    return {};
+  QString expr;
+  double previous = 0., lastMu = 0.;
+  for (int i = 0; i < x.size(); ++i) {
+    const double pressure = x[i].toDouble(&ok);
+    if (!ok || !std::isfinite(pressure) || pressure < 0. ||
+        (i && pressure <= previous))
+      return {};
+    const double mu = y[i].toDouble(&ok);
+    if (!ok || !std::isfinite(mu) || mu < 0.)
+      return {};
+    // MOOSE passes local LM pressure in x. Clamp each ramp outside its
+    // interval, keeping the first/last coefficient beyond the data range.
+    if (i == 0)
+      expr = number(mu);
+    else
+      expr += QString("+(%1)*min(1,max(0,(x-%2)/%3))")
+                  .arg(number(mu - lastMu), number(previous),
+                       number(pressure - previous));
+    previous = pressure;
+    lastMu = mu;
+  }
+  return expr;
+}
+
 // Resolve on a copy *after* applying step overrides. Never send the UUID or
 // dormant penalty settings to the solver, or cache the law on linked pairs.
 inline bool resolve(QVariantMap &pair, const Properties &definitions) {
@@ -39,20 +88,23 @@ inline bool resolve(QVariantMap &pair, const Properties &definitions) {
   const auto p = definitions.value(id).params;
   const auto law = p.value("model").toString();
   const auto method = p.value("formulation").toString();
-  bool ok = false;
-  const double mu = p.value("friction_coefficient").toDouble(&ok);
   if (p.value("type") != "ContactProperty" ||
-      (method != "kinematic" && method != "penalty") ||
-      (law != "frictionless" &&
-       (law != "coulomb" || !ok || !std::isfinite(mu) || mu < 0.)))
+      (method != "kinematic" && method != "penalty" && method != "mortar") ||
+      (law == "frictionless" ? method == "mortar" || hasTable(p)
+                             : frictionExpression(p).isEmpty()))
     return false;
   pair.remove("contact_property_id");
   pair["model"] = law;
   pair["formulation"] = method;
-  if (law == "coulomb")
-    pair["friction_coefficient"] = p.value("friction_coefficient");
-  else
-    pair.remove("friction_coefficient");
+  for (auto key : {"friction_coefficient", "friction_pressures",
+                   "friction_coefficients"}) {
+    if (law == "coulomb" && p.contains(key))
+      pair[key] = p.value(key);
+    else
+      pair.remove(key);
+  }
+  if (method == "mortar")
+    pair.remove("tangential_tolerance");
   if (method != "penalty") {
     pair.remove("penalty");
     pair.remove("normalize_penalty");
