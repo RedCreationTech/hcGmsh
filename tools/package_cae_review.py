@@ -277,6 +277,7 @@ VOLUMES = [
     ("p0-e06bg", "E06BG", "连续恢复后按分析步对齐不同采样范围的时程", "双进程作业两次恢复后，比较左右支座不同时间段的反力，切换总时间与步时间、设置帧增量，检查空区间对已有曲线的影响。"),
     ("p0-e06bh", "E06BH", "检查点写入两次中断后核对分段时程的重算值", "写入第七号和第十一号检查点时中断。查看监控数据页，核对主输出和早晚段的重算时刻，验证原始数据、绘图和 MCP 读回。"),
     ("p0-e06bi", "E06BI", "作业监控中的多步时间、缩步重试与续算增量", "回放四步接触实算日志。核对失败重试、时间增量和两次恢复后的步内编号，切换历次日志并用 MCP 检查提交快照。"),
+    ("p0-e06bj", "E06BJ", "长日志查找与远端作业实时监控", "跨页搜索日志、检查警告和失败原因，随后提交三步作业，比较运行中可见的进度与下载后的完整记录。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -631,6 +632,7 @@ def build():
                   DOCS / "p0-e05bd/Balance.gmp.yaml", DOCS / "p0-e05bd/History.gmp.yaml",
                   DOCS / "p0-e05bd/.work/case/Balance/Balance.i",
                   ROOT / "src/CaeHistoryReplay.h", ROOT / "src/CaeJobProgress.h",
+                  ROOT / "src/CaeJobLog.h", ROOT / "src/CaeRemoteJob.h",
                   *(ROOT / "tests/fixtures/cae/monitor" / f"{name}.txt"
                     for name in ("full", "initial", "middle", "final")),
                   DOCS / "p0-e06bh/Balance.gmp.yaml", DOCS / "p0-e06bh/History.gmp.yaml",

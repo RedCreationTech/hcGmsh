@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BI · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -455,6 +455,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 在本轮日志回放会话中调用 cae_session_get 和 cae_model_read，只读查询 Jobs。对照 Balance-Full、Balance-Recovered，解析 step_times。列出四步起止时间、两份快照是否一致以及各自的 recoveries。根据提交快照核算总时间 12 秒对应的步号和步时间。将实读值与推算值分开标记。
 
 [第 14 步](p0-e06bi/index.html#E06BI-14) · [复测](p0-e06bi/verification.md)。本例四步的总时间区间依次为 0～4、4～8、8～11、11～12 秒。MCP 读回提交数据，缩步重试与逐次残差另对照求解日志和监控表。
+
+**核对长日志回放与远端实算（E06BJ）**
+
+> 分别在两次桌面巡览的当前会话中调用 cae_session_get 与 cae_model_read，只读查询 Jobs。第一章核对三份作业的 step_times 和 recoveries。第二章读出 Balance 的 job_id、status 和 solver_id，与监控中的作业编号、完成状态及求解器比对。不要重提作业。
+
+[第 15 步](p0-e06bj/index.html#E06BJ-15) · [第 34 步](p0-e06bj/index.html#E06BJ-34) · [复测](p0-e06bj/verification.md)。桌面巡览对照远端作业编号。日志分页和查找在监控窗口中完成。
+
 
 
 **按步核对变幅载荷（E05Q）**

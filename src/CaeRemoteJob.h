@@ -23,7 +23,7 @@ class CaeRemoteJob final : public QObject {
   using Report = std::function<void(QVariantMap, bool)>;
   Report report;
   int errors = 0;
-  bool done = false, cancelling = false;
+  bool done = false, cancelling = false, fetchingLog = false;
 
   void finish(QString state, QString reason = {}) {
     if (done)
@@ -95,7 +95,8 @@ public:
             });
     connect(&client, &SimClient::job_log_fetched, this,
             [this](bool ok, QString log, QString) {
-              if (ok)
+              fetchingLog = false;
+              if (ok && !done && finalState.isEmpty())
                 tail = log;
             });
     connect(&client, &SimClient::job_fetched, this,
@@ -141,7 +142,12 @@ public:
                     {{"status", state == "running" ? "Running" : "Submitted"},
                      {"state", state}},
                     false);
-                client.fetch_job_log(id);
+                // A slow request must not arrive after a newer one and
+                // roll progress backwards. Poll job status independently.
+                if (!fetchingLog) {
+                  fetchingLog = true;
+                  client.fetch_job_log(id, 2000);
+                }
               }
               QTimer::singleShot(750, this, [this] { poll(); });
             });

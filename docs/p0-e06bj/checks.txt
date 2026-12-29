@@ -1,0 +1,47 @@
+cae_ui_e06_log_pages
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 0
+E06BJ PASS paged bytes 1275460 15 attempts, wrap, case, reverse, warnings, failed tab, recovery and MCP
+cae_ui_e06_log_pages PASS
+cae_ui_e06_live_progress
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 26
+E06BJ PASS real queue "job_20261229_154409_87q7vm" live samples 5 6 increments 3 steps t=6 MCP
+cae_ui_e06_live_progress PASS
+E06BJ PASS stdio 2025-03-26 54 tools
+E06BJ PASS axis on draw, edit and revolve
+E06BJ PASS construction_line on draw and axis_entity_id on revolve
+E06BJ PASS keep_changes_for advertises failure details and exact IDs
+E06BJ PASS machining parent IDs advertised
+E06BJ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BJ PASS pitch, flip_pitch, normal_to_path optional
+E06BJ PASS optional shape Solid/Shell
+E06BJ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BJ PASS mixed face groups and shell area advertised
+E06BJ PASS optional allow_shell_split and shell_face_count
+E06BJ PASS stdio face identity, effective section and change map advertised
+E06BJ PASS stdio regeneration shell region list and migration map advertised
+E06BJ PASS shell conflict rule advertised
+E06BJ PASS reference axis, additional rotation and linked feature advertised
+E06BJ PASS pure shell query, normal and projected directions advertised
+E06BJ PASS curved shell reference samples, local axes and material_error advertised
+E06BJ PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BJ PASS three datum system types and defining axes advertised
+E06BJ PASS optional material_probe accepts 1 to 32 triples on read only
+E06BJ PASS shell datum link, system and varying reference axes advertised
+E06BJ PASS face-level polar contacts and segment endpoints advertised
+E06BJ PASS effective shell normal and original geometry advertised
+E06BJ PASS orphan shell metadata advertised
+E06BJ PASS M3D membrane metadata advertised
+E06BJ PASS mixed surfaces and solids metadata advertised
+E06BJ PASS section fields and source units advertised
+E06BJ PASS composite shell metadata advertised
+E06BJ PASS preintegration metadata advertised
+E06BJ PASS nodal thickness metadata advertised
+E06BJ PASS element thickness metadata advertised
+E06BJ PASS ply-specific thickness metadata advertised
+E06BJ PASS ply rotation metadata advertised
+E06BJ PASS named orientation metadata advertised
+E06BJ PASS polar orientation metadata advertised
+E06BJ PASS shared contact properties and reference metadata advertised
+E06BJ PASS paired pressure and friction columns advertised

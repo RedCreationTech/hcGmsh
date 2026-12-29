@@ -290,6 +290,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 249 | [E06BG 复测](p0-e06bg/verification.md) · [00:00.00～03:50.25](p0-e06bg/index.html#E06BG-01) | 在 Windows 核对两段反力各 9、4 点。Linux 按说明两次续算。Abaqus 使用同时间分段输出，结果 → 历史输出多选变量，先单选 Reverse，再加 Restore 并改用步时间。核对 1 秒偏移、帧增量 2 和无样本时的处理，单列 Restart 时间原点差异。 |
 | 250 | [E06BH 复测](p0-e06bh/verification.md) · [00:00.00～04:34.50](p0-e06bh/index.html#E06BH-01) | Windows 比对原始与结果 CSV。Linux 复现两次状态头中断，监控 → 数据核对每份重算时间，主输出 14 点，早段 9 点，晚段 4 点。Abaqus/Explicit 在提交页选择 Recover，核对同一时刻在续算后仅显示一次，Standard 单列 Restart 时间基准。记录两端差异。 |
 | 251 | [E06BI 复测](p0-e06bi/verification.md) · [00:00.00～00:38.50](p0-e06bi/index.html#E06BI-01) | Windows 运行 cae_ui_e06_job_progress，核对 4 秒末帧、7 秒重试至 6.5 秒、续算末行第 4 步第 1 增量，步时间 1 秒。Abaqus 打开接触作业监控，逐列核对失败尝试、步内增量和总时间，记录两端求解器字段差异。 |
+| 252 | [E06BJ 复测](p0-e06bj/verification.md) · [00:00.00～02:07.35](p0-e06bj/index.html#E06BJ-01) | Windows 运行 cae_ui_e06_log_pages，验证 CaseNeedle 前后跳转和大小写、警告及失败页。有测试队列时设置 GMP_E06_LIMS，运行 cae_ui_e06_live_progress 并记录作业号。Abaqus 对照本地作业监控的查找、标签提示与更新行为，单列远端文件可见性差异。 |
 
 ## 3　交付记录
 
@@ -297,4 +298,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～251 逐行复制 | | | | 待验 |
+| 01～252 逐行复制 | | | | 待验 |

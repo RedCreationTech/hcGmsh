@@ -71,6 +71,8 @@
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
+  const bool longJob = scenario == 153;
+  const bool liveJob = scenario == 154;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -222,7 +224,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_ramp",
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
-                              "history_ranges", "history_replay", "job_progress"}[scenario],
+                              "history_ranges", "history_replay", "job_progress",
+                              "log_pages", "live_progress"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -254,7 +257,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 152   ? "E06BI"
+      qInfo().noquote() << (longJob || liveJob ? "E06BJ"
+                          : scenario == 152   ? "E06BI"
                           : tornRanges       ? "E06BH"
                           : scenario == 150   ? "E06BG"
                           : repeatMesh        ? "E06BF"
@@ -1340,7 +1344,7 @@ $EndElements
       mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
       check(ok, "mesh fingerprint");
     }
-    if (contactPairs || mixed || scenario == 108 || scenario == 109) {
+    if (contactPairs || mixed || liveJob || scenario == 108 || scenario == 109) {
       check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &mesh_snapshot_),
             "read pressure mesh groups");
       mesh_snapshot_.mesh_path = mesh;
@@ -1433,7 +1437,7 @@ $EndElements
     wait();
   };
   module(contactPairs                                                    ? 7
-         : mixed || scenario == 43 || scenario == 108 || scenario == 109 ? 6
+         : mixed || scenario == 43 || liveJob || scenario == 108 || scenario == 109 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
                  scenario == 105 || scenario == 106 || meshCheckpoint
              ? 10
@@ -1470,10 +1474,21 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
-  if (scenario == 152) {
+  if (scenario == 152 || longJob) {
     const auto base = src + "monitor/";
     const auto sample = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06bh/";
     auto stageFile = [&](QString file, QString target) {
+      if (longJob) {
+        QFile in(base + file + ".txt"), out(dir + "/" + target);
+        check(in.open(QIODevice::ReadOnly) && out.open(QIODevice::WriteOnly), target);
+        const auto bytes = in.readAll();
+        const auto split = qMax(qsizetype(0), bytes.indexOf("Time Step 7,"));
+        const auto payload = "WARNING: 前段 CaseNeedle\r\n" + bytes.left(split) +
+            QByteArray("  linear iteration   -------------------  正在求解\n").repeated(23000) +
+            "warning: 后段 caseneedle\n" + bytes.mid(split) + "末尾标志\n";
+        check(payload.size() > 1048576 && out.write(payload) == payload.size(), "large log");
+        return;
+      }
       check(QFile::copy(base + file + ".txt", dir + "/" + target), "log " + file);
     };
     stageFile("full", "full.log");
@@ -1497,6 +1512,11 @@ $EndElements
                             {"log", dir + (recovered ? "/recover-2.log" : "/full.log")}}),
             name);
     }
+    if (longJob)
+      check(add_child_item(find_root_item("Jobs"), "Balance-Failed", "Jobs",
+                           {{"archived", true}, {"status", "Failed"}, {"job_id", "Balance-Failed"},
+                            {"step_times", frozen}, {"reason", "示例故障：中断求解"},
+                            {"log", dir + "/run.log"}}), "failed monitor");
     viewer_->set_mesh_file(dir + "/bar.msh");
     viewer_->apply_stage_view(4);
     viewer_->orbit_camera(-12, 5, 1.55);
@@ -1524,20 +1544,65 @@ $EndElements
     };
     check(table()->rowCount() == 15, "full attempts");
     focus(14, {"4", "1", "1", {}, "12", "1", "1"});
-    mark("回看第一步末帧，四秒整仍归第一步");
-    focus(4, {"1", "4", "1", {}, "4", "4", "1"});
-    mark("下一增量进入第二步，增量和步时间从一开始");
-    focus(5, {"2", "1", "1", {}, "5", "1", "1"});
-    mark("第二步第三个增量首次尝试未收敛，显示一 U");
-    focus(7, {"2", "3", "1U", "50", "7", "3", "1"});
-    mark("同一增量再次尝试，缩步到六点五秒");
-    focus(8, {"2", "3", "2", {}, "6.5", "2.5", "0.5"});
-    check(table()->item(8, 0)->toolTip() == "Reverse" &&
-              table()->item(8, 1)->toolTip().contains("7"), "solver index");
-    mark("第二步在第八秒结束，步时间为四秒");
-    focus(10, {"2", "5", "1", {}, "8", "4", "0.5"});
-    mark("第三步从第八秒起算，九秒处是第一个增量");
-    focus(11, {"3", "1", "1", {}, "9", "1", "1"});
+    if (longJob) {
+      auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+      auto view = qobject_cast<QPlainTextEdit *>(tabs->widget(0));
+      check(view && view->toPlainText().contains("末尾标志") &&
+                !view->toPlainText().contains("前段") && tabs->tabText(2).startsWith("!"),
+            "tail and warning indicator");
+      mark("在超过一兆的日志中，从末页回到首个匹配位置");
+      input("caeLogSearch", "CaseNeedle");
+      button("caeLogNext");
+      check(view->textCursor().selectedText() == "CaseNeedle" &&
+                get("caeLogPageNext")->isEnabled() && !get("caeLogPageBack")->isEnabled(),
+            "wrap to first page");
+      mark("下一页和上一页按完整行切换，中文保持完整");
+      button("caeLogPageNext");
+      check(!view->toPlainText().contains(QChar::ReplacementCharacter) &&
+                view->toPlainText().contains("正在求解"), "utf8");
+      button("caeLogPageBack");
+      button("caeLogNext");
+      mark("默认忽略大小写，下一处命中末页的小写词");
+      button("caeLogNext");
+      check(view->textCursor().selectedText() == "caseneedle", "next lower");
+      mark("向前查找，返回首段的大写词");
+      button("caeLogPrevious");
+      check(view->textCursor().selectedText() == "CaseNeedle", "previous upper");
+      mark("勾选区分大小写，跳过末页的小写词");
+      auto c = get("caeLogCase");
+      click(c, {8, c->height() / 2});
+      button("caeLogNext");
+      check(view->textCursor().selectedText() == "CaseNeedle", "case");
+      mark("警告页同时列出首尾两段的警告");
+      click(tabs->tabBar(), tabs->tabBar()->tabRect(2).center());
+      auto warnings = qobject_cast<QPlainTextEdit *>(tabs->widget(2))->toPlainText();
+      check(warnings.contains("前段") && warnings.contains("后段"), "warnings");
+      wait(1200);
+      mark("切换失败作业，自动定位到错误页");
+      button("caeBack");
+      pick("Balance-Failed");
+      button("caeMonitorJob");
+      tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+      check(tabs->currentIndex() == 1 && tabs->tabText(1).startsWith("!") &&
+                qobject_cast<QPlainTextEdit *>(tabs->widget(1))->toPlainText().contains("中断求解"),
+            "failure reason");
+      wait(1200);
+    } else {
+      mark("回看第一步末帧，四秒整仍归第一步");
+      focus(4, {"1", "4", "1", {}, "4", "4", "1"});
+      mark("下一增量进入第二步，增量和步时间从一开始");
+      focus(5, {"2", "1", "1", {}, "5", "1", "1"});
+      mark("第二步第三个增量首次尝试未收敛，显示一 U");
+      focus(7, {"2", "3", "1U", "50", "7", "3", "1"});
+      mark("同一增量再次尝试，缩步到六点五秒");
+      focus(8, {"2", "3", "2", {}, "6.5", "2.5", "0.5"});
+      check(table()->item(8, 0)->toolTip() == "Reverse" &&
+                table()->item(8, 1)->toolTip().contains("7"), "solver index");
+      mark("第二步在第八秒结束，步时间为四秒");
+      focus(10, {"2", "5", "1", {}, "8", "4", "0.5"});
+      mark("第三步从第八秒起算，九秒处是第一个增量");
+      focus(11, {"3", "1", "1", {}, "9", "1", "1"});
+    }
     mark("切换到恢复两次的作业，打开最后一次续算的监控");
     button("caeBack");
     pick("Balance-Recovered");
@@ -1561,7 +1626,7 @@ $EndElements
     wait(1050);
     button("caeBack");
     button("caeClose");
-    mark("启动独立 MCP，核对两个作业的四步快照与恢复次数");
+    mark("启动独立 MCP，核对作业的四步快照与恢复次数");
     QString reason;
     check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason), reason);
     auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
@@ -1570,15 +1635,21 @@ $EndElements
     auto request = scope();
     request["kind"] = "Jobs";
     const auto jobs = native_model_rpc("cae_model_read", request)["objects"].toArray();
-    check(jobs.size() == 2, "MCP job count");
+    check(jobs.size() == (longJob ? 3 : 2), "MCP job count");
     for (const auto &value : jobs) {
       const auto job = value.toObject();
       const auto p = job["params"].toObject();
       check(p["step_times"].toString() == frozen &&
-                p["recoveries"].toVariant().toInt() == (job["name"] == "Balance-Full" ? 0 : 2),
+                p["recoveries"].toVariant().toInt() == (job["name"] == "Balance-Recovered" ? 2 : 0),
             "MCP archived timeline");
     }
     button("caeClose");
+    if (longJob) {
+      qInfo() << "E06BJ PASS paged bytes" << QFileInfo(dir + "/full.log").size()
+              << "15 attempts, wrap, case, reverse, warnings, failed tab, recovery and MCP";
+      qInfo("cae_ui_e06_log_pages PASS");
+      return;
+    }
     qInfo("E06BI PASS full 15 attempts, cutback 1U/2, resumed 3 increments, snapshots and MCP");
     qInfo("cae_ui_e06_job_progress PASS");
     return;
@@ -20295,7 +20366,7 @@ $EndElements
   }
   if (!contactPairs && scenario >= 10 && scenario != 43 && scenario != 97 &&
       scenario != 104 && scenario != 105 && scenario != 106 &&
-      !meshCheckpoint && !mixed && scenario != 108 && scenario != 109) {
+      !meshCheckpoint && !mixed && !liveJob && scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -20923,7 +20994,7 @@ $EndElements
       });
       button(key);
     };
-    if (scenario == 108 || mixed || contactPairs) {
+    if (liveJob || scenario == 108 || mixed || contactPairs) {
       const auto solver =
           qEnvironmentVariable(nodeTie      ? "GMP_E05_NODE_TIE_SOLVER"
                                : tieSets    ? "GMP_E05_TIE_SETS_SOLVER"
@@ -20932,7 +21003,7 @@ $EndElements
                                : tied       ? "GMP_E05_TIE_SOLVER"
                                : mixed      ? "GMP_E05_MIXED_SOLVER"
                                             : "GMP_E05_SOLVER");
-      check(QFileInfo(solver).isExecutable(), "missing test solver");
+      check(liveJob || QFileInfo(solver).isExecutable(), "missing test solver");
       set_active_app_profile("hc_moose-opt", false);
       const auto project = dir + "/Balance.gmp.yaml";
       auto add = [&](QString kind, QString name, QVariantMap p) {
@@ -23706,7 +23777,17 @@ $EndElements
                 "adjust summary");
         wait(1300);
       }
-      input("caeExec", solver);
+      if (liveJob) {
+        mark("选择 LIMS 队列，检查远端求解服务");
+        select("caeTarget", 1);
+        input("caeServer", qEnvironmentVariable("GMP_E06_LIMS"));
+        button("queueCheck");
+        until([&] { return get("queueCheck")->isEnabled(); }, "check queue");
+        check(qobject_cast<QLabel *>(get("queueStatus"))->toolTip().contains("hc_moose-opt"),
+              "solver roster");
+        wait(1050);
+      } else
+        input("caeExec", solver);
       QString mpiArgs = "Outputs/checkpoint=true Mesh/parallel_type=DISTRIBUTED";
       if (historyRanges) {
         mark("主输出保留全程，左支座到七点五秒，右支座从第九秒开始");
@@ -23727,6 +23808,55 @@ $EndElements
         wait(1300);
       }
       button("caeOK");
+      if (liveJob) {
+        mark("提交三步作业，查看队列分配的作业编号");
+        button("caeSubmit");
+        QSet<QString> samples;
+        until([&] {
+          const auto state = params("Jobs")["status"].toString();
+          if (state == "Running" && table()->rowCount() > 0) {
+            const auto time = text(table()->rowCount() - 1, 4);
+            if (time.toDouble() > 0 && time.toDouble() < 6 && !samples.contains(time)) {
+              check(qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("2000"),
+                    "live tail label");
+              if (samples.isEmpty())
+                mark("求解中实时刷新，日志页标明最近两千行");
+              qInfo() << "E06BJ Running" << time;
+              samples.insert(time);
+            }
+          }
+          return state == "Completed" || state == "Failed" || state == "Disconnected" ||
+                 state == "Terminated";
+        }, "queue timeout");
+        const auto job = params("Jobs");
+        const auto id = job["job_id"].toString();
+        qInfo() << "E06BJ remote" << id << job["status"] << job["reason"] << job["solver_id"];
+        check(job["status"] == "Completed" && !id.isEmpty() &&
+                  job["solver_id"] == "hc_moose-opt", "remote completion");
+        wait(850);
+        mark("结果下载完成，核对第三步末尾总时间六秒");
+        const int last = table()->rowCount() - 1;
+        // hc_moose reports the initial state before the six solved increments.
+        check(last == 6 && text(0, 1) == "0" && text(0, 4) == "0" &&
+                  text(last, 0) == "3" && text(last, 1) == "2" &&
+                  text(last, 4).toDouble() == 6 && text(last, 5).toDouble() == 2 &&
+                  text(last, 7) != "—" && samples.size() >= 2 &&
+                  !qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("2000"),
+              QString("final progress %1 samples %2").arg(last + 1).arg(samples.size()));
+        for (int i = 1; i <= last; ++i)
+          check(text(i, 0).toInt() == (i + 1) / 2 && text(i, 1).toInt() == (i - 1) % 2 + 1 &&
+                    text(i, 4).toDouble() == i && text(i, 5).toDouble() == (i - 1) % 2 + 1 &&
+                    text(i, 6).toDouble() == 1, "step and increment " + QString::number(i));
+        cell(last, 0);
+        wait(1500);
+        button("caeBack");
+        button("caeClose");
+        bridge();
+        qInfo() << "E06BJ PASS real queue" << id << "live samples" << samples.size()
+                << "6 increments 3 steps t=6 MCP";
+        qInfo("cae_ui_e06_live_progress PASS");
+        return;
+      }
       mark(pressureCycle ? "先完成双进程连续分析，保存完整结果作为对照"
            : frictionSlide  ? "提交预压、往复滑移与卸载作业"
            : contactPairs ? "提交压缩和卸载作业，监控求解"

@@ -6,6 +6,7 @@
 #include "CaeHistoryReplay.h"
 #include "CaeInterchange.h"
 #include "CaeJobProgress.h"
+#include "CaeJobLog.h"
 #include "CaeLoadNodes.h"
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
@@ -5476,16 +5477,22 @@ class CaeWorkspace : public QObject {
     auto tabs = new QTabWidget;
     tabs->setObjectName("caeMonitor");
     l->addWidget(tabs);
+    using LogView = gmp::monitor::LogView;
     auto page = [=](QString key, QString value = {}) {
-      auto t = new QPlainTextEdit(value);
+      auto t = new LogView;
+      t->setPlainText(value);
       t->setReadOnly(true);
-      t->setFixedHeight(200);
+      t->setFixedHeight(157);
       tabs->addTab(t, key);
       return t;
     };
     auto log = page("日志"), errors = page("错误"), warnings = page("警告");
     auto input = p["input"].toString(), mesh = p["mesh"].toString();
-    page("输入文件", input + "\n" + readText(input));
+    auto inputPage = page("输入文件");
+    inputPage->load(input, false);
+    inputPage->setToolTip(input);
+    LogView *previousLog = nullptr;
+    QComboBox *attemptsBox = nullptr;
     QStringList histories;
     const auto extra = history::additionalOutputs(p);
     for (auto it = extra.cbegin(); it != extra.cend(); ++it)
@@ -5514,10 +5521,10 @@ class CaeWorkspace : public QObject {
       const auto dir = QFileInfo(input).absoluteDir();
       auto historyTab = new QWidget;
       auto layout = new QVBoxLayout(historyTab);
-      auto attemptsBox = new QComboBox;
+      attemptsBox = new QComboBox;
       attemptsBox->setObjectName("caePreviousAttempts");
       layout->addWidget(attemptsBox);
-      auto previousLog = new QPlainTextEdit;
+      previousLog = new LogView;
       previousLog->setObjectName("caePreviousLog");
       previousLog->setReadOnly(true);
       layout->addWidget(previousLog);
@@ -5534,24 +5541,68 @@ class CaeWorkspace : public QObject {
         attemptsBox->addItem(QString("第 %1 次恢复 · %2").arg(it.key()).arg(it.value()), it.value());
       for (int i = 0; i < attemptsBox->count(); ++i) {
         const QFileInfo file(dir, attemptsBox->itemData(i).toString());
-        if (file.isFile() && !file.isSymLink()) {
-          auto text = readText(file.filePath());
-          text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
-          submitted.parse(text);
-        }
+        if (file.isFile() && !file.isSymLink())
+          submitted.parse(LogView::indexLog(file.filePath()));
       }
       auto loadLog = [=] {
         const QFileInfo file(dir, attemptsBox->currentData().toString());
-        auto text = file.isFile() && !file.isSymLink() ? readText(file.filePath())
-                                                       : QString("暂无对应文件");
-        text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
-        previousLog->setPlainText(text);
-        previousLog->moveCursor(QTextCursor::End);
+        previousLog->load(file.isFile() && !file.isSymLink() ? file.filePath() : QString());
       };
       attemptsBox->setCurrentIndex(attemptsBox->count() - 1);
       connect(attemptsBox, &QComboBox::currentIndexChanged, previousLog, loadLog);
       loadLog();
     }
+    auto search = line(l);
+    auto term = new QLineEdit;
+    term->setObjectName("caeLogSearch");
+    term->setPlaceholderText("查找文本");
+    term->setClearButtonEnabled(true);
+    search->addWidget(term, 1);
+    auto matchCase = new QCheckBox("区分大小写");
+    matchCase->setObjectName("caeLogCase");
+    search->addWidget(matchCase);
+    auto pageLabel = new QLabel;
+    pageLabel->setObjectName("caeLogPage");
+    auto active = [=]() -> LogView * {
+      return tabs->currentIndex() == 5 ? previousLog
+                                      : static_cast<LogView *>(tabs->currentWidget());
+    };
+    auto prev = button(search, "上一页", "caeLogPageBack", [=] {
+      active()->showPage(active()->page() - 1);
+    });
+    search->addWidget(pageLabel);
+    auto next = button(search, "下一页", "caeLogPageNext", [=] {
+      active()->showPage(active()->page() + 1);
+    });
+    auto updatePage = [=] {
+      const auto view = active();
+      const bool paged = view->pageCount() > 1;
+      prev->setVisible(paged);
+      next->setVisible(paged);
+      prev->setEnabled(view->page() > 0);
+      next->setEnabled(view->page() + 1 < view->pageCount());
+      pageLabel->setText(paged ? QString("%1 / %2").arg(view->page() + 1).arg(view->pageCount())
+                         : view == log && running == name && remote ? "实时 · 最近 2000 行" : "");
+    };
+    auto findText = [=](bool back) {
+      auto view = active();
+      const auto cs = matchCase->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive;
+      const bool hit = view->search(term->text(), back, cs);
+      updatePage();
+      if (!hit)
+        pageLabel->setText(term->text().isEmpty() ? "请输入文本" : "未找到");
+    };
+    button(search, "上一个", "caeLogPrevious", [=] { findText(true); });
+    auto nextHit = button(search, "下一个", "caeLogNext", [=] { findText(false); });
+    connect(term, &QLineEdit::returnPressed, nextHit, &QPushButton::click);
+    for (auto b : {prev, next})
+      connect(b, &QPushButton::clicked, box, updatePage);
+    connect(tabs, &QTabWidget::currentChanged, box, updatePage);
+    if (attemptsBox)
+      connect(attemptsBox, &QComboBox::currentIndexChanged, box, updatePage);
+    connect(term, &QLineEdit::textChanged, box, updatePage);
+    connect(log, &QPlainTextEdit::textChanged, box, updatePage);
+    updatePage();
     auto a = line(l);
     auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
     auto detach = button(a, "断开监控", "caeDetach", [this, name] {
@@ -5576,11 +5627,14 @@ class CaeWorkspace : public QObject {
       results(name);
     })->setEnabled(hasResults(p));
     button(a, "关闭", "caeBack", [=] { manager("Jobs", name); });
+    auto timer = new QTimer(box);
     auto refresh = [=] {
       if (!box || box->property("jobMonitor") != name || progress != table)
         return;
       auto d = data(row("Jobs", name));
       bool live = running == name;
+      if (!live)
+        timer->stop();
       auto state = d["status"].toString();
       detach->setVisible(live && remote);
       detach->setEnabled(!d["job_id"].toString().isEmpty() &&
@@ -5595,18 +5649,18 @@ class CaeWorkspace : public QObject {
                    .arg(state, d["state"].toString(), d["job_id"].toString(),
                         d["duration"].toString(), d["reason"].toString()));
       QString text;
-      if (state == "Waiting")
-        text = "输入快照已就绪，尚未启动求解。";
-      else if (live)
-        text = remote ? remote->liveLog()
-                      : w->moose_panel_->log_text().mid(logStart);
-      else
-        text = readText(d["log"].toString());
-      text.remove(QRegularExpression("\\x1b\\[[0-9;]*m"));
-      if (log->toPlainText() == text && !text.isEmpty())
-        return;
-      log->setPlainText(text);
-      log->moveCursor(QTextCursor::End);
+      if (!live && state != "Waiting") {
+        text = log->load(d["log"].toString());
+        updatePage();
+      } else {
+        text = state == "Waiting" ? QString("输入快照已就绪，尚未启动求解。")
+               : remote ? remote->liveLog() : w->moose_panel_->log_text().mid(logStart);
+        text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
+        if (log->toPlainText() == text && !text.isEmpty())
+          return;
+        log->setPlainText(text);
+        log->moveCursor(QTextCursor::End);
+      }
       progress->setRowCount(0);
       QStringList err, warn;
       if (!d["reason"].toString().isEmpty())
@@ -5635,12 +5689,13 @@ class CaeWorkspace : public QObject {
       progress->scrollToBottom();
       errors->setPlainText(err.join('\n'));
       warnings->setPlainText(warn.join('\n'));
-      tabs->setTabText(1, QString("错误 (%1)").arg(err.size()));
-      tabs->setTabText(2, QString("警告 (%1)").arg(warn.size()));
+      tabs->setTabText(1, QString(err.empty() ? "错误 (%1)" : "! 错误 (%1)").arg(err.size()));
+      tabs->setTabText(2, QString(warn.empty() ? "警告 (%1)" : "! 警告 (%1)").arg(warn.size()));
+      if (!live && state == "Failed")
+        tabs->setCurrentIndex(1);
     };
     refresh();
     if (running == name) {
-      auto timer = new QTimer(box);
       connect(timer, &QTimer::timeout, box, refresh);
       timer->start(300);
     }

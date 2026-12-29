@@ -1,0 +1,19 @@
+job_id  job_20261229_154409_87q7vm
+state  succeeded
+started_at  2026-12-29T07:44:13Z
+solver_finished_at  2026-12-29T07:44:35Z
+finished_at  2026-12-29T07:44:35Z
+solver  hc_moose-opt
+input_sha256  948952763de7fd0bcafc6903d3b112237c5c64adb7724394ae48e7cbdba9a9d2
+mesh_sha256  8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed
+GUI Running samples  1 / 2 / 3 / 4 / 5
+Time Step 0, time = 0
+Time Step 1, time = 1, dt = 1
+Time Step 2, time = 2, dt = 1
+Time Step 3, time = 3, dt = 1
+Time Step 4, time = 4, dt = 1
+Time Step 5, time = 5, dt = 1
+Time Step 6, time = 6, dt = 1
+history times  0 1 2 3 4 5 6
+history_sha256  0a612d2dcf7e0e66fce9b1290ab7352fb8a112551c73bbe7af5a125ad048162f
+same model.i and history.csv as job_20261229_154137_l6393l
