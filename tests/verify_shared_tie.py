@@ -1,4 +1,4 @@
-"""E05AA–E05AH verify common-node continuity, interface work and displayed node sets."""
+"""Shared interfaces: verify common-node continuity, interface work and displayed node sets."""
 import csv
 import re
 
@@ -8,18 +8,21 @@ from netCDF4 import Dataset, chartostring
 from verify_tied_pressure import ROOT, verify
 
 
-def check(folder, split=False, full=False, notched=False, folded=False, saddle=False, trimmed=False, keep=False, bevel=False):
+def check(folder, split=False, full=False, notched=False, folded=False, saddle=False, trimmed=False, keep=False, bevel=False, diagonal=False):
+    folded = folded or diagonal
     notched = notched or trimmed or bevel
     label = "E05AH" if bevel else "E05AG" if trimmed else "E05AF" if saddle else "E05AE" if folded else "E05AD" if notched else "E05AC" if full else "E05AB" if split else "E05AA"
     fixture = ("bevel-pressure.msh" if bevel else "trimmed-pressure.msh" if trimmed else
                "saddle-pressure.msh" if saddle else
                "folded-pressure.msh" if folded else "notched-pressure.msh" if notched else "full-shared-pressure.msh" if full else
                "midside-pressure.msh" if split else "shared-pressure.msh")
+    if diagonal:
+        label, fixture = "E05AL", "diagonal-pressure.msh"
     if (trimmed or bevel) and keep:
         label += " offset"
     verify(folder, ROOT / "tests/fixtures/cae" / fixture,
            label=label, shared=True, split=split, full=full, notched=notched, folded=folded, saddle=saddle,
-           trimmed=trimmed, keep=keep, bevel=bevel)
+           trimmed=trimmed, keep=keep, bevel=bevel, diagonal=diagonal)
     deck = (folder / "model.i").read_text()
     with Dataset(folder / "field.e") as db:
         db.set_auto_mask(False)
@@ -58,7 +61,8 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
             raise ValueError("Unexpected adjustment")
         if folded:
             np.testing.assert_array_equal(sorted(xyz[list(reused), :2].tolist()),
-                                          [[x, y] for x in (.25, .75) for y in (0, 1)])
+                                          ([[.1875, 0], [.3125, 1], [.6875, 0], [.8125, 1]] if diagonal else
+                                           [[x, y] for x in (.25, .75) for y in (0, 1)]))
             if reused - projected or "gmp_adjust" in deck:
                 raise ValueError("Promotion changed the original shared set or the fold")
         if (len(common), len(projected), len(reused)) != counts:
@@ -121,6 +125,13 @@ def check(folder, split=False, full=False, notched=False, folded=False, saddle=F
                             y = (1+.375*.25+.15*.1)/(1+.375**2+.15**2)
                             x = 1-.375*y
                         x1 = 1-.375*y
+                    if diagonal:
+                        # Evaluate the inclined boundary at this node's y.
+                        cut = .375 + .25*y
+                        if x0 == 0:
+                            x1 = cut
+                        else:
+                            x0 = cut
                     if not x0 <= x <= x1:
                         raise ValueError("Projection outside the selected main face")
                     x = (x-x0)/(x1-x0)

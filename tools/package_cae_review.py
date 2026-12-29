@@ -252,6 +252,7 @@ VOLUMES = [
     ("p0-e05ai", "E05AI", "带间隙折面绑定与初始调整", "核对坡面与折线的最近距离、初始调整、保留间隙、三帧传力和显示组。"),
     ("p0-e05aj", "E05AJ", "带间隙马鞍面的最近点与传力", "核对面内、边、角点投影及相同容差下的初始调整、三帧传力和显示组。"),
     ("p0-e05ak", "E05AK", "斜向分区曲面的间隙检查与传力", "核对斜向分区的最近点、容差和初始调整、三帧传力和显示组。"),
+    ("p0-e05al", "E05AL", "零间隙斜分区曲面的共边绑定与传力", "四片主面与两片从面吻合，检查斜共边投影、传力、竖向位移和显示组。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -270,6 +271,41 @@ table{width:100%;min-width:640px;border-collapse:collapse}td,th{padding:10px;bor
 th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36px;color:#42586a}
 @media(max-width:850px){section{grid-template-columns:1fr}article,details{padding:14px}pre{overflow:auto}}
 """
+
+
+def progress_summary():
+    """Count separate evidence sets; a local pass does not close a customer task."""
+    def rows(name, pattern):
+        return re.findall(pattern, (DOCS / name).read_text(encoding="utf-8"), re.M)
+
+    batches = rows("CAE现有交互补齐清单.md",
+                   r"^\| (E0[2-7]) \| \[[^\]]+\]\((p0-e0[^/]+/index\.html)\)")
+    recorded = {f"{folder}/index.html" for folder, code, *_ in VOLUMES
+                if re.fullmatch(r"E0[2-7][A-Z]*", code)}
+    if len(batches) != len(recorded) or {link for _, link in batches} != recorded:
+        raise ValueError("E02～E07 记录与实录目录不一致")
+    checks = rows("CAE下一阶段Abaqus交互优化清单.md", r"^\| .*\| 通过 \| 待核 \| 待签 \|$")
+    manual = rows("E01-Windows与Abaqus双端验收.md", r"^\| \d+ \|")
+    tasks = rows("CAE交互改造剩余任务清单.md", r"^\| \[([ xX])\] TASK-\d+ \|")
+    if not (tasks and manual and batches):
+        raise ValueError("未读到验收清单，请检查表格格式")
+    labels = ("草图与特征", "属性与装配", "网格", "分析与载荷", "作业与结果", "工程与自动化")
+    links = []
+    for i, label in enumerate(labels, 2):
+        group = [link for code, link in batches if code == f"E0{i}"]
+        links.append(f'<a href="{group[-1]}">E0{i} {label} · {len(group)} 批</a>')
+    return f"""<div id="progress"><h2>开发与验收进度</h2>
+<p>客户需求共 {len(tasks)} 项，<strong>{tasks.count(' ')} 项待完整验收</strong>。
+E02～E07 共 {len(batches)} 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录">{''.join(links)}</nav>
+<p>对照表中有 {len(checks)} 行本机通过、待双端复核和签收。E01 手册按操作整理了 {len(manual)} 项复测。
+一次操作可能覆盖多行，不能据此推算整体完成率。</p>
+<h2>下一步优先验证</h2>
+<ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
+<li>用客户多实例工程修改几何并重新划分网格，检查集合、截面和载荷引用。复算多对接触和非线性连续步，比较反力与时程。</li>
+<li>对照真实 ODB 文件逐帧复核场值。对同一作业执行完整求解和中断续算，再在独立队列验证断网、重连与结果回传。</li></ol>
+<nav><a href="CAE交互改造剩余任务清单.md">客户需求与剩余项</a>
+<a href="CAE下一阶段Abaqus交互优化清单.md">逐项对照表</a></nav></div>"""
 
 
 def build():
@@ -303,6 +339,7 @@ def build():
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
 <main><nav aria-label="最近三期实录"><strong>最近实录</strong>{''.join(recent[-3:][::-1])}</nav>
+{progress_summary()}
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary>{markdown((DOCS / "E01-Windows与Abaqus双端验收.md").read_text(encoding="utf-8"))}
@@ -333,6 +370,7 @@ def build():
 <a href="p0-r26/checks.txt">交互测试记录</a>　<a href="p0-mcp/checks.txt">接口测试记录</a></footer></main></html>"""
     PORTAL.write_text(page + "\n", encoding="utf-8")
     files.update(links)
+    files.add(DOCS / "CAE下一阶段Abaqus交互优化清单.md")
     files.update([PORTAL, DOCS / "MCP跨AI会话使用手册.md", DOCS / "CAE交互改造剩余任务清单.md", DOCS / "CAE验收视频字幕与配音.md",
                   ROOT / "tools/narrate_cae_review.py", ROOT / "tools/verify_cae_narration.py"])
     files.update([DOCS / "E01-Windows与Abaqus双端验收.md", DOCS / "p0-e06c/field-review.gmp.yaml",
@@ -437,6 +475,7 @@ def build():
                   ROOT / "tests/verify_ridge_gap_tie.py", ROOT / "tests/fixtures/cae/ridge-gap-pressure.msh",
                   ROOT / "tests/verify_saddle_gap_tie.py", ROOT / "tests/fixtures/cae/saddle-gap-pressure.msh",
                   ROOT / "tests/verify_skew_gap_tie.py", ROOT / "tests/fixtures/cae/skew-gap-pressure.msh",
+                  ROOT / "tests/verify_diagonal_tie.py", ROOT / "tests/fixtures/cae/diagonal-pressure.msh",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ai/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),

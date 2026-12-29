@@ -944,16 +944,58 @@ inline bool separatedQuads(const Polygon &lower, const Polygon &upper,
   return true;
 }
 
-// Allow independent warped panels only if both patches are graphs in
-// one chart and have a certified positive gap over their entire overlap.
-inline bool
-matchSeparatedPanels(const Patch &main, const Patch &secondary,
-                     const std::map<size_t, Point> &xyz,
-                     const std::set<size_t> &surface,
-                     const std::map<size_t, int> &owner, double eps,
-                     MooseInputGenerator::Input::MixedOrder &layout) {
-  if (!layout.tie_shared.isEmpty())
-    return false;
+// Both quadrilaterals are counterclockwise in one projection. A warped
+// bilinear patch has two families of straight lines. In the first patch's
+// coordinates the other must therefore be an axis-aligned rectangle,
+// possibly rotated by a quarter turn. Reconstruct all four corners with
+// that ONE affine reparameterization: bilinear interpolation then bounds
+// the error everywhere, including between nodes and across subdivisions.
+inline bool sameQuadSurface(const Polygon &a, const Polygon &b,
+                            const Point &axis, double eps) {
+  const Point u = a[1] - a[0], v = a[3] - a[0], w = a[2] - a[1] - v;
+  const Point normal = u.cross(v);
+  const double det = normal.dot(w);
+  if (std::abs(det) <= eps * normal.norm()) {
+    // In the planar case the parameter grids need not align.
+    const double limit = eps * normal.dot(axis) * .5;
+    if (std::abs(det) > limit)
+      return false;
+    return std::all_of(b.begin(), b.end(), [&](const Point &p) {
+      return std::abs(normal.dot(p - a[0])) <= limit;
+    });
+  }
+  const Point dr = v.cross(w) / det, ds = w.cross(u) / det;
+  for (int start : {0, 1}) {
+    const Point p = b[start] - a[0], q = b[start + 2] - a[0];
+    const double r[] = {dr.dot(p), dr.dot(q)}, s[] = {ds.dot(p), ds.dot(q)};
+    // Preserve the sign of the projected Jacobian. The opposite branch
+    // of the same quadratic surface can project onto the same footprint.
+    if (!((r[1] - r[0]) * (s[1] - s[0]) > 0))
+      continue;
+    bool aligned = true;
+    for (int i = 0; i < 4; ++i) {
+      const double x = r[i == 1 || i == 2], y = s[i >= 2];
+      const Point target = a[0] + x * u + y * v + x * y * w;
+      if (!((target - b[(start + i) % 4]).norm() <= eps) ||
+          !((u + y * w).cross(v + x * w).dot(axis) > 0)) {
+        aligned = false;
+        break;
+      }
+    }
+    if (aligned)
+      return true;
+  }
+  return false;
+}
+
+// Require a common, single-valued chart. For coincident surfaces compare
+// the original perimeters and check every positive-area overlap. Otherwise
+// require a certified positive gap, without shared nodes.
+inline bool matchQuadPanels(const Patch &main, const Patch &secondary,
+                            const std::map<size_t, Point> &xyz,
+                            const std::set<size_t> &surface,
+                            const std::map<size_t, int> &owner, double eps,
+                            MooseInputGenerator::Input::MixedOrder &layout) {
   Point axis = Point::Zero();
   for (const auto &face : main.faces) {
     const auto &c = face.corners;
@@ -992,8 +1034,10 @@ matchSeparatedPanels(const Patch &main, const Patch &secondary,
   if (!sign)
     return false;
   axis *= sign;
-  std::vector<Polygon> primary;
+  std::vector<Polygon> primary, otherPanels;
   bool covered = false;
+  bool coincident = main.coveredBy(secondary, xyz, eps) &&
+                    secondary.coveredBy(main, xyz, eps);
   for (const Patch *patch : {&main, &secondary}) {
     if (!patch->validPerimeter(chart, eps))
       return false;
@@ -1016,25 +1060,40 @@ matchSeparatedPanels(const Patch &main, const Patch &secondary,
         primary.push_back(panel);
         continue;
       }
+      otherPanels.push_back(panel);
+      double area = 0.;
       for (const auto &other : primary) {
-        int budget = 8192;
-        if (!separatedQuads(other, panel, axis, eps, 16, budget)) {
-          layout.error =
-              QString(
-                  "节点 %1 附近无法确认曲面正间隙，请检查穿透、交叉或过小间隙")
-                  .arg(face.corners.front());
-          return false;
-        }
-        if (!covered && overlap(outline, other, axis, 0.) > eps * eps)
-          covered = true;
+        double extent = overlap(outline, other, axis, 0.);
+        if (extent <= eps * eps)
+          continue;
+        covered = true;
+        if (coincident && sameQuadSurface(other, panel, axis, eps))
+          area += extent;
       }
+      const double expected = polygonArea(outline);
+      coincident &= std::abs(area - expected) <= eps * std::sqrt(expected);
     }
   }
   if (!covered)
     return false;
+  if (!coincident) {
+    if (!layout.tie_shared.isEmpty())
+      return false;
+    for (size_t i = 0; i < otherPanels.size(); ++i)
+      for (const auto &other : primary) {
+        int budget = 8192;
+        if (!separatedQuads(other, otherPanels[i], axis, eps, 16, budget)) {
+          layout.error =
+              QString(
+                  "节点 %1 附近无法确认曲面正间隙，请检查穿透、交叉或过小间隙")
+                  .arg(secondary.faces[i].corners.front());
+          return false;
+        }
+      }
+  }
   layout.tie_folds = 0;
   layout.tie_bilinear = int(main.faces.size());
-  layout.tie_variable_gap = true;
+  layout.tie_variable_gap = !coincident;
   layout.error.clear();
   return true;
 }
@@ -1144,8 +1203,8 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
                                                 owner, eps, layout)
                                 : matchFolded(main, secondary, normal, xyz,
                                               surface, owner, eps, layout);
-    if (!matched && !matchSeparatedPanels(main, secondary, xyz, surface, owner,
-                                          eps, layout))
+    if (!matched &&
+        !matchQuadPanels(main, secondary, xyz, surface, owner, eps, layout))
       return false;
     gap = 0;
   } else {

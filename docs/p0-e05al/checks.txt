@@ -1,0 +1,54 @@
+cae_ui_e05_diagonal_tie
+E05AL PASS zero tolerance, reversed panels, seam weights 0.8/0.2, warped seam, chord and wrong side rejected
+E05AL PASS both trace wireframes and surface restoration
+E05AL PASS displacement from both blocks at all three frames, multiplier excluded
+E05AL PASS disp_z, diagonal sets 7+6, union and half load
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AL PASS 7 projected 6 shared 0 free, 39 equations, 16 guards, reopen and MCP
+cae_ui_e05_diagonal_tie PASS
+E05AL PASS stdio 2025-03-26 54 tools
+E05AL PASS axis on draw, edit and revolve
+E05AL PASS construction_line on draw and axis_entity_id on revolve
+E05AL PASS keep_changes_for advertises failure details and exact IDs
+E05AL PASS machining parent IDs advertised
+E05AL PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AL PASS pitch, flip_pitch, normal_to_path optional
+E05AL PASS optional shape Solid/Shell
+E05AL PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AL PASS mixed face groups and shell area advertised
+E05AL PASS optional allow_shell_split and shell_face_count
+E05AL PASS stdio face identity, effective section and change map advertised
+E05AL PASS stdio regeneration shell region list and migration map advertised
+E05AL PASS shell conflict rule advertised
+E05AL PASS reference axis, additional rotation and linked feature advertised
+E05AL PASS pure shell query, normal and projected directions advertised
+E05AL PASS curved shell reference samples, local axes and material_error advertised
+E05AL PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AL PASS three datum system types and defining axes advertised
+E05AL PASS optional material_probe accepts 1 to 32 triples on read only
+E05AL PASS shell datum link, system and varying reference axes advertised
+E05AL PASS face-level polar contacts and segment endpoints advertised
+E05AL PASS effective shell normal and original geometry advertised
+E05AL PASS orphan shell metadata advertised
+E05AL PASS M3D membrane metadata advertised
+E05AL PASS mixed surfaces and solids metadata advertised
+E05AL PASS section fields and source units advertised
+E05AL PASS composite shell metadata advertised
+E05AL PASS preintegration metadata advertised
+E05AL PASS nodal thickness metadata advertised
+E05AL PASS element thickness metadata advertised
+E05AL PASS ply-specific thickness metadata advertised
+E05AL PASS ply rotation metadata advertised
+E05AL PASS named orientation metadata advertised
+E05AL PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.27 sec
+E05AL PASS ridge weights 0.8/0.2, balanced interface work, full-load ridge Fz 27.36547334 N
+E05AL PASS 3 frames, 9 to 13 nodes, max displacement jump 1.1413e-20 m, interface forces and moments, Rz 78.9481151397 N
+E05AL PASS 16 solver guards, 18 common DOF equations, 21 projection equations
+E05AL PASS field ownership at 6 shared nodes and 4 promoted midpoints in all frames
+E05AL PASS bound frame 2, 7 unique vertices and XYZ displacement
+E05AL PASS shared frame 2, 6 unique vertices and XYZ displacement
+E05AL PASS both frame 2, 13 unique vertices and XYZ displacement
+E05AL PASS saved frame 1, 6 unique vertices and XYZ displacement

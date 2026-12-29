@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=None,
            edge=False, keep=False, shared=False, split=False, full=False, notched=False, folded=False,
-           saddle=False, trimmed=False, bevel=False):
+           saddle=False, trimmed=False, bevel=False, diagonal=False):
     if (doc / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected source mesh")
     deck = (doc / "model.i").read_text(encoding="utf-8")
@@ -75,9 +75,15 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             for nodes in (primary, secondary):
                 x, y, z = xyz[nodes].T
                 height = .125*(2*x-1)*(2*y-1) if saddle else .4*np.minimum(x, 1-x)
+                if diagonal:
+                    cut = .375+.25*y
+                    blend = np.minimum(x/cut, (1-x)/(1-cut))
+                    height = blend*.0625 + (1-blend)*np.where(x < cut, .125, -.125)*(1-2*y)
                 np.testing.assert_allclose(z, height, rtol=0, atol=1.e-12)
             expected = sorted([a, b] for b in (0, .375, 1)
                               for a in (0, .375 if saddle else .5, 1-.375*b if bevel else 1))
+            if diagonal:
+                expected = sorted([a, b] for b in (0, .375, 1) for a in (0, .375+.25*b, 1))
             np.testing.assert_array_equal(sorted(xyz[primary, :2].tolist()), expected)
             if bevel:
                 # Project to the infinite oblique line, then check that the
@@ -177,6 +183,14 @@ def verify(doc, fixture, offset=0., label="E05T", partial=False, nodal_width=Non
             # Use the separate charts on each slope and unequal
             # y intervals, independent of GMP's 3D inverse mapping.
             xm, ym = xyz[primary, :2].T
+            if diagonal:
+                # Normalize each horizontal chord on either side of
+                # the common edge before evaluating the 1D basis.
+                def chart(a, b):
+                    cut = .375+.25*b
+                    return .5*np.where(a <= cut, a/cut, 1+(a-cut)/(1-cut))
+
+                x, xm = chart(x, y), chart(xm, ym)
             if bevel:
                 if keep:
                     projected_end = (x == .75) & (y == 1)

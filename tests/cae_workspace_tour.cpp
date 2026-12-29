@@ -197,7 +197,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "bevel_tie",
                               "ridge_gap_tie",
                               "saddle_gap_tie",
-                              "skew_gap_tie"}[scenario],
+                              "skew_gap_tie",
+                              "diagonal_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -229,7 +230,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 128   ? "E05AK"
+      qInfo().noquote() << (scenario == 129   ? "E05AL"
+                            : scenario == 128 ? "E05AK"
                             : scenario == 127 ? "E05AJ"
                             : scenario == 126 ? "E05AI"
                             : scenario == 125 ? "E05AH"
@@ -422,7 +424,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool bevelTie = scenario == 125;
   const bool notchedTie = scenario == 121 || trimmedTie || bevelTie;
   const bool saddleTie = scenario == 123;
-  const bool foldedTie = scenario == 122;
+  const bool diagonalTie = scenario == 129;
+  const bool foldedTie = scenario == 122 || diagonalTie;
   const bool sharedTie = scenario == 118 || midsideTie || fullTie ||
                          notchedTie || foldedTie || saddleTie;
   const int sharedCount = foldedTie    ? 6
@@ -616,14 +619,15 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     }
   } else if (sharedTie) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (bevelTie     ? "bevel-pressure.msh"
-                             : trimmedTie ? "trimmed-pressure.msh"
-                             : saddleTie  ? "saddle-pressure.msh"
-                             : foldedTie  ? "folded-pressure.msh"
-                             : notchedTie ? "notched-pressure.msh"
-                             : fullTie    ? "full-shared-pressure.msh"
-                             : midsideTie ? "midside-pressure.msh"
-                                          : "shared-pressure.msh"),
+    check(QFile::copy(src + (bevelTie      ? "bevel-pressure.msh"
+                             : trimmedTie  ? "trimmed-pressure.msh"
+                             : saddleTie   ? "saddle-pressure.msh"
+                             : diagonalTie ? "diagonal-pressure.msh"
+                             : foldedTie   ? "folded-pressure.msh"
+                             : notchedTie  ? "notched-pressure.msh"
+                             : fullTie     ? "full-shared-pressure.msh"
+                             : midsideTie  ? "midside-pressure.msh"
+                                           : "shared-pressure.msh"),
                       mesh),
           "shared fixture");
     PhysicalGroupManifest probe;
@@ -707,7 +711,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                 mapped.tie_shared_mids.isEmpty() &&
                 mapped.tie_seams == QSet<quint64>{12} &&
                 mapped.tie_bound == QSet<quint64>{9, 10, 12, 14, 25, 26, 28} &&
-                mapped.tie_free.isEmpty() && mapped.tie_folds == 2 &&
+                mapped.tie_free.isEmpty() &&
+                (diagonalTie
+                     ? mapped.tie_bilinear == 4 && !mapped.tie_variable_gap
+                     : mapped.tie_folds == 2) &&
                 mapped.tie_gap == 0 && mapped.tie_weights.size() == 13 &&
                 mapped.tie_indices.value(44) == 51,
             "folded mapping " + mapped.error);
@@ -722,28 +729,55 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       reordered.replace("8 3 2 6 6 1 2 43 42", "8 3 2 6 6 3 22 44 43");
       reordered.replace("17 3 2 6 6 43 44 22 3", "17 3 2 6 6 42 43 2 1");
       auto permuted = variant("reversed", reordered);
-      check(permuted.error.isEmpty() && permuted.tie_folds == 2 &&
+      check(permuted.error.isEmpty() &&
+                (diagonalTie ? permuted.tie_bilinear == 4
+                             : permuted.tie_folds == 2) &&
                 permuted.tie_weights == mapped.tie_weights,
             "reversed fold " + permuted.error);
-      auto warped = bytes;
-      warped.replace("43 0.5 0.375 0.2", "43 0.5 0.375 0.25");
-      auto bad = variant("warped", warped);
-      check(bad.error.contains("节点 1 ") && bad.error.contains("翘曲"),
-            "warped fold " + bad.error);
-      auto shifted = bytes;
-      shifted.replace("0.375 0.2\n", "0.375 0.25\n");
-      shifted.replace("0.375 0\n", "0.375 0.05\n");
-      auto mismatch = variant("mismatch", shifted);
-      check(mismatch.error.contains("未完全重合"),
-            "shifted crease " + mismatch.error);
-      auto crossing = bytes;
-      crossing.replace("11 0 0 0.5", "11 0 0 -0.5");
-      auto wrong = variant("wrongside", crossing);
-      check(wrong.error.contains("节点 11 ") &&
-                wrong.error.contains("分离检查"),
-            "wrong side " + wrong.error);
-      qInfo("E05AE PASS reversed fold, two ridge segments, warp, local "
-            "mismatch and wrong-side node blocked");
+      if (diagonalTie) {
+        auto exact = mixedOrderMesh(probe, {"Lower", "Upper"}, true,
+                                    {{"tolerance", 0.}, {"adjust", true}});
+        check(exact.error.isEmpty() &&
+                  exact.tie_weights == mapped.tie_weights &&
+                  exact.tie_transform.isEmpty() && !exact.tie_edge_nodes &&
+                  !exact.tie_offset_nodes,
+              "zero tolerance " + exact.error);
+        auto lifted = bytes;
+        lifted.replace("43 0.46875 0.375 0.0625", "43 0.46875 0.375 0.065");
+        check(!variant("lifted", lifted).error.isEmpty(), "seam lift accepted");
+        // The new point is still exactly on the outside edge. The chord
+        // from it to node 43 no longer follows the ruled patch.
+        auto chord = bytes;
+        chord.replace("42 0 0.375 0.03125", "42 0 0.25 0.0625");
+        check(!variant("chord", chord).error.isEmpty(),
+              "noncoincident chord accepted");
+        auto crossing = bytes;
+        crossing.replace("11 0 0 0.5625", "11 0 0 -0.5");
+        check(!variant("wrongside", crossing).error.isEmpty(),
+              "wrong side accepted");
+        qInfo("E05AL PASS zero tolerance, reversed panels, seam weights "
+              "0.8/0.2, warped seam, chord and wrong side rejected");
+      } else {
+        auto warped = bytes;
+        warped.replace("43 0.5 0.375 0.2", "43 0.5 0.375 0.25");
+        auto bad = variant("warped", warped);
+        check(bad.error.contains("节点 1 ") && bad.error.contains("翘曲"),
+              "warped fold " + bad.error);
+        auto shifted = bytes;
+        shifted.replace("0.375 0.2\n", "0.375 0.25\n");
+        shifted.replace("0.375 0\n", "0.375 0.05\n");
+        auto mismatch = variant("mismatch", shifted);
+        check(mismatch.error.contains("未完全重合"),
+              "shifted crease " + mismatch.error);
+        auto crossing = bytes;
+        crossing.replace("11 0 0 0.5", "11 0 0 -0.5");
+        auto wrong = variant("wrongside", crossing);
+        check(wrong.error.contains("节点 11 ") &&
+                  wrong.error.contains("分离检查"),
+              "wrong side " + wrong.error);
+        qInfo("E05AE PASS reversed fold, two ridge segments, warp, local "
+              "mismatch and wrong-side node blocked");
+      }
     } else if (notchedTie) {
       check(mapped.error.isEmpty() &&
                 mapped.tie_shared == QSet<quint64>{1, 4, 10, 21, 26} &&
@@ -20779,6 +20813,7 @@ $EndElements
                : bevelTie    ? "交换主从面，选择斜边截短的下部折面"
                : trimmedTie  ? "交换主从面，选择带缺口的马鞍面作主面"
                : saddleTie   ? "交换主从面，选四片马鞍面作主面"
+               : diagonalTie ? "交换主从面，选择下部四片斜分区曲面"
                : foldedTie   ? "交换主从面，选下部四片折面作主面"
                : notchedTie  ? "交换主从面，下部 L 形区域作为主面"
                : fullTie     ? "交换主从面，让下部四面体表面作主面"
@@ -20794,15 +20829,16 @@ $EndElements
                              : message().contains("重合面已匹配"),
                 "match " + message());
           wait(1400);
-          mark(variableGap  ? "选择节点到面，逐点计算三维距离"
-               : saddleTie  ? "选择节点到面，检查曲面是否吻合"
-               : foldedTie  ? "选择节点到面，检查两侧折线是否吻合"
-               : notchedTie ? "选择节点到面，按默认位置容差检查"
-               : fullTie    ? "选择节点到面，检查全共享界面"
-               : midsideTie ? "选择节点到面，排除所有共享节点"
-               : sharedTie  ? "选择节点到面，排除共享角点"
-               : nodeTie    ? "面到面要求沿单元边界，改选节点到面"
-                            : "节点到面，按主面特征对角线的百分之五检查");
+          mark(variableGap   ? "选择节点到面，逐点计算三维距离"
+               : saddleTie   ? "选择节点到面，检查曲面是否吻合"
+               : diagonalTie ? "选择节点到面，检查斜共边"
+               : foldedTie   ? "选择节点到面，检查两侧折线是否吻合"
+               : notchedTie  ? "选择节点到面，按默认位置容差检查"
+               : fullTie     ? "选择节点到面，检查全共享界面"
+               : midsideTie  ? "选择节点到面，排除所有共享节点"
+               : sharedTie   ? "选择节点到面，排除共享角点"
+               : nodeTie     ? "面到面要求沿单元边界，改选节点到面"
+                             : "节点到面，按主面特征对角线的百分之五检查");
           select("caeTieMethod", 1);
           check(message().contains("节点到面") &&
                     message().contains(fullTie ? "无需投影和初始调整"
@@ -20991,7 +21027,8 @@ $EndElements
             click(tab, tab->tabRect(0).center());
             check(info->text().isEmpty(), "clear full preview");
           } else if (sharedTie) {
-            mark(saddleTie    ? "四片双线性曲面，九个投影点"
+            mark(diagonalTie  ? "零间隙，七个投影点中有一个共边点"
+                 : saddleTie  ? "四片双线性曲面，九个投影点"
                  : foldedTie  ? "折边分两段，七个投影点中有一个共边点"
                  : midsideTie ? "七个投影节点，四个共享角点和两个共享边中点"
                               : "检查九个投影节点，四个共享角点");
@@ -21000,8 +21037,11 @@ $EndElements
                     QString("%1 个投影节点").arg(projectionCount)) &&
                     (!midsideTie || message().contains("共享边中点 2")) &&
                     (!saddleTie || message().contains("双线性曲面 4 片")) &&
-                    (!foldedTie || (message().contains("折边 2 段") &&
-                                    message().contains("共边投影 1"))) &&
+                    (!diagonalTie || message().contains("初始间隙 0")) &&
+                    (!foldedTie ||
+                     (message().contains(diagonalTie ? "双线性曲面 4 片"
+                                                     : "折边 2 段") &&
+                      message().contains("共边投影 1"))) &&
                     message().contains(foldedTie ? "共享角点 6" : "共享角点 4"),
                 message());
             wait(1500);
@@ -21010,7 +21050,7 @@ $EndElements
             click(tab, tab->tabRect(1).center());
             auto info = qobject_cast<QLabel *>(get("caeGap"));
             auto checkTraces = [&](int representation) {
-              if (!saddleTie)
+              if (!saddleTie && !diagonalTie)
                 return;
               auto actors = viewer_->renderer_->GetActors();
               actors->InitTraversal();
@@ -21049,7 +21089,8 @@ $EndElements
                     info->text());
               wait(1900);
             }
-            mark(saddleTie    ? "绿色查看九个投影点，十二号在面内"
+            mark(diagonalTie  ? "绿色查看七个投影点，十二号在斜共边上"
+                 : saddleTie  ? "绿色查看九个投影点，十二号在面内"
                  : foldedTie  ? "绿色查看七个投影点，十二号在折线上"
                  : midsideTie ? "绿色只显示另外七个投影节点"
                               : "绿色只显示另外九个投影节点");
@@ -21064,7 +21105,9 @@ $EndElements
             click(tab, tab->tabRect(0).center());
             check(info->text().isEmpty(), "clear shared preview");
             checkTraces(VTK_SURFACE);
-            if (saddleTie)
+            if (diagonalTie)
+              qInfo("E05AL PASS both trace wireframes and surface restoration");
+            else if (saddleTie)
               qInfo("E05AF PASS both trace wireframes and surface restoration");
           } else if (edgeTie) {
             mark("默认容差内两个外伸节点投到角点");
@@ -21471,12 +21514,12 @@ $EndElements
         if (sharedTie)
           check(qobject_cast<QLabel *>(get("caeMixedOrder"))
                     ->text()
-                    .contains(saddleTie    ? "双线性曲面 4 片"
-                              : foldedTie  ? "折边 2 段"
-                              : notchedTie ? "共边投影 1"
-                              : fullTie    ? "13 个节点全部共享"
-                              : midsideTie ? "共享边中点 2"
-                                           : "共享角点 4"),
+                    .contains((diagonalTie || saddleTie) ? "双线性曲面 4 片"
+                              : foldedTie                ? "折边 2 段"
+                              : notchedTie               ? "共边投影 1"
+                              : fullTie                  ? "13 个节点全部共享"
+                              : midsideTie               ? "共享边中点 2"
+                                                         : "共享角点 4"),
                 "job shared summary");
         if (partialTie)
           check(
@@ -21552,6 +21595,7 @@ $EndElements
                                 : bevelTie    ? 6.62547044265e-9
                                 : trimmedTie  ? 4.87610946080e-9
                                 : saddleTie   ? 3.06533142241e-9
+                                : diagonalTie ? 3.0718382722062e-9
                                 : foldedTie   ? 3.07108503156e-9
                                 : notchedTie  ? 4.83147690180e-9
                                 : fullTie     ? 3.20526546592e-9
@@ -21567,6 +21611,7 @@ $EndElements
                                 : bevelTie    ? 2.75506440775e-9
                                 : trimmedTie  ? 2.81157650290e-9
                                 : saddleTie   ? 1.43590256899e-9
+                                : diagonalTie ? 1.4270632441194e-9
                                 : foldedTie   ? 1.53445942204e-9
                                 : notchedTie  ? 2.80757005071e-9
                                 : fullTie     ? 1.36077280143e-9
@@ -21591,6 +21636,7 @@ $EndElements
                 : bevelTie    ? "E05AH"
                 : trimmedTie  ? "E05AG"
                 : saddleTie   ? "E05AF"
+                : diagonalTie ? "E05AL"
                 : foldedTie   ? "E05AE"
                 : notchedTie  ? "E05AD"
                 : fullTie     ? "E05AC"
@@ -21620,7 +21666,8 @@ $EndElements
           plot("合计约八十八牛，取决于投影面积", "Fixed_reaction_z");
         }
         if (saddleTie || foldedTie || trimmedTie || bevelTie || variableGap) {
-          mark((saddleTie || trimmedTie || saddleGap)
+          mark(diagonalTie ? "主变量选择上部曲面的竖向位移"
+               : (saddleTie || trimmedTie || saddleGap)
                    ? "主变量选择上部马鞍面的竖向位移"
                    : "主变量选择上部折面的竖向位移");
           auto primary = qobject_cast<QComboBox *>(get("caePrimaryField"));
@@ -21709,6 +21756,18 @@ $EndElements
                            (name == "bound" && !common && !free) ||
                            ((name == "shared" || name == "saved") && common)),
                       name + " bevel coordinates");
+              } else if (diagonalTie) {
+                const double cut = .375 + .25 * x[1];
+                const bool corner = (x[0] == 0 || x[0] == cut || x[0] == 1) &&
+                                    (x[1] == 0 || x[1] == 1);
+                const double blend =
+                    x[0] <= cut ? x[0] / cut : (1 - x[0]) / (1 - cut);
+                double height = blend * .0625 + (1 - blend) *
+                                                    (x[0] <= cut ? 1 : -1) *
+                                                    .125 * (1 - 2 * x[1]);
+                check(std::abs(x[2] - height) < 1.e-10 &&
+                          (expected == 13 || corner == (expected == 6)),
+                      name + " diagonal coordinates");
               } else if (foldedTie) {
                 bool corner = (x[0] == 0 || x[0] == .5 || x[0] == 1) &&
                               (x[1] == 0 || x[1] == 1);
@@ -21787,12 +21846,13 @@ $EndElements
               mark("只显示十三个共享节点，核对满载位移");
             else {
               highlight(projectionCount);
-              mark(bevelTie     ? "替换为五个投影点，复查折线位置"
-                   : saddleTie  ? "替换为九个投影点，检查中心位移"
-                   : foldedTie  ? "替换为七个投影点，查看折线上的位移"
-                   : notchedTie ? "替换为六个绑定节点"
-                   : midsideTie ? "替换为七个投影节点"
-                                : "替换为九个绑定节点");
+              mark(bevelTie      ? "替换为五个投影点，复查折线位置"
+                   : saddleTie   ? "替换为九个投影点，检查中心位移"
+                   : diagonalTie ? "替换为七个投影点，查看斜共边位移"
+                   : foldedTie   ? "替换为七个投影点，查看折线上的位移"
+                   : notchedTie  ? "替换为六个绑定节点"
+                   : midsideTie  ? "替换为七个投影节点"
+                                 : "替换为九个绑定节点");
               button("resultGroupOp0");
               sample("bound", projectionCount);
               if (notchedTie) {
@@ -21892,6 +21952,8 @@ $EndElements
                   "recall");
           else if (saddleTie)
             qInfo("E05AF PASS disp_z, saddle sets 9+4, union and half load");
+          else if (diagonalTie)
+            qInfo("E05AL PASS disp_z, diagonal sets 7+6, union and half load");
           else if (foldedTie)
             qInfo("E05AE PASS disp_z, folded sets 7+6, union, half load and "
                   "restore");
@@ -21967,6 +22029,12 @@ $EndElements
               qInfo("E05AF PASS 9 projected 4 shared 0 free, 39 equations, 18 "
                     "guards, reopen and MCP");
               qInfo("cae_ui_e05_saddle_tie PASS");
+              return;
+            }
+            if (diagonalTie) {
+              qInfo("E05AL PASS 7 projected 6 shared 0 free, 39 equations, 16 "
+                    "guards, reopen and MCP");
+              qInfo("cae_ui_e05_diagonal_tie PASS");
               return;
             }
             if (foldedTie) {

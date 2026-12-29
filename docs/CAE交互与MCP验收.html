@@ -18,7 +18,19 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ak/E05AK.mp4">E05AK　斜向分区曲面的间隙检查与传力</a><small><a href="p0-e05ak/index.html" aria-label="E05AK 分章播放">分章播放</a></small></span><span><a href="p0-e05aj/E05AJ.mp4">E05AJ　带间隙马鞍面的最近点与传力</a><small><a href="p0-e05aj/index.html" aria-label="E05AJ 分章播放">分章播放</a></small></span><span><a href="p0-e05ai/E05AI.mp4">E05AI　带间隙折面绑定与初始调整</a><small><a href="p0-e05ai/index.html" aria-label="E05AI 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05al/E05AL.mp4">E05AL　零间隙斜分区曲面的共边绑定与传力</a><small><a href="p0-e05al/index.html" aria-label="E05AL 分章播放">分章播放</a></small></span><span><a href="p0-e05ak/E05AK.mp4">E05AK　斜向分区曲面的间隙检查与传力</a><small><a href="p0-e05ak/index.html" aria-label="E05AK 分章播放">分章播放</a></small></span><span><a href="p0-e05aj/E05AJ.mp4">E05AJ　带间隙马鞍面的最近点与传力</a><small><a href="p0-e05aj/index.html" aria-label="E05AJ 分章播放">分章播放</a></small></span></nav>
+<div id="progress"><h2>开发与验收进度</h2>
+<p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
+E02～E07 共 234 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05al/index.html">E05 分析与载荷 · 38 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 737 行本机通过、待双端复核和签收。E01 手册按操作整理了 228 项复测。
+一次操作可能覆盖多行，不能据此推算整体完成率。</p>
+<h2>下一步优先验证</h2>
+<ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
+<li>用客户多实例工程修改几何并重新划分网格，检查集合、截面和载荷引用。复算多对接触和非线性连续步，比较反力与时程。</li>
+<li>对照真实 ODB 文件逐帧复核场值。对同一作业执行完整求解和中断续算，再在独立队列验证断网、重连与结果回传。</li></ol>
+<nav><a href="CAE交互改造剩余任务清单.md">客户需求与剩余项</a>
+<a href="CAE下一阶段Abaqus交互优化清单.md">逐项对照表</a></nav></div>
 <h2>先核对交付环境</h2>
 <p>E01 留给 Windows 与同版 Abaqus 实机验证。展开下方说明，使用副本，保留失败记录。E02 至 E07 各卷按手册区分本机用例和节点实算，真实客户数据、完整生产工况及授权云端仍需单独验收。</p>
 <details><summary>E01　Windows 与 Abaqus 操作说明</summary><h1 id="e01--windows-免安装包和-abaqus-双端验收">E01 · Windows 免安装包和 Abaqus 双端验收</h1>
@@ -1186,6 +1198,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ak/verification.md">E05AK 复测</a> · <a href="p0-e05ak/bar.msh">网格</a> · <a href="p0-e05ak/index.html#E05AK-01">00:00.00～01:50.55</a></td>
 <td>Standard 节点到面，Lower 为主面。容差 0.014 全部超差，0.019 全部绑定，另测 0.015625 时仅 12 号超差。关闭调整，0.015 仅两点满足，增至 0.0154 后为 10 点。重新开启调整，1、12、22 号保持自由。复查内部集、三帧反力和半载复用。相同容差下另算保留间隙副本。</td>
 </tr>
+<tr>
+<td>228</td>
+<td><a href="p0-e05al/verification.md">E05AL 复测</a> · <a href="p0-e05al/bar.msh">网格</a> · <a href="p0-e05al/index.html#E05AL-01">00:00.00～01:34.00</a></td>
+<td>Standard 节点到面，Lower 四片主面，Upper 两片从面。核对初始间隙为零，6 点共享、7 点投影。12 号斜共边点由 43、3 号节点按 0.8、0.2 插值。比较三帧反力、竖向位移、显示组合并及半载复用。记录双端操作和提示差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1202,7 +1219,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～227 逐行复制</td>
+<td>01～228 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1920,7 +1937,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05aj/E05AJ.mp4">整片播放</a>　<a href="p0-e05aj/timeline.json">时间索引</a></small></article><article><span>E05AK</span><h2>斜向分区曲面的间隙检查与传力</h2>
         <small>1 章　·　36 段　·　约 01:51</small>
         <p>核对斜向分区的最近点、容差和初始调整、三帧传力和显示组。</p><a href="p0-e05ak/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05ak/E05AK.mp4">整片播放</a>　<a href="p0-e05ak/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05ak/E05AK.mp4">整片播放</a>　<a href="p0-e05ak/timeline.json">时间索引</a></small></article><article><span>E05AL</span><h2>零间隙斜分区曲面的共边绑定与传力</h2>
+        <small>1 章　·　30 段　·　约 01:34</small>
+        <p>四片主面与两片从面吻合，检查斜共边投影、传力、竖向位移和显示组。</p><a href="p0-e05al/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05al/E05AL.mp4">整片播放</a>　<a href="p0-e05al/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3208,6 +3228,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ak/index.html">E05AK 实录</a> · <a href="p0-e05ak/verification.md">复测</a> · <a href="p0-e05ak/field.e">调整场</a> · <a href="p0-e05ak/offset/field.e">保留间隙场</a></td>
 <td>斜向分区曲面逐片确认间隙，比较面内、边与角点距离。检查换序、平移、局部交叉和同容差调整。138 实算与独立迭代法核对 50 个源节点、三帧传力和界面功。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05al/index.html">E05AL 实录</a> · <a href="p0-e05al/verification.md">复测</a> · <a href="p0-e05al/field.e">场数据</a> · <a href="p0-e05al/sets.csv">视口读数</a></td>
+<td>零间隙斜分区，四片双线性主面与两片从面完全吻合。验证零容差、调换面片、斜共边插值及偏离曲面的弦阻断。138 实算和显示组复用通过。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3271,7 +3296,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、零间隙斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触和约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4209,6 +4234,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">斜向分区曲面的间隙检查与传力</a></td>
 <td>对照斜分区的最近点，检查局部交叉和初始调整。</td>
 <td><a href="p0-e05ak/verification.md">E05AK</a> 固定容差两组实算通过。任意裁剪及双端待验</td>
+</tr>
+<tr>
+<td>A153</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm">零间隙斜分区曲面与节点到面</a></td>
+<td>核对斜共边上唯一投影、主从面片不同切分、共享角点和传力。</td>
+<td><a href="p0-e05al/verification.md">E05AL</a> 四片对两片、完全吻合通过。部分吻合、折回和双端待验</td>
 </tr>
 </tbody>
 </table>

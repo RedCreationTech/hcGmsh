@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -555,6 +555,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请用 cae_session_get 核对工程和版本，再用 cae_model_read 只读检查 Constraints、Loads、Jobs。确认 Bond 为节点到面，主面 Lower、从面 Upper，容差 0.0154，已开启初始调整。核对 Roof 总力 100 N、幅值 Ramp 和作业终态。若有验收包，比较 14 号点的界面力与 12 号点的竖向位移，说明两组工况的唯一区别。
 
 [实录](p0-e05ak/index.html#E05AK-06) · [复算](p0-e05ak/verification.md)。两组的 1、12、22 号都未绑定。实录调整 10 个节点，offset 副本保留原位。用 tests/verify_skew_gap_tie.py 核对三帧传力和节点位置。MCP 模型定义只能确认设置，实际受力需检查场文件。沿用 54 项工具。
+
+**核对零间隙斜分区曲面（E05AL）**
+
+> 用 cae_session_get 确认当前工程，通过 cae_model_read 只读核对 Constraints、Loads 和 Jobs。确认 Bond 以 Lower 为主面、Upper 为从面，选择节点到面和默认容差。核对 Roof 总力 100 N、幅值 Ramp 及作业状态。若可访问本轮验收包，再验证斜共边上的位移连续性和界面传力。缺少文件时说明未验证的项目。
+
+[实录](p0-e05al/index.html#E05AL-06) · [复算](p0-e05al/verification.md)。模型定义不含完整的面片连接与求解权重。使用 tests/verify_diagonal_tie.py 核对斜共边上的 12 号节点、16 个求解编号、39 条方程及视口读数。本轮沿用 54 项工具。
+
 
 
 
