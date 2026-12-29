@@ -2114,7 +2114,41 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   }
   outputs_cfg["field_regions"] = regions;
   out.outputs = build_outputs_block(outputs, outputs_cfg);
-  out.executioner = build_executioner_block(steps, input.chinese_ui,
+  // A continuous primary couples the two sets of LM rows. Unpivoted
+  // PETSc LU can hit a zero pivot during the first contact increment.
+  EntryView effectiveSteps = steps;
+  ProjectModelEntry pivoted;
+  QSet<QString> mortarMains;
+  for (const auto *pair : interactions) {
+    if (pair->params.value("formulation") != "mortar")
+      continue;
+    const auto main = pair->params.value("primary").toString().trimmed();
+    if (!mortarMains.contains(main)) {
+      mortarMains.insert(main);
+      continue;
+    }
+    if (steps.size() != 1) {
+      out.errors << "共用主面的拉格朗日接触需要一个活动分析步";
+      break;
+    }
+    pivoted = *steps.first();
+    auto &p = pivoted.params;
+    const auto names = p.value("petsc_options_iname").toString().simplified();
+    const auto values = p.value("petsc_options_value").toString().simplified();
+    if (!((names.isEmpty() && values.isEmpty()) ||
+          (names == "-pc_type" && values == "lu") ||
+          (names == "-pc_type -pc_factor_mat_solver_type" && values == "lu mumps")) ||
+        p.value("preconditioning_type", "SMP") != "SMP" ||
+        !p.value("preconditioning_full", true).toBool()) {
+      out.errors << "共用主面的拉格朗日接触需要完整 SMP 和 MUMPS，当前预处理设置冲突";
+      break;
+    }
+    p["petsc_options_iname"] = "-pc_type -pc_factor_mat_solver_type";
+    p["petsc_options_value"] = "lu mumps";
+    effectiveSteps = {&pivoted};
+    break;
+  }
+  out.executioner = build_executioner_block(effectiveSteps, input.chinese_ui,
                                             &out.console_warnings,
                                             &out.status_warning);
   out.executioner += controls;
@@ -2193,6 +2227,8 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
   buildMortarContact(input, interactions, out);
+  if (!effectiveSteps.empty() && effectiveSteps.first() == &pivoted)
+    out.generation_report += "共用主面 · 完整 SMP 和 MUMPS 直接求解。\n";
   if (split)
     out.generation_report += "\n混阶小应变 · 按体组保留位移阶次，仅求解几何补边中点，按初始面施压。\n";
   if (!out.tie_constraints.isEmpty()) {

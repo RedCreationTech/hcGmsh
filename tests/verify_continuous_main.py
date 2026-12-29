@@ -1,0 +1,89 @@
+"""E05AR. Compare both ends of a connected support against the split base."""
+from pathlib import Path
+
+import numpy as np
+from netCDF4 import Dataset, chartostring
+
+
+def read(folder):
+    history = np.genfromtxt(folder / "history.csv", names=True, delimiter=",")
+    times = np.arange(10)
+    np.testing.assert_array_equal(history["time"], times)
+    with Dataset(folder / "field.e") as ds:
+        ds.set_auto_mask(False)
+        np.testing.assert_array_equal(ds["time_whole"][:], times)
+        names = list(chartostring(ds["name_nod_var"][:]))
+        fields = {n: ds[f"vals_nod_var{i}"][:] for i, n in enumerate(names, 1)}
+        x, z = ds["coordx"][:], ds["coordz"][:]
+    return history, fields, x, z
+
+
+def check(folder, baseline):
+    deck = (folder / "model.i").read_text()
+    assert "lu mumps" in deck and "full = true" in deck
+    assert deck.count("sidesets = Base") == 1
+    assert deck.count("primary_subdomain = gmp_mortar_1_main") == 22
+    history, fields, x, z = read(folder)
+    reference, old, _, oz = read(baseline)
+    assert len(x) == 32
+    residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
+    u = np.stack([fields["disp_" + a] for a in "xyz"], axis=-1)
+
+    def close(actual, expected, atol=2e-6):
+        np.testing.assert_allclose(actual, expected, atol=atol, rtol=0)
+
+    fixed = np.isclose(z, 0)
+    roof = z > 2
+    assert fixed.sum() == roof.sum() == 8
+    close(u[:, fixed], 0, 1e-9)
+    for node in np.flatnonzero(roof):
+        close(u[:, node, 0], [0, 0, .00015, .00045, .004, .0038, .003, -.0008, -.003, -.001], 1e-9)
+        close(u[:, node, 2], [0] + [-.004]*5 + [-.0036]*3 + [0], 1e-9)
+
+    # Individual supports exchange forces through the bridge. Only the total
+    # support reaction must balance the prescribed motion of the two roofs.
+    total = residual[:, fixed].sum(axis=1) + residual[:, roof].sum(axis=1)
+    close(total, 0)
+    print(f"E05AR PASS 10 frames, support + roof max imbalance {abs(total).max():.3g}")
+    for i, key, gap, reverse in [(1, "A", .001, 7), (2, "B", .003, 6)]:
+        side = (x < 2) if i == 1 else (x > 2)
+        support = np.stack([history[f"Fixed{key}_reaction_{a}"] for a in "xyz"], axis=-1)
+        close(support, residual[:, fixed & side].sum(axis=1))
+        close(support[[0, 9]], 0)
+        # The added element transfers load even during pure normal preload.
+        transfer = support + residual[:, roof & side].sum(axis=1)
+        sign = 1 if i == 1 else -1
+        assert sign * transfer[1, 2] < -50
+        assert sign * transfer[4, 0] > 60 and sign * transfer[7, 0] < -140
+        assert abs(support[1, 2] - reference[f"Fixed{key}_reaction_z"][1]) > 100
+        nodes = np.isclose(z, 1 + gap)
+        assert nodes.sum() == 4
+        close(residual[:, nodes].sum(axis=1) + residual[:, roof & side].sum(axis=1), 0)
+        n, t1, t2 = [fields[f"gmp_mortar_{i}_{k}"][:, nodes] for k in ("n", "t1", "t2")]
+        for component in (n, t1, t2):
+            close(component[[0, 9]], 0)
+        assert np.all(n[1:9] > 0)
+        ratio = np.hypot(t1, t2) / np.where(n > 1e-6, n, 1)
+        limit = np.interp(n, [0, 1000, 2000], [.1, .18, .3])
+        assert np.all(ratio <= limit + 2e-7)
+        sliding = [4, *range(reverse, 9)]
+        close(ratio[sliding], limit[sliding], 2e-7)
+        assert np.all(t2[4] * t2[reverse:9] < 0)
+        assert np.all(ratio[reverse - 1] < limit[reverse - 1] - .01)
+        if key == "A":
+            assert (n[4] > 2000).sum() == 2
+            close(ratio[4, n[4] > 2000], .3, 2e-7)
+            old_nodes = np.isclose(oz, 1 + gap)
+            old_pressure = old["gmp_mortar_1_n"][7, old_nodes]
+            old_shear = np.hypot(old["gmp_mortar_1_t1"][7, old_nodes],
+                                 old["gmp_mortar_1_t2"][7, old_nodes])
+            assert np.all(old_shear / old_pressure <
+                          np.interp(old_pressure, [0, 1000, 2000], [.1, .18, .3]) - .01)
+        print(f"E05AR PASS Pair{key}, preload Fz={support[1, 2]:.6f}, "
+              f"transfer Fz(1)={transfer[1, 2]:.6f}, Fx(4)={transfer[4, 0]:.6f}, reverse limit t={reverse}, "
+              f"p(4)={n[4].min():.4f}..{n[4].max():.4f}")
+
+
+if __name__ == "__main__":
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    check(docs / "p0-e05ar", docs / "p0-e05aq")

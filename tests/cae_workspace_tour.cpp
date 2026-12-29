@@ -204,7 +204,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_slide",
                               "shared_contact",
                               "pressure_friction",
-                              "shared_main"}[scenario],
+                              "shared_main",
+                              "detect_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -236,7 +237,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 134   ? "E05AQ"
+      qInfo().noquote() << (scenario == 135   ? "E05AR"
+                            : scenario == 134 ? "E05AQ"
                             : scenario == 133 ? "E05AP"
                             : scenario == 132 ? "E05AO"
                             : scenario == 131 ? "E05AN"
@@ -462,7 +464,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  const bool sharedMain = scenario == 134;
+  const bool detectPairs = scenario == 135;
+  const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
   QString sharedId;
@@ -470,7 +473,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool contactPairs = scenario == 130 || frictionSlide;
   if (contactPairs) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (sharedMain ? "shared-main.msh" : "contact-pairs.msh"), mesh),
+    check(QFile::copy(src + (detectPairs ? "continuous-main.msh" : sharedMain ? "shared-main.msh" : "contact-pairs.msh"), mesh),
           "contact pairs fixture");
   } else if (variableGap) {
     mesh = dir + "/bar.msh";
@@ -20860,6 +20863,16 @@ $EndElements
              {"x", "0 2"},
              {"y", "0 1"},
              {"_cae_time", "step"}});
+      if (detectPairs) {
+        add("InteractionProperties", "Steel",
+            {{"type", "ContactProperty"}, {"model", "coulomb"},
+             {"formulation", "mortar"}, {"tangential_defined", true},
+             {"friction_pressures", "0 1000 2000"},
+             {"friction_coefficients", "0.1 0.18 0.3"}});
+        sharedId = find_root_item("InteractionProperties")->child(0)
+                       ->data(0, PropertyEditor::kObjectIdRole).toString();
+        check(!sharedId.isEmpty(), "test property id");
+      }
       push_context_to_moose_panel();
       refresh_module_pages();
       auto choose = [&](QString key, QString name) {
@@ -20869,6 +20882,96 @@ $EndElements
       };
       module(contactPairs ? 7 : 6);
       if (contactPairs) {
+        if (detectPairs) {
+          auto search = [&] {
+            button("caeSearchPairs");
+            wait(700);
+          };
+          auto message = [&] {
+            return qobject_cast<QLabel *>(get("caeMessage"))->text();
+          };
+          auto openSearch = [&](QString key) {
+            auto a = findChild<QAction *>(key + "FindPairs");
+            check(a, key + " search action");
+            auto menu = qobject_cast<QMenu *>(a->parent());
+            check(menu && menu->menuAction()->isVisible(), "pair menu");
+            menu->popup(mapToGlobal(QPoint(280, 85)));
+            wait(850);
+            click(menu, menu->actionGeometry(a).center());
+          };
+          mark("约束菜单打开查找接触对");
+          openSearch("Constraints");
+          mark("限定到 Base，查找间隙小于 0.002 的面");
+          choose("caePairDomain", "Base");
+          input("caePairDistance", "0.002");
+          search();
+          check(table()->rowCount() == 1 && text(0, 2) == "SecondaryA" &&
+                    qobject_cast<QComboBox *>(table()->cellWidget(0, 4))->currentIndex() == 1,
+                "one tie candidate " + message());
+          mark("取消候选，确认没有创建绑定");
+          button("caeCancel");
+          check(!find_root_item("Constraints")->childCount(), "cancel tie");
+          wait(800);
+          mark("从相互作用菜单打开接触检测");
+          openSearch("Interactions");
+          mark("输入负容差，检查错误提示");
+          input("caePairDistance", "-1");
+          search();
+          check(!table()->rowCount() && message().contains("非负"), "negative gap");
+          mark("改为 0.002，找到最近的从面");
+          input("caePairDistance", "0.002");
+          search();
+          check(table()->rowCount() == 1 && text(0, 1) == "Base", "first gap");
+          mark("改为 0.0032，默认属性选 Steel");
+          input("caePairDistance", "0.0032");
+          check(!table()->rowCount() && !get("caeOK")->isEnabled(), "clear stale");
+          choose("caePairProperty", "Steel");
+          search();
+          check(table()->rowCount() == 2 && text(0, 2) == "SecondaryA" &&
+                    text(1, 2) == "SecondaryB" && text(1, 1) == "Base" &&
+                    std::abs(text(0, 3).toDouble() - .001) < 1e-6 &&
+                    std::abs(text(1, 3).toDouble() - .003) < 1e-6,
+                "two gaps " + message());
+          mark("选择第二行，查看主面和从面高亮");
+          cell(1, 2);
+          wait(1250);
+          mark("交换主从面，尝试同时创建");
+          button("caeSwapCandidate");
+          button("caeOK");
+          check(message().contains("从面") && !find_root_item("Interactions")->childCount(),
+                "role conflict is atomic " + message());
+          wait(1200);
+          mark("交换回来，检查重名保护");
+          button("caeSwapCandidate");
+          table()->item(0, 0)->setText("PairA");
+          table()->item(1, 0)->setText("PairA");
+          button("caeOK");
+          check(message().contains("重复") && !find_root_item("Interactions")->childCount(),
+                "duplicate name is atomic");
+          wait(1250);
+          mark("改名为 PairB，一次创建两对接触");
+          table()->item(1, 0)->setText("PairB");
+          wait(1200);
+          button("caeOK");
+          check(find_root_item("Interactions")->childCount() == 2,
+                "create two pairs " + message());
+          wait(1500);
+          button("caeClose");
+          mark("再次查找，过滤已创建的两对接触");
+          button("caeFindPairs");
+          input("caePairDistance", "0.0032");
+          search();
+          check(!table()->rowCount() && !get("caeOK")->isEnabled(), "existing skipped");
+          mark("显示已有相互作用，检查两条只读记录");
+          auto toggle = get("caeShowExistingPairs");
+          click(toggle, {9, toggle->height()/2});
+          search();
+          check(table()->rowCount() == 2 && !get("caeOK")->isEnabled() &&
+                    !(table()->item(0, 0)->flags() & Qt::ItemIsEditable),
+                "existing read only");
+          wait(1000);
+          button("caeCancel");
+        } else {
         mark("打开相互作用管理器，新建表面与表面接触");
         button("caeInteractions");
         for (QString key : {"A", "B"}) {
@@ -21177,6 +21280,7 @@ $EndElements
         }
         button("caeCancel");
         button("caeClose");
+        }
         mark(sharedContact ? "保存并重开，校验两处属性引用"
                            : "保存并重开，核对两个独立接触定义");
         check(save_project(project) && load_project(project), "reopen");
@@ -21201,6 +21305,16 @@ $EndElements
           check(again.errors.empty() &&
                     again.text.count("function_friction = ") == 2,
                 "repeat deck");
+          if (detectPairs) {
+            check(again.text.contains("lu mumps") && again.text.count("lu mumps") == 1,
+                  "pivoted LU for coupled contact");
+            auto conflict = model;
+            for (auto &e : conflict.entries)
+              if (e.kind == "Steps")
+                e.params["petsc_options_value"] = "jacobi";
+            check(InputWorkflow::preview(conflict, {}, {}).errors.join(",").contains("MUMPS"),
+                  "do not silently overwrite custom solver settings");
+          }
           if (sharedMain) {
             check(again.text.count("sidesets = Base") == 1 &&
                       again.text.count("primary_subdomain = gmp_mortar_1_main") == 22 &&
@@ -22085,7 +22199,8 @@ $EndElements
           select("caeFrame", 2);
           wait(1500);
           for (int frame : {3, 4, 7, 8}) {
-            mark(frame == 3   ? "第三秒，两对接触仍粘着"
+            mark(detectPairs && frame == 7 ? "第七秒，连续底座两处均反向达到摩擦极限"
+                 : frame == 3   ? "第三秒，两对接触仍粘着"
                  : frame == 4 ? "第四秒，达到摩擦极限并滑移"
                  : sharedContact
                      ? (frame == 7 ? "第七秒，B 已反向滑移，A 仍粘着"
@@ -22105,7 +22220,10 @@ $EndElements
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
             const double expected =
-                pressureFriction ? (frame == 3   ? -56.25
+                detectPairs ? (frame == 3 ? -298.260999
+                               : frame == 4 ? -454.960233
+                               : frame == 7 ? 201.675548 : 190.241983)
+                : pressureFriction ? (frame == 3   ? -56.25
                                     : frame == 4 ? -357.592877
                                     : frame == 7 ? 37.152493
                                                  : 279.222315)
@@ -22209,6 +22327,12 @@ $EndElements
                   p.contains("normalize_penalty") &&
                   p["normalize_penalty"].toBool() == (key == "A"),
               "MCP pair " + key);
+        }
+        if (detectPairs) {
+          qInfo("E05AR PASS candidate search, tie cancellation, duplicate and "
+                "swap recovery, atomic contact creation, MUMPS, ten frames and MCP");
+          qInfo("cae_ui_e05_detect_pairs PASS");
+          return;
         }
         if (sharedMain) {
           qInfo("E05AQ PASS shared primary, swap conflict and recovery, two "

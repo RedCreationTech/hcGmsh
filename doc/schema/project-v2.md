@@ -215,3 +215,5 @@ Assembly 上由用户建立的专用 Physical Group 写入 `gmsh.custom_physical
 压力相关摩擦使用 `model=coulomb`、`formulation=mortar`，以 `friction_coefficients` 和 `friction_pressures` 保存空格分隔的两列数值。每列至少两项，等长、有限且非负，压力严格递增。表格与常数 `friction_coefficient` 互斥。取消压力依赖后使用单个系数。输入投影在两点之间线性插值，范围外取邻近端点。HC 采用三维接触乘子，投影时去除节点罚刚度、面积归一化与切向容差，重新生成时清理保留前缀 `gmp_mortar_<序号>_` 的派生块。
 
 多对 HC 拉格朗日接触可用相同的 `primary` 表面名。投影只为该主面创建一个低维网格块。各对的 `secondary` 必须独立，且同一步中不能同时作为主面。每对仍有独立的法向和两个切向乘子。按表面名检查，不识别不同名称下重叠的网格面。
+
+共用主面时，求解输入采用完整 SMP 和 MUMPS，避免接触乘子耦合时 LU 分解出现零主元。保留原分析步的存储设置，显式指定不兼容的预处理器会阻止生成。查找接触对的候选、预览和容差均为窗口临时状态。确定后将勾选行作为一次模型编辑提交，沿用 Interactions 与 Constraints 的已有数据结构。

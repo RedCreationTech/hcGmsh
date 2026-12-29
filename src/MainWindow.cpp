@@ -3005,7 +3005,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           {"caeJobs", "run_job"}, {"caeProbe", "caeProbe"}, {"caeSteps", "tree_steps"},
           {"caefield", "tree_outputs"}, {"caehistory", "caehistory"},
           {"caeInteractionProperties", "open_property_editor"},
-          {"caeInteractions", "tree_interactions"}, {"caeConstraints", "tree_constraints"},
+          {"caeFindPairs", "tree_interactions"}, {"caeInteractions", "tree_interactions"}, {"caeConstraints", "tree_constraints"},
           {"caeLoads", "tree_loads"}, {"caeBC", "tree_bc"},
           {"caeFunctions", "caeFunctions"}, {"caeCreate", "tree_add"}};
       for (int i = 0; i < command_layout->count(); ++i)
@@ -22557,6 +22557,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_contact_pairs", [this, dir] { run_cae_contract(dir, 130); }, this});
     steps.append({"cae_ui_e05_pressure_friction", [this, dir] { run_cae_contract(dir, 133); }, this});
     steps.append({"cae_ui_e05_shared_main", [this, dir] { run_cae_contract(dir, 134); }, this});
+    steps.append({"cae_ui_e05_detect_pairs", [this, dir] { run_cae_contract(dir, 135); }, this});
     steps.append({"cae_ui_e05_shared_contact", [this, dir] { run_cae_contract(dir, 132); }, this});
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});

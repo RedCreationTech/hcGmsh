@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AQ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AR · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -591,6 +591,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认当前工程。用 cae_model_read 读取 Interactions 和 InteractionProperties，按名称列出主面、从面、属性 ID 和压力表。检查是否只有主面相同、从面各不相同，两对引用是否都指向 Steel。不要修改模型。
 
 [第 44 步](p0-e05aq/index.html#E05AQ-44)应读到 PairA 与 PairB 的 primary 都是 Base，secondary 分别为 SecondaryA 和 SecondaryB。属性与压力表沿用 E05AP。实际受力需另查[结果对照](p0-e05aq/verification.md)。
+
+**核对接触检测批量提交（E05AR）**
+
+> 调用 cae_session_get 和 cae_model_read，分别列出 Interactions、InteractionProperties、Constraints。只读核对 PairA 和 PairB 是否各有一条，检查 Base、SecondaryA、SecondaryB 和 Steel 的对应关系，报告是否意外新增了绑定。请勿修改工程。
+
+预期两对共用 Base，各自引用不同的从面。取消的绑定候选不会创建对象。检测和交换在桌面端完成，MCP 读取确认后的定义。[第 27 步](p0-e05ar/index.html#E05AR-27) · [连续底座实算](p0-e05ar/verification.md)。
+
 
 
 

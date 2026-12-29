@@ -162,6 +162,7 @@
 | A156 | P1 [面到面接触的属性选择与新建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpsurftosurfstd.htm) | 新建、选择及复用属性。编辑选项，检查两处引用和求解输入。 | [E05AO](p0-e05ao/verification.md) 两对共享常系数及往复滑移实算通过。热电、法向属性、共享面、跨步和双端待验 |
 | A157 | P1 [摩擦系数对接触压力的依赖](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm) | 切向行为中勾选压力相关数据，输入摩擦系数及压力，验证局部滑动极限。 | [E05AP](p0-e05ap/verification.md) HC 拉格朗日乘子法两对三点插值实算通过。压力相关罚函数、其他依赖和双端待验 |
 | A158 | P1 [表面与表面接触](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-m-ItnHelpSurftosurf-sb.htm) | 先选主面再选从面，第二对选择同一主面及另一从面，编辑时交换并恢复。 | [E05AQ](p0-e05aq/verification.md) 分片主面与独立从面实算。连续主面、共享从面及双端待验 |
+| A159 | P1 [查找接触对](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itnhelpdetectionsearch.htm) | 相互作用或约束 → 查找接触对，指定分离容差，逐行高亮、交换后确认。 | [E05AR](p0-e05ar/verification.md) 两对命名平面接触批量创建与连续主面实算。曲面、高阶面、已有记录编辑与双端待验 |
 
 ## 后续核验范围
 

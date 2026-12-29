@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05aq/E05AQ.mp4">E05AQ　两对接触共用主面</a><small><a href="p0-e05aq/index.html" aria-label="E05AQ 分章播放">分章播放</a></small></span><span><a href="p0-e05ap/E05AP.mp4">E05AP　压力相关摩擦与往复滑移</a><small><a href="p0-e05ap/index.html" aria-label="E05AP 分章播放">分章播放</a></small></span><span><a href="p0-e05ao/E05AO.mp4">E05AO　共享接触属性与往复滑移</a><small><a href="p0-e05ao/index.html" aria-label="E05AO 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ar/E05AR.mp4">E05AR　查找接触对与连续底座传力</a><small><a href="p0-e05ar/index.html" aria-label="E05AR 分章播放">分章播放</a></small></span><span><a href="p0-e05aq/E05AQ.mp4">E05AQ　两对接触共用主面</a><small><a href="p0-e05aq/index.html" aria-label="E05AQ 分章播放">分章播放</a></small></span><span><a href="p0-e05ap/E05AP.mp4">E05AP　压力相关摩擦与往复滑移</a><small><a href="p0-e05ap/index.html" aria-label="E05AP 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 239 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05aq/index.html">E05 分析与载荷 · 43 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 774 行本机通过、待双端复核和签收。E01 手册按操作整理了 233 项复测。
+E02～E07 共 240 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05ar/index.html">E05 分析与载荷 · 44 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 782 行本机通过、待双端复核和签收。E01 手册按操作整理了 234 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1229,6 +1229,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05aq/verification.md">E05AQ 复测</a> · <a href="p0-e05aq/bar.msh">网格</a> · <a href="p0-e05aq/index.html#E05AQ-01">00:00.00～02:34.40</a></td>
 <td>沿用第 232 项模型，将两块底座顶面合成 Base。分别配对 SecondaryA 和 SecondaryB。试重复配对、交换、恢复，记录两端是否允许及提示差异。重开核对主面、从面与 Steel。按相同载荷计算，比较两侧位移、反力及反向滑动时刻。</td>
 </tr>
+<tr>
+<td>234</td>
+<td><a href="p0-e05ar/verification.md">E05AR 复测</a> · <a href="p0-e05ar/bar.msh">网格</a> · <a href="p0-e05ar/index.html#E05AR-01">00:00.00～01:29.80</a></td>
+<td>将两端底座用一个六面体连接，顶面并入 Base。分别从约束及相互作用菜单查找接触对。用 0.002 和 0.0032 搜索，核对两行间隙、主从面高亮、交换和重名恢复。沿用 Steel 批量确认并重开，比较预压、换向和第 4 秒表外压力对应的摩擦比。记录各端自动划分、既有记录编辑与求解差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1245,7 +1250,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～233 逐行复制</td>
+<td>01～234 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -1981,7 +1986,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05ap/E05AP.mp4">整片播放</a>　<a href="p0-e05ap/timeline.json">时间索引</a></small></article><article><span>E05AQ</span><h2>两对接触共用主面</h2>
         <small>1 章　·　44 段　·　约 02:34</small>
         <p>保留底座主面，改选第二个从面。交换后恢复主从面，再对比两对接触的压力和反向滑移。</p><a href="p0-e05aq/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05aq/E05AQ.mp4">整片播放</a>　<a href="p0-e05aq/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05aq/E05AQ.mp4">整片播放</a>　<a href="p0-e05aq/timeline.json">时间索引</a></small></article><article><span>E05AR</span><h2>查找接触对与连续底座传力</h2>
+        <small>1 章　·　27 段　·　约 01:30</small>
+        <p>按分离容差查找候选，逐行核对主从面和属性，批量创建后检查连续底座的传力与摩擦极限。</p><a href="p0-e05ar/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05ar/E05AR.mp4">整片播放</a>　<a href="p0-e05ar/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3299,6 +3307,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05aq/index.html">E05AQ 实录</a> · <a href="p0-e05aq/verification.md">复测</a> · <a href="p0-e05aq/field.e">场数据</a> · <a href="p0-e05aq/history.csv">支座反力</a></td>
 <td>两对接触共用由两片平面组成的 Base。检查交换冲突、原位恢复、保存重开和 MCP。十帧结果与独立主面逐节点比对。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05ar/index.html">E05AR 实录</a> · <a href="p0-e05ar/verification.md">复测</a> · <a href="p0-e05ar/field.e">场数据</a> · <a href="p0-e05ar/history.csv">支座反力</a></td>
+<td>查找接触对、分离容差、候选高亮、交换、重名与整批提交。连续底座的共用主面，MUMPS 十帧实算、表外压力和 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3362,7 +3375,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、连续主面与共享从面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、候选表编辑已有记录、共享从面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4336,6 +4349,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-m-ItnHelpSurftosurf-sb.htm">表面与表面接触</a></td>
 <td>先选主面再选从面，第二对选择同一主面及另一从面，编辑时交换并恢复。</td>
 <td><a href="p0-e05aq/verification.md">E05AQ</a> 分片主面与独立从面实算。连续主面、共享从面及双端待验</td>
+</tr>
+<tr>
+<td>A159</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itnhelpdetectionsearch.htm">查找接触对</a></td>
+<td>相互作用或约束 → 查找接触对，指定分离容差，逐行高亮、交换后确认。</td>
+<td><a href="p0-e05ar/verification.md">E05AR</a> 两对命名平面接触批量创建与连续主面实算。曲面、高阶面、已有记录编辑与双端待验</td>
 </tr>
 </tbody>
 </table>

@@ -258,6 +258,7 @@ VOLUMES = [
     ("p0-e05ao", "E05AO", "共享接触属性与往复滑移", "在接触对中新建属性，复用、改名和修改，核对两对反向滑移的时刻。"),
     ("p0-e05ap", "E05AP", "压力相关摩擦与往复滑移", "给共用属性输入三行摩擦系数和接触压力，核对两对接触的插值与反向滑移。"),
     ("p0-e05aq", "E05AQ", "两对接触共用主面", "保留底座主面，改选第二个从面。交换后恢复主从面，再对比两对接触的压力和反向滑移。"),
+    ("p0-e05ar", "E05AR", "查找接触对与连续底座传力", "按分离容差查找候选，逐行核对主从面和属性，批量创建后检查连续底座的传力与摩擦极限。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -486,6 +487,7 @@ def build():
                   ROOT / "tests/verify_shared_contact.py",
                   ROOT / "tests/verify_pressure_friction.py",
                   ROOT / "tests/verify_shared_main.py", ROOT / "tests/fixtures/cae/shared-main.msh",
+                  ROOT / "tests/verify_continuous_main.py", ROOT / "tests/fixtures/cae/continuous-main.msh",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ai/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
