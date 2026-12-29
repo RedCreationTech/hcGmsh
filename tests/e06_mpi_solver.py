@@ -5,14 +5,14 @@ import subprocess
 import sys
 
 
-def interrupt_checkpoint(command, mesh):
-    """Linux fixture. Block the fifth mesh split or header write in a small pipe."""
+def interrupt_checkpoint(command, mesh, step=5, batch=None):
+    """Linux fixture. Block a mesh split or header write in a small pipe."""
     import fcntl
     from pathlib import Path
     import select
 
-    folder = Path("model_out_cp/0005-mesh.cpa.gz/2" if mesh
-                  else "model_out_cp/0005-restart-0.rd")
+    folder = Path(f"model_out_cp/{step:04d}-mesh.cpa.gz/2" if mesh
+                  else f"model_out_cp/{step:04d}-restart-0.rd")
     folder.mkdir(parents=True, exist_ok=False)
     path = folder / ("split-2-0.gz" if mesh else "header")
     magic = b"\x1f\x8b" if mesh else b"RD"
@@ -36,8 +36,9 @@ def interrupt_checkpoint(command, mesh):
     # Keep exactly the bytes produced before SIGKILL for inspection.
     with path.open("xb") as output:
         output.write(prefix)
-    print("E06BE SIGKILL rank 0 writing 0005 mesh, 4096 bytes" if mesh else
-          "E06BD SIGKILL rank 0 writing 0005 header, 4096 bytes", flush=True)
+    batch = batch or ("E06BE" if mesh else "E06BD")
+    kind = "mesh" if mesh else "header"
+    print(f"{batch} SIGKILL rank 0 writing {step:04d} {kind}, 4096 bytes", flush=True)
     return 75
 
 
@@ -63,6 +64,12 @@ def main(args):
     mesh = "--gmp-stop-mesh" in args
     if mesh:
         args.remove("--gmp-stop-mesh")
+    if "--gmp-stop-mesh-twice" in args:
+        args.remove("--gmp-stop-mesh-twice")
+        checkpoint = args[args.index("--recover") + 1] if "--recover" in args else None
+        target = {None: 5, "model_out_cp/0004": 6, "model_out_cp/0005": None}[checkpoint]
+        if target and rank == "0":
+            return interrupt_checkpoint([solver, *args], True, target, "E06BF")
     command = [solver, *args]
     if (writing or mesh) and rank == "0" and "--recover" not in args:
         return interrupt_checkpoint(command, mesh)

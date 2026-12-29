@@ -272,6 +272,7 @@ VOLUMES = [
     ("p0-e05bc", "E05BC", "从上一步的接触压力开始线性改变摩擦", "从压力表切换到常数，在预览和作业摘要中核对扩展要求。按第四秒各点的压力计算摩擦极限，查看反向滑移、卸载及 MCP 回读。"),
     ("p0-e05bd", "E05BD", "连续切换摩擦压力表并从双进程检查点恢复", "两次切换接触属性。双进程在第七个增量中断，从第六秒检查点恢复。逐帧查看缩步、反向滑移和卸载，再由 MCP 回读。"),
     ("p0-e05be", "E05BE", "连续两次中断后恢复接触作业并回看日志", "双进程在两个摩擦变化步分别中断。从第六秒和第九秒续算，回看两次中断日志，核对十四帧结果与 MCP 恢复计数。"),
+    ("p0-e06bf", "E06BF", "连续两次中断检查点写入后恢复三份时程", "双进程作业在第五和第六步写入网格时中断。依次恢复，核对两次重算、九帧场结果和不同采样间隔的三条曲线。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -622,7 +623,7 @@ def build():
     files.update([ROOT / "solver/contact/GmpContact.C", ROOT / "solver/contact/build.sh",
                   DOCS / "p0-e05bc/Balance.gmp.yaml", DOCS / "p0-e05bc/History.gmp.yaml",
                   DOCS / "p0-e05bc/.work/case/Balance/Balance.i"])
-    files.update([ROOT / "tests/verify_contact_recovery.py", ROOT / "tests/e06_mpi_solver.py",
+    files.update([ROOT / "tests/verify_replay_histories.py", ROOT / "tests/verify_contact_recovery.py", ROOT / "tests/e06_mpi_solver.py",
                   DOCS / "p0-e05bd/Balance.gmp.yaml", DOCS / "p0-e05bd/History.gmp.yaml",
                   DOCS / "p0-e05bd/.work/case/Balance/Balance.i",
                   DOCS / "p0-e05be/Balance.gmp.yaml", DOCS / "p0-e05be/History.gmp.yaml",

@@ -71,6 +71,8 @@
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
+  const bool repeatMesh = scenario == 149;
+  const bool meshCheckpoint = scenario == 107 || repeatMesh;
   action_new_->trigger();
   QString stage = QStringList{"steps",
                               "jobs",
@@ -218,7 +220,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_steps",
                               "friction_ramp",
                               "pressure_ramp", "pressure_start", "pressure_cycle",
-                              "pressure_recovery"}[scenario],
+                              "pressure_recovery", "repeat_checkpoint"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -250,7 +252,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 148   ? "E05BE"
+      qInfo().noquote() << (repeatMesh        ? "E06BF"
+                          : scenario == 148   ? "E05BE"
                           : scenario == 147   ? "E05BD"
                             : scenario == 146 ? "E05BC"
                             : scenario == 145 ? "E05BB"
@@ -1265,7 +1268,7 @@ $EndElements
                        {"project_uuid", state["project_uuid"]}};
   };
   if (scenario == 8 || scenario == 13 || scenario == 97 || scenario == 104 ||
-      scenario == 105 || scenario == 106 || scenario == 107) {
+      scenario == 105 || scenario == 106 || meshCheckpoint) {
     project_path_ = dir + (scenario == 13 ? "/R13.gmp.yaml" : "/R11.gmp.yaml");
     active_model_name_ = "Model-A";
     check(save_project(project_path_), "empty project");
@@ -1426,7 +1429,7 @@ $EndElements
   module(contactPairs                                                    ? 7
          : mixed || scenario == 43 || scenario == 108 || scenario == 109 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
-                 scenario == 105 || scenario == 106 || scenario == 107
+                 scenario == 105 || scenario == 106 || meshCheckpoint
              ? 10
          : scenario >= 10                 ? 9
          : scenario >= 8                  ? 10
@@ -20170,7 +20173,7 @@ $EndElements
   }
   if (!contactPairs && scenario >= 10 && scenario != 43 && scenario != 97 &&
       scenario != 104 && scenario != 105 && scenario != 106 &&
-      scenario != 107 && !mixed && scenario != 108 && scenario != 109) {
+      !meshCheckpoint && !mixed && scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -20777,11 +20780,16 @@ $EndElements
                         .toObject()["job_id"]
                         .toString() == params("Jobs")["job_id"].toString(),
             "MCP job");
-      if (scenario == 107)
+      if (meshCheckpoint)
         check(history::additionalOutputs(
                   jobs.first().toObject()["params"].toObject().toVariantMap())
                       .size() == 3,
               "MCP histories");
+      if (repeatMesh) {
+        auto job = jobs.first().toObject()["params"].toObject().toVariantMap();
+        check(job["recoveries"].toInt() == 2 && job["status"] == "Completed" &&
+                  !job.contains("replay_csv_offsets"), "MCP recovery count and status");
+      }
       button("caeClose");
     };
     auto relay = qEnvironmentVariable("GMP_R23_RELAY");
@@ -24712,7 +24720,7 @@ $EndElements
       return;
     }
     if (scenario == 8 || scenario == 97 || scenario == 104 || scenario == 105 ||
-        scenario == 106 || scenario == 107) {
+        scenario == 106 || meshCheckpoint) {
       auto create = [&](QString name) {
         button("caeJobs");
         button("caeNew");
@@ -24757,12 +24765,13 @@ $EndElements
         return d;
       };
       if (scenario == 97 || scenario == 104 || scenario == 105 ||
-          scenario == 106 || scenario == 107) {
-        const bool meshFault = scenario == 107;
+          scenario == 106 || meshCheckpoint) {
+        const bool meshFault = meshCheckpoint;
         const bool writing = scenario == 106 || meshFault;
         const bool mpi = scenario == 105 || writing;
         const bool native = scenario == 104 || mpi;
-        const auto batch = meshFault ? "E06BE"
+        const auto batch = repeatMesh ? "E06BF"
+                           : meshFault ? "E06BE"
                            : writing ? "E06BD"
                            : mpi     ? "E06BC"
                                      : "E06BB";
@@ -24840,7 +24849,8 @@ $EndElements
         button("caeBack");
         button("caeEdit");
         check(!get("caeRecoverAnalysis")->isEnabled(), "completed recovery");
-        input("caeArgs", meshFault ? args + " --gmp-stop-mesh"
+        input("caeArgs", repeatMesh ? args + " --gmp-stop-mesh-twice"
+                         : meshFault ? args + " --gmp-stop-mesh"
                          : writing ? args + " --gmp-stop-writing"
                          : mpi     ? args + " --gmp-stop-step5"
                          : native  ? args + " --gmp-half"
@@ -24865,7 +24875,8 @@ $EndElements
                     (read(before["log"].toString()).contains("Time Step 5,") ==
                      mpi) &&
                     (!mpi || (read(before["log"].toString())
-                                  .contains(meshFault ? "E06BE SIGKILL"
+                                  .contains(repeatMesh ? "E06BF SIGKILL rank 0 writing 0005"
+                                            : meshFault ? "E06BE SIGKILL"
                                             : writing ? "E06BD SIGKILL"
                                                       : "E06BC SIGKILL") &&
                               !read(before["log"].toString())
@@ -25088,9 +25099,48 @@ $EndElements
         confirmAction("caeSubmit");
         until([&] { return !active_job_item_; }, "resume");
         auto after = params("Jobs");
+        if (repeatMesh) {
+          mark("第六步再次中断，核对第五步已经写完");
+          distributed(after);
+          const auto stamp = after["checkpoint_stamp"].toString();
+          const auto log = read(after["log"].toString());
+          check(after["status"] == "Failed" && after["recoveries"].toInt() == 1 &&
+                    after["input"] == path && get("caeRecover")->isEnabled() &&
+                    stamp.startsWith("model_out_cp/0005/") &&
+                    after["incomplete_checkpoint"] == "model_out_cp/0006" &&
+                    log.contains("E06BF SIGKILL rank 0 writing 0006") &&
+                    log.contains("model_out_cp/0004") && !log.contains("Time Step 7,"),
+                "second interruption " + get("caeRecover")->toolTip() + log.right(320));
+          qInfo().noquote() << batch << "checkpoint" << stamp;
+          check(QFile::copy(folder.filePath("model_out_cp/0006-mesh.cpa.gz/2/split-2-0.gz"),
+                            dir + "/second.header") &&
+                    QFile::copy(folder.filePath("model_history_csv.csv"), dir + "/middle.csv"),
+                "second snapshot");
+          const auto positions = QJsonDocument::fromJson(after["replay_csv_offsets"].toByteArray()).object();
+          check(positions.size() == 3 && positions["model_history_csv.csv"].toArray().first().toInteger()
+                    == QFileInfo(dir + "/half.csv").size(), "retained first history boundary");
+          wait(800);
+          mark("编辑作业，核对第二次恢复将重算第六步");
+          button("caeBack");
+          button("caeEdit");
+          button("caeRecoverAnalysis");
+          auto details = qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
+          check(details.contains("第 2 次恢复") && details.contains("0006 写入不完整") &&
+                    details.contains("model_out_cp/0005") && details.contains("网格分片 2"),
+                details);
+          wait(1300);
+          button("caeOK");
+          check(!get("caeWrite")->isEnabled(), "input locked again");
+          mark("从第五步续算，保留两次中断前的各份时程");
+          confirmAction("caeSubmit");
+          until([&] { return !active_job_item_; }, "second resume");
+          after = params("Jobs");
+          check(!after.contains("replay_csv_offsets") &&
+                    after["log"].toString().endsWith("recover-2.log"), "completed replay");
+        }
         check(after["status"] == "Completed" &&
                   !after["recover_pending"].toBool() &&
-                  after["input"] == path && after["recoveries"].toInt() == 1 &&
+                  after["input"] == path && after["recoveries"].toInt() == (repeatMesh ? 2 : 1) &&
                   after["log"] != before["log"] &&
                   (native || (read(after["log"].toString())
                                   .contains("Recovered displacement") &&
@@ -25104,7 +25154,8 @@ $EndElements
             mark("保留原始时程，核对重算时刻仅在结果中显示一次");
             const auto raw = folder.filePath("model_history_csv.csv");
             const auto lines = read(raw).trimmed().split('\n');
-            check(lines.size() == 11 && lines[6] == lines[7] &&
+            check(lines.size() == (repeatMesh ? 12 : 11) && lines[6] == lines[7] &&
+                      (!repeatMesh || (lines[8] == lines[9] && lines[8].startsWith("1.5,"))) &&
                       lines[6].startsWith("1.25,") && after["csv"] != raw &&
                       read(normal["csv"].toString()) ==
                           read(after["csv"].toString()) &&
@@ -25118,7 +25169,7 @@ $EndElements
                 const auto recovered = after["history_path_" + file].toString();
                 const auto full = normal["history_path_" + file].toString();
                 check(!recovered.isEmpty() &&
-                          (recovered == path) == (tag == "temperature") &&
+                          (recovered == path) == (!repeatMesh && tag == "temperature") &&
                           read(recovered) == read(full) &&
                           QFile::copy(path, dir + "/raw-" + tag + ".csv") &&
                           QFile::copy(full, dir + "/normal-" + tag + ".csv") &&
@@ -25129,11 +25180,13 @@ $EndElements
             }
             wait(800);
           }
-          mark("核对从第五步继续到第八步，一共九帧");
+          mark(repeatMesh ? "核对从第六步继续到第八步，一共九帧"
+                          : "核对从第五步继续到第八步，一共九帧");
           const auto log = read(after["log"].toString());
-          check(log.contains("Time Step 5,") && log.contains("Time Step 8,") &&
+          check(log.contains(repeatMesh ? "Time Step 6," : "Time Step 5,") &&
+                    (!repeatMesh || !log.contains("Time Step 5,")) && log.contains("Time Step 8,") &&
                     !log.contains("Time Step 1,") &&
-                    log.contains("model_out_cp/0004"),
+                    log.contains(repeatMesh ? "model_out_cp/0005" : "model_out_cp/0004"),
                 "step range " + log.left(450));
           for (auto result : {normal, after}) {
             auto lines = read(result["csv"].toString()).trimmed().split('\n');
@@ -25155,7 +25208,9 @@ $EndElements
                     QFile::copy(after[key].toString(), dir + "/resumed" + ext),
                 "evidence");
         }
-        if (meshFault)
+        if (repeatMesh)
+          qInfo("E06BF PASS two torn mesh writes, two replay boundaries, three histories");
+        else if (meshFault)
           qInfo("E06BE PASS interrupted gzip, bad CRC, previous step, three "
                 "histories");
         else if (writing)
@@ -25231,7 +25286,7 @@ $EndElements
                     "samples");
             }
             qInfo().noquote()
-                << "E06BE curve" << curve.yLabel << curve.points.size();
+                << batch << "curve" << curve.yLabel << curve.points.size();
           }
           wait(1550);
           button("historyClose");
@@ -25239,7 +25294,9 @@ $EndElements
         } else
           button("caeClose");
         bridge();
-        if (meshFault)
+        if (repeatMesh)
+          qInfo("cae_ui_e06_repeat_checkpoint PASS");
+        else if (meshFault)
           qInfo("cae_ui_e06_mesh_checkpoint PASS");
         else if (writing)
           qInfo("cae_ui_e06_torn_checkpoint PASS");

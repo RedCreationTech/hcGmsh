@@ -176,6 +176,7 @@
 | A170 | P1 [改变摩擦属性](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEITNRefMap/simaitn-c-friction.htm) | 在后续步选新接触属性，在分析步其他页选择线性变化。用上一步收敛压力确定起始系数。 | [E05BC](p0-e05bc/verification.md) 已验压力表到常数和十帧传力。求解端需扩展，表间实算与双端待验 |
 | A171 | P1 [改变摩擦属性](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm) · [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) | 连续换表并恢复作业。Abaqus 的 Recover 限 Explicit，Standard 走 Restart。 | [E05BD](p0-e05bd/verification.md) 已验 MOOSE 双进程同分区中断续算，双端待验 |
 | A172 | P1 [作业类型与恢复](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) | 第二次恢复时核对最新进度。GMP 增加历次日志供回看，Standard 另走 Restart。 | [E05BE](p0-e05be/verification.md) 已验 MOOSE 双进程同分区两次续算，双端待验 |
+| A173 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) · [X–Y 绘图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-xypproduce.htm) | 监控与连续恢复后多选历史变量，逐条核对采样点。 | [E06BF](p0-e06bf/verification.md) 已验 MOOSE 同机双进程，真实 ODB 与双端待验 |
 
 ## 后续核验范围
 

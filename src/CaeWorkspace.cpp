@@ -5188,12 +5188,24 @@ class CaeWorkspace : public QObject {
       if (key.startsWith("history_path_"))
         p.remove(key);
   }
+  static QJsonArray replayPositions(const QJsonValue &saved) {
+    // Older jobs recorded a single position per file.
+    return saved.isDouble() ? QJsonArray{saved} : saved.toArray();
+  }
+
   // A solver may append the last completed output twice when its matching
   // checkpoint was interrupted. Only skip a byte-identical row at the known
   // append boundary. The solver's original output is never rewritten.
-  static QString historyAfterReplay(const QString &path, qint64 offset) {
+  static QString historyAfterReplay(const QString &path, const QJsonArray &positions) {
     QFile raw(path);
-    if (offset <= 0 || offset >= raw.size() || !raw.open(QIODevice::ReadOnly))
+    QSet<qint64> boundaries;
+    const auto size = raw.size();
+    for (const auto &value : positions) {
+      const auto offset = value.toInteger();
+      if (offset > 0 && offset < size)
+        boundaries.insert(offset);
+    }
+    if (boundaries.isEmpty() || !raw.open(QIODevice::ReadOnly))
       return path;
     QTemporaryFile copy(
         QFileInfo(path).absoluteDir().filePath("recovered-XXXXXX.csv"));
@@ -5206,7 +5218,7 @@ class CaeWorkspace : public QObject {
     bool skipped = false;
     double last = 0;
     while (!raw.atEnd()) {
-      const bool boundary = raw.pos() == offset;
+      const bool boundary = boundaries.contains(raw.pos());
       auto line = raw.readLine();
       if (boundary && !previous.isEmpty() && previous == line) {
         skipped = true;
@@ -5267,9 +5279,16 @@ class CaeWorkspace : public QObject {
       const auto dir = QFileInfo(p["input"].toString()).absoluteDir();
       const auto files =
           dir.entryInfoList({"model_*.csv"}, QDir::Files | QDir::NoSymLinks);
-      QJsonObject offsets;
-      for (const auto &file : files)
-        offsets.insert(file.fileName(), file.size());
+      auto offsets = QJsonDocument::fromJson(p.value("replay_csv_offsets").toByteArray()).object();
+      for (const auto &file : files) {
+        const auto name = file.fileName();
+        auto positions = replayPositions(offsets.value(name));
+        if (positions.isEmpty() && files.size() == 1 && p.contains("replay_csv_offset"))
+          positions.append(p.value("replay_csv_offset").toLongLong());
+        if (!positions.contains(file.size()))
+          positions.append(file.size());
+        offsets.insert(name, positions);
+      }
       p["replay_csv_offsets"] = QString::fromUtf8(
           QJsonDocument(offsets).toJson(QJsonDocument::Compact));
     }
@@ -9750,10 +9769,6 @@ public:
         p["status"] = "Terminated";
       p.remove("checkpoint_stamp");
       p.remove("incomplete_checkpoint");
-      const auto offsets =
-          QJsonDocument::fromJson(p.take("replay_csv_offsets").toByteArray())
-              .object();
-      const auto singleOffset = p.take("replay_csv_offset").toLongLong();
       if (p["status"] == "Failed" || p["status"] == "Terminated") {
         const auto stopped = JobCheckpoint::inspect(p, true);
         if (!stopped.interrupted.isEmpty())
@@ -9762,6 +9777,11 @@ public:
           p["checkpoint_stamp"] = stopped.fingerprint();
       }
       if (p["status"] == "Completed") {
+        // A failed resume may itself have appended duplicate rows. Keep every
+        // boundary until the job finishes or a new full run replaces it.
+        const auto offsets =
+            QJsonDocument::fromJson(p.value("replay_csv_offsets").toByteArray()).object();
+        const auto singleOffset = p.take("replay_csv_offset").toLongLong();
         clearHistories(p);
         auto files = dir.entryList({"model_*.csv"},
                                    QDir::Files | QDir::NoSymLinks, QDir::Time);
@@ -9779,9 +9799,10 @@ public:
             if (!header.startsWith("time,") && !header.startsWith("frequency,"))
               continue;
           }
-          const auto offset = offsets.value(file).toInteger(
-              files.size() == 1 ? singleOffset : 0);
-          const auto result = historyAfterReplay(path, offset);
+          auto positions = replayPositions(offsets.value(file));
+          if (positions.isEmpty() && files.size() == 1 && singleOffset > 0)
+            positions.append(singleOffset);
+          const auto result = historyAfterReplay(path, positions);
           if (paths.isEmpty() || file == "model_history_csv.csv")
             p["csv"] = result;
           paths.insert(file, result);

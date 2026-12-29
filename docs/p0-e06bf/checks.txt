@@ -1,0 +1,66 @@
+cae_ui_e06_repeat_checkpoint
+E06BF PASS two torn mesh writes, two replay boundaries, three histories
+MCP 只读自测通过 · 握手、工具清单、会话和 33 个对象一致 · 版本 1
+cae_ui_e06_repeat_checkpoint PASS
+E06BF PASS stdio 2025-03-26 54 tools
+E06BF PASS axis on draw, edit and revolve
+E06BF PASS construction_line on draw and axis_entity_id on revolve
+E06BF PASS keep_changes_for advertises failure details and exact IDs
+E06BF PASS machining parent IDs advertised
+E06BF PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BF PASS pitch, flip_pitch, normal_to_path optional
+E06BF PASS optional shape Solid/Shell
+E06BF PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BF PASS mixed face groups and shell area advertised
+E06BF PASS optional allow_shell_split and shell_face_count
+E06BF PASS stdio face identity, effective section and change map advertised
+E06BF PASS stdio regeneration shell region list and migration map advertised
+E06BF PASS shell conflict rule advertised
+E06BF PASS reference axis, additional rotation and linked feature advertised
+E06BF PASS pure shell query, normal and projected directions advertised
+E06BF PASS curved shell reference samples, local axes and material_error advertised
+E06BF PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BF PASS three datum system types and defining axes advertised
+E06BF PASS optional material_probe accepts 1 to 32 triples on read only
+E06BF PASS shell datum link, system and varying reference axes advertised
+E06BF PASS face-level polar contacts and segment endpoints advertised
+E06BF PASS effective shell normal and original geometry advertised
+E06BF PASS orphan shell metadata advertised
+E06BF PASS M3D membrane metadata advertised
+E06BF PASS mixed surfaces and solids metadata advertised
+E06BF PASS section fields and source units advertised
+E06BF PASS composite shell metadata advertised
+E06BF PASS preintegration metadata advertised
+E06BF PASS nodal thickness metadata advertised
+E06BF PASS element thickness metadata advertised
+E06BF PASS ply-specific thickness metadata advertised
+E06BF PASS ply rotation metadata advertised
+E06BF PASS named orientation metadata advertised
+E06BF PASS polar orientation metadata advertised
+E06BF PASS shared contact properties and reference metadata advertised
+E06BF PASS paired pressure and friction columns advertised
+E06BF checkpoint model_out_cp/0004/eadd8d6faf39a546c0de624c7b361b8a339effea883506de13cf3a3380b97595
+E06BF truncated model_out_cp/0005 写入不完整。选择恢复分析可从 model_out_cp/0004 续算。
+E06BF rejected 无法续算 · 网格压缩流截断 · model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz · 上一检查点不可用 · 状态数据截断 · model_out_cp/0004-restart-1.rd
+E06BF rejected 无法续算 · 网格压缩流截断 · model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz · 上一检查点不可用 · 状态文件缺失或损坏 · model_out_cp/0004-restart-1.rd
+E06BF rejected 无法续算 · 网格压缩流截断 · model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz · 上一检查点不可用 · 状态头进程数 1 与原提交 2 不符 · model_out_cp/0004-restart-1.rd
+E06BF CRC 无法续算 · 网格压缩流截断 · model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz · 上一检查点不可用 · 网格压缩流校验失败 · model_out_cp/0004-mesh.cpa.gz/2/split-2-1.gz
+E06BF missing 无法续算 · 网格压缩流截断 · model_out_cp/0005-mesh.cpa.gz/2/split-2-0.gz · 上一检查点不可用 · 网格分片缺失或损坏 · model_out_cp/0004/split-2-1.gz
+E06BF digest 检查点内容已变化，无法续算。
+E06BF checkpoint model_out_cp/0005/fa5b6aec5649b7cc4b04cb6a2106acfd6a8795b1232b47d924cd7b06ec284f0a
+E06BF replay 1.25,305.65,9.1657232824839e-07,0.00012500000000002
+E06BF final 2,313.15,-3.9428297702589e-06,0.00019999999999992
+E06BF final 2,313.15,-3.9428297702589e-06,0.00019999999999992
+E06BF curve ux_right · model_history_csv.csv m 9
+E06BF curve ux_right · model_ux_only.csv m 9
+E06BF curve T_mean · model_temperature.csv K 5
+E06BF PASS verified checkpoint 0004 and incomplete gzip 0005
+E06BF PASS verified checkpoint 0005 and incomplete gzip 0006
+E06BF PASS max |ux - t*1e-4| 1.9000643072808465e-16
+E06BF PASS resumed.csv, 9 samples, 2 repeated rows
+E06BF PASS resumed-ux_only.csv, 9 samples, 2 repeated rows
+E06BF PASS resumed-temperature.csv, 5 samples, 1 repeated rows
+PASS 9 frames, 46 variables including metadata
+1/1 Test #6: gmp_project_store ................   Passed    0.82 sec

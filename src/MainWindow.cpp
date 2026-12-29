@@ -22577,6 +22577,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   }
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MESH_SOLVER"))
     steps.append({"cae_ui_e06_mesh_checkpoint", [this, dir] { run_cae_contract(dir, 107); }, this});
+    steps.append({"cae_ui_e06_repeat_checkpoint", [this, dir] { run_cae_contract(dir, 149); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_WRITE_SOLVER"))
     steps.append({"cae_ui_e06_torn_checkpoint", [this, dir] { run_cae_contract(dir, 106); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MPI_SOLVER"))

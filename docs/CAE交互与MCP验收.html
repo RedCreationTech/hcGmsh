@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05be/E05BE.mp4">E05BE　连续两次中断后恢复接触作业并回看日志</a><small><a href="p0-e05be/index.html" aria-label="E05BE 分章播放">分章播放</a></small></span><span><a href="p0-e05bd/E05BD.mp4">E05BD　连续切换摩擦压力表并从双进程检查点恢复</a><small><a href="p0-e05bd/index.html" aria-label="E05BD 分章播放">分章播放</a></small></span><span><a href="p0-e05bc/E05BC.mp4">E05BC　从上一步的接触压力开始线性改变摩擦</a><small><a href="p0-e05bc/index.html" aria-label="E05BC 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bf/E06BF.mp4">E06BF　连续两次中断检查点写入后恢复三份时程</a><small><a href="p0-e06bf/index.html" aria-label="E06BF 分章播放">分章播放</a></small></span><span><a href="p0-e05be/E05BE.mp4">E05BE　连续两次中断后恢复接触作业并回看日志</a><small><a href="p0-e05be/index.html" aria-label="E05BE 分章播放">分章播放</a></small></span><span><a href="p0-e05bd/E05BD.mp4">E05BD　连续切换摩擦压力表并从双进程检查点恢复</a><small><a href="p0-e05bd/index.html" aria-label="E05BD 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 253 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 886 行本机通过、待双端复核和签收。E01 手册按操作整理了 247 项复测。
+E02～E07 共 254 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06bf/index.html">E06 作业与结果 · 58 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 894 行本机通过、待双端复核和签收。E01 手册按操作整理了 248 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1299,6 +1299,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05be/verification.md">E05BE 复测</a> · <a href="p0-e05be/Balance.gmp.yaml">实算工程</a> · <a href="p0-e05be/index.html#E05BE-01">00:00.00～03:21.25</a></td>
 <td>在两段接触属性变化时各中断一次。GMP 核对恢复编号 1、2，0006 与 0010 的时刻、两次中断日志与十四帧反力。对照 Abaqus 的作业类型与监控记录，Standard 单独配置 Restart，记录流程差异。</td>
 </tr>
+<tr>
+<td>248</td>
+<td><a href="p0-e06bf/verification.md">E06BF 复测</a> · <a href="p0-e06bf/index.html#E06BF-01">00:00.00～01:44.85</a></td>
+<td>在 Windows 打开随附的结果和 CSV，核对两个位移请求各 9 点，隔步温度 5 点。Linux 测试夹具在两次网格写入时分别中断。对照 Abaqus 作业类型和历史绘图，记录 Recover 与 Restart、变量来源和曲线采样差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1315,7 +1320,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～247 逐行复制</td>
+<td>01～248 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2093,7 +2098,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05bd/E05BD.mp4">整片播放</a>　<a href="p0-e05bd/timeline.json">时间索引</a></small></article><article><span>E05BE</span><h2>连续两次中断后恢复接触作业并回看日志</h2>
         <small>1 章　·　39 段　·　约 03:21</small>
         <p>双进程在两个摩擦变化步分别中断。从第六秒和第九秒续算，回看两次中断日志，核对十四帧结果与 MCP 恢复计数。</p><a href="p0-e05be/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05be/E05BE.mp4">整片播放</a>　<a href="p0-e05be/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05be/E05BE.mp4">整片播放</a>　<a href="p0-e05be/timeline.json">时间索引</a></small></article><article><span>E06BF</span><h2>连续两次中断检查点写入后恢复三份时程</h2>
+        <small>1 章　·　28 段　·　约 01:45</small>
+        <p>双进程作业在第五和第六步写入网格时中断。依次恢复，核对两次重算、九帧场结果和不同采样间隔的三条曲线。</p><a href="p0-e06bf/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06bf/E06BF.mp4">整片播放</a>　<a href="p0-e06bf/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3277,6 +3285,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>第五步压缩分片写入中断，校验第四步压缩流与原件，恢复后保留三份原始时程。区分同名变量，三条曲线各 9、9、5 点，MCP 核对 33 个对象。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06bf/index.html">E06BF 实录</a> · <a href="p0-e06bf/verification.md">复测</a></td>
+<td>第五、第六步压缩网格写入连续中断，按文件保留两次续写位置，三份历史输出与完整分析一致。</td>
+</tr>
+<tr>
 <td>E05</td>
 <td><a href="p0-e05q/index.html">E05Q 实录</a> · <a href="p0-e05q/verification.md">复测</a> · <a href="p0-e05q/balance.txt">平衡</a></td>
 <td>三步连续求解。端面压力、变幅集中力和力偶、完全卸载。138 上单进程核对七帧节点力、支座反力和力矩。重开与 MCP 回读通过。</td>
@@ -3549,7 +3562,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、MOOSE 整片缺失、连续多次中断与不同步范围的多份时程、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、MOOSE 整片缺失、连续中断时不同起止步范围的多份时程、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -4603,6 +4616,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>第二次恢复时核对最新进度。GMP 增加历次日志供回看，Standard 另走 Restart。</td>
 <td><a href="p0-e05be/verification.md">E05BE</a> 已验 MOOSE 双进程同分区两次续算，双端待验</td>
 </tr>
+<tr>
+<td>A173</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm">作业类型</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-xypproduce.htm">X–Y 绘图</a></td>
+<td>监控与连续恢复后多选历史变量，逐条核对采样点。</td>
+<td><a href="p0-e06bf/verification.md">E06BF</a> 已验 MOOSE 同机双进程，真实 ODB 与双端待验</td>
+</tr>
 </tbody>
 </table>
 <h2 id="后续核验范围">后续核验范围</h2>
@@ -4627,6 +4646,62 @@ python3 -B tools/verify_cae_narration.py</code></pre>
 <p>合成时比对视频流摘要、帧数和原章节，检查音轨时长及字幕数量。离线复核脚本读取总包，逐个检查文件摘要、字幕文本和时间，解码每条音轨并检查每个字幕区间有声音。上述检查不能替代对中英文混排、缩写和专有名词读音的人工听审。</p>
 <h2 id="b-站发布与本地留存">B 站发布与本地留存</h2>
 <p>每轮先保留本机正式成片，完成总包、字幕和配音核验，再把可公开的成片发布到同一个 <strong>GMP-ISE实录</strong> 系列。标题包含系列关键词，分段以功能命名。没有新版合集权限时，使用个人空间的系列自动收录。投稿前检查画面和功能说明，不公开客户私有模型、访问令牌或未定稿画面。请勿直接上传 ZIP、日志、测试数据或扫目录上传全部 MP4。</p>
+<h3 id="本机每三小时同步规则">本机每三小时同步规则</h3>
+<p>已启用的本地任务名为「同步 CAE 成片到 B 站系列」。每 3 小时检查一次，沿用同一个任务。电脑休眠、登录过期、限流或审核会推迟发布。保留本机原件及历史稿件。每轮按下列顺序执行。</p>
+<ol type="1">
+<li>检查队列进程和独占锁，避免重复启动。按总包清单、时间轴和 SHA-256 核对成片，检查标题、说明、字幕和画面可公开。只处理带中文字幕、晓晓 +20% 配音和 AI 合成声明的正式视频。</li>
+<li>按功能归类，使用下表中的主稿。每个新 MP4 占一个独立分 P，按清单顺序追加在原 BV 末尾。同专题的多段视频可以一次追加。保留原封面、标题主体、简介、原有分 P 的标题、说明、文件、CID 和顺序，仅更新标题末尾的总 P 数。原播放链接继续有效。</li>
+<li>本机回执、创作中心、公开系列三方核对。原稿正在转码或审核、原分 P 变化、疑似重复或触及分 P 上限时暂停该专题，不另投同名视频。已有分 P 的修订版须注明版本差异，不覆盖旧片。相同摘要及退役视频跳过。</li>
+<li>仅在确认现有专题均不适用且线上没有同类稿件时，才在同一系列登记新专题。先更新 <code>TOPICS</code> 和总包映射，再用 <code>--submit 新编号</code> 首次投稿，核实后在 <code>PRIMARY</code> 记录 BV 号。自动同步不为缺失回执的新编号创建稿件。</li>
+<li>先保存分段回执，追加前再次核对原稿。提交后记录同一 BV 的完整分段清单，逐项回查并区分待上传、已传未提交、审核中、已公开待收录、已公开并收录。更新进度时报告新增分 P 范围、播放链接和异常。没有变化时无需重复通知。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>线上主稿</th>
+<th>功能归类</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>01</td>
+<td><a href="https://www.bilibili.com/video/BV1T72NzFE2L/">BV1T72NzFE2L</a></td>
+<td>工作区与综合操作、历史总片、人工交接</td>
+</tr>
+<tr>
+<td>02</td>
+<td><a href="https://www.bilibili.com/video/BV1Cp2NzREo8/">BV1Cp2NzREo8</a></td>
+<td>草图、约束、特征与扫掠建模</td>
+</tr>
+<tr>
+<td>03</td>
+<td><a href="https://www.bilibili.com/video/BV1Zv2Nz2EiW/">BV1Zv2Nz2EiW</a></td>
+<td>装配、分区、选区</td>
+</tr>
+<tr>
+<td>04</td>
+<td><a href="https://www.bilibili.com/video/BV1df2Pz3Eh3/">BV1df2Pz3Eh3</a></td>
+<td>网格播种、扫掠与质量检查</td>
+</tr>
+<tr>
+<td>05</td>
+<td><a href="https://www.bilibili.com/video/BV1U52NzcE1M/">BV1U52NzcE1M</a></td>
+<td>分析步、载荷、绑定、接触与摩擦</td>
+</tr>
+<tr>
+<td>06</td>
+<td><a href="https://www.bilibili.com/video/BV1JD2PzmEYE/">BV1JD2PzmEYE</a></td>
+<td>作业恢复、时程与场结果、多视口</td>
+</tr>
+<tr>
+<td>07</td>
+<td><a href="https://www.bilibili.com/video/BV16i2Tz9Ewh/">BV16i2Tz9Ewh</a></td>
+<td>文件交换、调度、MCP 建模、复合壳</td>
+</tr>
+</tbody>
+</table>
+<p>历史单稿 E02K 保持原样，去重时计入历史回执。后续草图视频追加到 02 主稿。专题 05 的首批追加示例为原有 41 P，新增 E05AP～E05BE 共 16 个文件，预期追加为 P42～P57。实际进度以创作中心和系列回查为准。</p>
 <h3 id="视频范围">视频范围</h3>
 <table>
 <thead>
@@ -4659,13 +4734,13 @@ bili status --yaml</code></pre>
 <pre class="bash"><code>BILI_PY=&quot;$(uv tool dir)/bilibili-cli/bin/python&quot;
 # 只查审核和收录
 &quot;$BILI_PY&quot; -B tools/cae_bilibili.py --uid &quot;$BILI_UID&quot; --series &quot;$BILI_SERIES&quot; --check
-# 发布已核对的待发成片，若只发一个专题则把 --sync 改为对应的 --submit 02 等
+# 向已有主稿追加待发成片。只处理一个专题时改用 --submit 02 等
 &quot;$BILI_PY&quot; -u -B tools/cae_bilibili.py --uid &quot;$BILI_UID&quot; --series &quot;$BILI_SERIES&quot; --sync</code></pre>
 <h3 id="进度与恢复">进度与恢复</h3>
 <ul>
 <li>打开 <code>~/Movies/GMP-ISE-Bilibili/视频清单.csv</code>，按功能查找本地原片、状态和对应分段链接。视频沿用仓库本地路径，只另存封面、清单和投稿回执。此目录不提交 Git，迁移电脑时请一并保留回执。</li>
 <li>同时仅运行一个队列。每个分段完成后记录文件回执，限速时先暂停。重新运行会从尚未上传的分段继续。已取得 BV 号的相同文件按 SHA-256 跳过，审核中也不重复投。</li>
-<li>若提交过程中失去响应，程序会保留提交中标记。先从创作中心按标题和分段核实结果。确认已有稿件时，补齐对应的 BV 号和稿件编号后再恢复队列。禁止直接清空回执重投。</li>
+<li>若提交过程中失去响应，程序会保留提交中标记。先从创作中心按标题和分段核实结果。若已追加，按原 BV 核实完整 CID 顺序、分段标题和新增文件，补齐原回执后再恢复队列。禁止直接清空回执重投。</li>
 <li>投稿完成后再执行 <code>--check</code>。仅在稿件已公开、分段编号与名称逐一匹配、且系列能查到稿件时记为“已公开并收录”。如果自动收录延迟，先等审核和空间更新，再从系列管理添加现有稿件。</li>
 <li>B 站转码后的字幕显示以播放器为准。需要可切换字幕、逐项验收和模型附件时，仍使用本机总包。</li>
 </ul>

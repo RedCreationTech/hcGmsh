@@ -286,6 +286,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 245 | [E05BC 复测](p0-e05bc/verification.md) · [实算工程](p0-e05bc/Balance.gmp.yaml) · [00:00.00～01:39.60](p0-e05bc/index.html#E05BC-01) | 两端核对初始三行压力表。在 Reverse 换用 0.08，并在其他页选线性变化。GMP 求解端须预装匹配的 GmpContact。比较第 4 秒各点压力、第 5～8 秒滑移点极限和支座反力、第 9 秒卸载。记录两端版本、单位、离散方式和误差。 |
 | 246 | [E05BD 复测](p0-e05bd/verification.md) · [实算工程](p0-e05bd/Balance.gmp.yaml) · [00:00.00～02:49.55](p0-e05bd/index.html#E05BD-01) | 对照 Steel → Glide → Steel 两次变化和原面组。GMP 使用配套扩展和两个进程，核对第六秒检查点与缩步后的反力。Abaqus/Standard 按 Restart 单独配置，记录实际时间轴、步初压力和流程差异，不要求生成相同文件。 |
 | 247 | [E05BE 复测](p0-e05be/verification.md) · [实算工程](p0-e05be/Balance.gmp.yaml) · [00:00.00～03:21.25](p0-e05be/index.html#E05BE-01) | 在两段接触属性变化时各中断一次。GMP 核对恢复编号 1、2，0006 与 0010 的时刻、两次中断日志与十四帧反力。对照 Abaqus 的作业类型与监控记录，Standard 单独配置 Restart，记录流程差异。 |
+| 248 | [E06BF 复测](p0-e06bf/verification.md) · [00:00.00～01:44.85](p0-e06bf/index.html#E06BF-01) | 在 Windows 打开随附的结果和 CSV，核对两个位移请求各 9 点，隔步温度 5 点。Linux 测试夹具在两次网格写入时分别中断。对照 Abaqus 作业类型和历史绘图，记录 Recover 与 Restart、变量来源和曲线采样差异。 |
 
 ## 3　交付记录
 
@@ -293,4 +294,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～247 逐行复制 | | | | 待验 |
+| 01～248 逐行复制 | | | | 待验 |

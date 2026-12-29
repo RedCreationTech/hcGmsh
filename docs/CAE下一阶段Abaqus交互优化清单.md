@@ -348,6 +348,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E06BC](p0-e06bc/verification.md) 多处理器开关和数量、MPI 双进程故障注入、状态头与分片校验、恢复后九帧结果和 MCP 读回。
 - [x] [E06BD](p0-e06bd/verification.md) 检查点状态头真实写入中断、数据截断、上一步复核与确认、重复时刻保留原件、九帧和 MCP 回读。
 - [x] [E06BE](p0-e06be/verification.md) 中断压缩分片写入，区分 CRC 错误和截断。三份 CSV 分别核对重算边界，历史输出侧栏切换请求，多选同名变量绘图并核对 MCP。
+- [x] [E06BF](p0-e06bf/verification.md) 同一双进程作业在写第五和第六步网格时各中断一次。两处重算记录按文件核对，原始 CSV 保留，结果与完整计算一致。跨节点、队列、不同步范围、Windows 与 Abaqus 待验。
 - 待验 MOOSE 整片缺失、连续中断和多步时程对齐、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
@@ -866,6 +867,14 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BE / TASK-020 | 侧栏切换历史输出请求 | 待录 | [01:00.40～01:04.65](p0-e06be/index.html#E06BE-21) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
 | E06BE / TASK-020 | 选取同名变量与不同采样间隔的曲线 | 待录 | [01:04.65～01:12.95](p0-e06be/index.html#E06BE-22) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
 | E06BE / TASK-020 | 独立 MCP 和三份输出引用 | 待录 | [01:12.95～01:17.30](p0-e06be/index.html#E06BE-25) | [复测](p0-e06be/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 完整分析与第五步网格写入中断 | 待录 | [00:00.00～00:21.80](p0-e06bf/index.html#E06BF-01) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 截断提示与状态数据缺失 | 待录 | [00:21.80～00:32.10](p0-e06bf/index.html#E06BF-06) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 进程数、CRC 与网格分片缺失 | 待录 | [00:32.10～00:39.30](p0-e06bf/index.html#E06BF-10) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 恢复分析、摘要与取消 | 待录 | [00:39.30～00:53.65](p0-e06bf/index.html#E06BF-13) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 第六步再次中断与第二次恢复 | 待录 | [00:53.65～01:20.30](p0-e06bf/index.html#E06BF-18) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 原始时程、九帧与输出切换 | 待录 | [01:20.30～01:30.20](p0-e06bf/index.html#E06BF-22) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 绘制两条同名位移和隔步温度 | 待录 | [01:30.20～01:38.50](p0-e06bf/index.html#E06BF-25) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
+| E06BF / TASK-020 | 独立 MCP、恢复次数与三份引用 | 待录 | [01:38.50～01:44.85](p0-e06bf/index.html#E06BF-28) | [复测](p0-e06bf/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 连续三步与端面总力 | 待录 | [00:00.00～00:10.75](p0-e05q/index.html#E05Q-01) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 停用、空白格和恢复传递 | 待录 | [00:10.75～00:18.05](p0-e05q/index.html#E05Q-04) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 变幅三分量集中力 | 待录 | [00:18.05～00:28.30](p0-e05q/index.html#E05Q-07) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |

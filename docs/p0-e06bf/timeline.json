@@ -1,0 +1,357 @@
+{
+  "movie": "E06BF.mp4",
+  "sha256": "1596d70d3c890ce8b58e92f8cb26e9746530de5de075b806df0d8abd7ab59ef5",
+  "groups": [
+    {
+      "id": "repeat_checkpoint",
+      "title": "连续两次中断检查点写入后恢复三份时程",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E06BF-01",
+      "group": "repeat_checkpoint",
+      "title": "创建热膨胀作业，在提交页检查默认作业类型",
+      "start": 0.0,
+      "end": 3.05
+    },
+    {
+      "id": "E06BF-02",
+      "group": "repeat_checkpoint",
+      "title": "打开并行化，单进程时处理器数量不可编辑",
+      "start": 3.05,
+      "end": 5.45
+    },
+    {
+      "id": "E06BF-03",
+      "group": "repeat_checkpoint",
+      "title": "勾选使用多个处理器，设为两个 MPI 进程",
+      "start": 5.45,
+      "end": 7.85
+    },
+    {
+      "id": "E06BF-04",
+      "group": "repeat_checkpoint",
+      "title": "完整分析 · MOOSE 计算八个增量的热膨胀",
+      "start": 7.85,
+      "end": 14.3
+    },
+    {
+      "id": "E06BF-05",
+      "group": "repeat_checkpoint",
+      "title": "写第五步压缩网格分片时中断零号进程",
+      "start": 14.3,
+      "end": 21.8
+    },
+    {
+      "id": "E06BF-06",
+      "group": "repeat_checkpoint",
+      "title": "核对第五步网格压缩流截断和第四步恢复提示",
+      "start": 21.8,
+      "end": 24.9
+    },
+    {
+      "id": "E06BF-07",
+      "group": "repeat_checkpoint",
+      "title": "移走检查点并放入空文件，检查恢复选项禁用",
+      "start": 24.9,
+      "end": 27.3
+    },
+    {
+      "id": "E06BF-08",
+      "group": "repeat_checkpoint",
+      "title": "截去第四步数据末字节，拒绝继续向前回退",
+      "start": 27.3,
+      "end": 29.7
+    },
+    {
+      "id": "E06BF-09",
+      "group": "repeat_checkpoint",
+      "title": "暂移一号进程的状态目录，检查缺失提示",
+      "start": 29.7,
+      "end": 32.1
+    },
+    {
+      "id": "E06BF-10",
+      "group": "repeat_checkpoint",
+      "title": "模拟状态头只记录一个进程，禁止错误恢复",
+      "start": 32.1,
+      "end": 34.5
+    },
+    {
+      "id": "E06BF-11",
+      "group": "repeat_checkpoint",
+      "title": "仅改第四步网格的校验值，拒绝读取损坏分片",
+      "start": 34.5,
+      "end": 36.9
+    },
+    {
+      "id": "E06BF-12",
+      "group": "repeat_checkpoint",
+      "title": "移走第四步网格分片，禁止恢复",
+      "start": 36.9,
+      "end": 39.3
+    },
+    {
+      "id": "E06BF-13",
+      "group": "repeat_checkpoint",
+      "title": "选恢复分析，核对原程序与检查点，取消后保持完整分析",
+      "start": 39.3,
+      "end": 43.15
+    },
+    {
+      "id": "E06BF-14",
+      "group": "repeat_checkpoint",
+      "title": "再次选恢复并确定，管理器禁止覆盖原输入",
+      "start": 43.15,
+      "end": 46.45
+    },
+    {
+      "id": "E06BF-15",
+      "group": "repeat_checkpoint",
+      "title": "等长改写状态数据，验证检查点摘要拦截",
+      "start": 46.45,
+      "end": 48.85
+    },
+    {
+      "id": "E06BF-16",
+      "group": "repeat_checkpoint",
+      "title": "更改快照输入，提交应拒绝续算且保留原作业",
+      "start": 48.85,
+      "end": 51.25
+    },
+    {
+      "id": "E06BF-17",
+      "group": "repeat_checkpoint",
+      "title": "还原输入，取消确认，检查仍可再次提交",
+      "start": 51.25,
+      "end": 53.65
+    },
+    {
+      "id": "E06BF-18",
+      "group": "repeat_checkpoint",
+      "title": "确认从原目录续算，核对独立日志与位移",
+      "start": 53.65,
+      "end": 63.85
+    },
+    {
+      "id": "E06BF-19",
+      "group": "repeat_checkpoint",
+      "title": "第六步再次中断，核对第五步已经写完",
+      "start": 63.85,
+      "end": 66.25
+    },
+    {
+      "id": "E06BF-20",
+      "group": "repeat_checkpoint",
+      "title": "编辑作业，核对第二次恢复将重算第六步",
+      "start": 66.25,
+      "end": 71.15
+    },
+    {
+      "id": "E06BF-21",
+      "group": "repeat_checkpoint",
+      "title": "从第五步续算，保留两次中断前的各份时程",
+      "start": 71.15,
+      "end": 80.3
+    },
+    {
+      "id": "E06BF-22",
+      "group": "repeat_checkpoint",
+      "title": "保留原始时程，核对重算时刻仅在结果中显示一次",
+      "start": 80.3,
+      "end": 82.7
+    },
+    {
+      "id": "E06BF-23",
+      "group": "repeat_checkpoint",
+      "title": "核对从第六步继续到第八步，一共九帧",
+      "start": 82.7,
+      "end": 85.45
+    },
+    {
+      "id": "E06BF-24",
+      "group": "repeat_checkpoint",
+      "title": "打开恢复结果，切换位移和隔步温度请求",
+      "start": 85.45,
+      "end": 90.2
+    },
+    {
+      "id": "E06BF-25",
+      "group": "repeat_checkpoint",
+      "title": "结果菜单打开历史输出，核对五个变量条目",
+      "start": 90.2,
+      "end": 92.6
+    },
+    {
+      "id": "E06BF-26",
+      "group": "repeat_checkpoint",
+      "title": "按来源选取两条同名位移和一条隔步温度",
+      "start": 92.6,
+      "end": 95.0
+    },
+    {
+      "id": "E06BF-27",
+      "group": "repeat_checkpoint",
+      "title": "绘制三条曲线，分别核对九点、九点和五点",
+      "start": 95.0,
+      "end": 98.5
+    },
+    {
+      "id": "E06BF-28",
+      "group": "repeat_checkpoint",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 98.5,
+      "end": 104.85
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "12cfb01a2aaa71f6a5588c3088aac6a5b7821c90501a6e2e6ea269fdd7083f8e",
+    "cues": [
+      [
+        0.1,
+        1.46,
+        "默认完整分析"
+      ],
+      [
+        3.15,
+        4.37,
+        "打开并行化"
+      ],
+      [
+        5.55,
+        7.02,
+        "选择两个处理器"
+      ],
+      [
+        7.95,
+        10.27,
+        "完整计算，输出三份时程"
+      ],
+      [
+        14.4,
+        16.22,
+        "第五步写网格时中断"
+      ],
+      [
+        21.9,
+        23.27,
+        "核对网格截断"
+      ],
+      [
+        25.0,
+        26.23,
+        "拦截空文件"
+      ],
+      [
+        27.4,
+        28.98,
+        "数据少了一个字节"
+      ],
+      [
+        29.8,
+        31.23,
+        "缺少一号进程"
+      ],
+      [
+        32.2,
+        33.62,
+        "进程数量不符"
+      ],
+      [
+        34.6,
+        35.8,
+        "校验值错误"
+      ],
+      [
+        37.0,
+        38.45,
+        "缺少网格分片"
+      ],
+      [
+        39.4,
+        42.51,
+        "核对第四步，两片网格和九份文件"
+      ],
+      [
+        43.25,
+        44.46,
+        "锁定原输入"
+      ],
+      [
+        46.55,
+        47.88,
+        "拒绝数据改写"
+      ],
+      [
+        48.95,
+        50.27,
+        "拒绝输入变更"
+      ],
+      [
+        51.35,
+        52.77,
+        "核对重算提示"
+      ],
+      [
+        53.75,
+        56.12,
+        "恢复计算，重新执行第五步"
+      ],
+      [
+        63.95,
+        65.4,
+        "第六步再次中断"
+      ],
+      [
+        66.35,
+        68.13,
+        "核对第二次恢复起点"
+      ],
+      [
+        71.25,
+        72.89,
+        "从第五步继续计算"
+      ],
+      [
+        80.4,
+        81.82,
+        "保留原始时程"
+      ],
+      [
+        82.8,
+        84.19,
+        "核对九帧结果"
+      ],
+      [
+        85.55,
+        87.02,
+        "切换时程请求"
+      ],
+      [
+        90.3,
+        91.64,
+        "打开历史输出"
+      ],
+      [
+        92.7,
+        94.13,
+        "区分同名位移"
+      ],
+      [
+        95.1,
+        96.53,
+        "核对三条曲线"
+      ],
+      [
+        98.6,
+        100.9,
+        "独立进程回读作业和版本"
+      ]
+    ],
+    "supporting": {}
+  }
+}
