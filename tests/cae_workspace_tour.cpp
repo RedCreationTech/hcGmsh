@@ -212,7 +212,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "bulk_pairs",
                               "gap_pairs",
                               "merge_pairs",
-                              "angle_pairs"}[scenario],
+                              "angle_pairs",
+                              "manual_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -244,7 +245,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 140   ? "E05AW"
+      qInfo().noquote() << (scenario == 141   ? "E05AX"
+                            : scenario == 140 ? "E05AW"
                             : scenario == 139 ? "E05AV"
                             : scenario == 138 ? "E05AU"
                             : scenario == 137 ? "E05AT"
@@ -481,7 +483,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool gapPairs = scenario == 138;
   const bool mergePairs = scenario == 139;
   const bool anglePairs = scenario == 140;
-  const bool detectPairs = scenario == 135 || editPairs || gapPairs || mergePairs || anglePairs;
+  const bool manualPairs = scenario == 141;
+  const bool detectPairs = manualPairs || scenario == 135 || editPairs || gapPairs || mergePairs || anglePairs;
   const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
@@ -20956,7 +20959,133 @@ $EndElements
           check(false, "candidate context menu " + name);
         };
         const QString baseFaces = anglePairs ? "BaseA BaseB Bridge" : "Base";
-        if (anglePairs) {
+        if (manualPairs) {
+          const auto initial = model_session_.revision();
+          auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
+          auto camera = viewer_->renderer_->GetActiveCamera();
+          camera->SetFocalPoint(2., .5, 1.);
+          camera->SetPosition(2., -6., 5.);
+          camera->SetViewUp(0, 0, 1);
+          viewer_->renderer_->ResetCamera();
+          viewer_->render_window_->Render();
+          auto hit = [&](double x, double z, QString expected) {
+            auto r = viewer_->renderer_;
+            auto view = viewer_->vtk_widget_;
+            r->SetWorldPoint(x, .5, z, 1.);
+            r->WorldToDisplay();
+            auto pt = r->GetDisplayPoint();
+            auto size = r->GetSize();
+            QPoint at(qRound(pt[0] * view->width() / size[0]),
+                      qRound((size[1] - 1 - pt[1]) * view->height() / size[1]));
+            check(view->rect().contains(at), "visible surface");
+            click(view, at);
+            auto c = qobject_cast<QComboBox *>(get("caePairSurface"));
+            check(c->currentText() == expected, "picked " + c->currentText() + " expected " + expected + message());
+            wait(820);
+          };
+          auto search = [&](int count) {
+            button("caeSearchPairs");
+            wait(850);
+            check(table()->rowCount() == count, "candidate count " + message());
+          };
+          auto manual = [&] {
+            check(!get("caeContinue")->isEnabled(), "empty prompt");
+            hit(2., 1., "Base");
+            button("caeContinue");
+            auto c = qobject_cast<QComboBox *>(get("caePairSurface"));
+            check(c->findText("Base") < 0 && !get("caeContinue")->isEnabled(), "exclude main");
+          };
+          auto abort = [&] {
+            QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QApplication::sendEvent(viewer_->vtk_widget_, &esc);
+            wait(750);
+          };
+          mark("查找两处接触，默认属性选 Steel");
+          button("caeFindPairs");
+          choose("caePairProperty","Steel");
+          input("caePairDistance","0.0032");
+          search(2);
+          check(text(0,2) == "SecondaryA" && text(1,2) == "SecondaryB", "two found");
+          mark("关闭再开启视口高亮，核对从面");
+          button("caeHighlightPairs");
+          check(viewer_->actor_->GetProperty()->GetOpacity() > .5, "no overlay");
+          cell(1, 3);
+          wait(500);
+          button("caeHighlightPairs");
+          check(viewer_->actor_->GetProperty()->GetOpacity() < .2, "overlay");
+          mark("右键删除第二行，仅移除候选");
+          context(1, 4, "删除");
+          check(table()->rowCount() == 1 && text(0,2) == "SecondaryA", "remove B");
+          wait(850);
+          mark("工具栏添加，点主面后按 Esc 放弃");
+          button("caeAddPair");
+          manual();
+          abort();
+          check(table()->rowCount() == 1 && model_session_.revision()==initial, "escape");
+          mark("尝试重复添加左侧，阻止重复面");
+          button("caeAddPair");
+          manual();
+          hit(.5, 1.001, "SecondaryA");
+          button("caeContinue");
+          check(message().contains("已存在"), "duplicate");
+          wait(750);
+          button("caeCancelPairPick");
+          mark("多选后从工具栏删除全部新候选");
+          input("caePairDistance","0.0033");
+          search(2);
+          pick(0,4);
+          pick(1,4,Qt::ShiftModifier);
+          button("caeRemovePair");
+          check(!table()->rowCount() && !get("caeOK")->isEnabled(), "empty draft");
+          mark("收紧容差，只能检出左侧一对");
+          input("caePairDistance","0.002");
+          search(1);
+          mark("右键添加，选择红色底座并确定");
+          context(0, 4, "添加");
+          manual();
+          mark("点右侧从面，品红色高亮后确定");
+          hit(3.5, 1.003, "SecondaryB");
+          button("caeContinue");
+          check(table()->rowCount()==2 && text(1,1)=="Base" && text(1,2)=="SecondaryB" &&
+                    text(1,5)=="Steel" && text(1,3)=="—" && text(0,0)!=text(1,0), "manual defaults");
+          wait(720);
+          mark("手动补选后重算间隙，核对零点零零三");
+          button("caeMeasurePair");
+          button("caeGapOK");
+          for (int n=0; n<60 && text(1,3)=="—"; ++n)
+            wait(80);
+          check(std::abs(text(1,3).toDouble()-.003)<2.e-7, "manual separation");
+          wait(870);
+          mark("放宽容差重搜，保留补选并排重");
+          table()->item(1,0)->setText("PairB");
+          input("caePairDistance","0.0032");
+          search(2);
+          check(text(0,0)=="PairB" && text(0,2)=="SecondaryB" && text(1,2)=="SecondaryA" &&
+                    std::abs(text(0,3).toDouble()-.003)<2.e-7, "manual survived");
+          mark("按名称排序，一次确认写入两对接触");
+          table()->item(1,0)->setText("PairA");
+          auto h = table()->horizontalHeader();
+          click(h->viewport(), {23, h->height()/2});
+          if (text(0,0) != "PairA")
+            click(h->viewport(), {23, h->height()/2});
+          check(text(0,0)=="PairA" && text(1,0)=="PairB", "name sort");
+          wait(870);
+          button("caeOK");
+          check(find_root_item("Interactions")->childCount()==2 &&
+                    model_session_.revision()==initial+1,"one commit " + message());
+          button("caeClose");
+          mark("已有对象禁用候选删除，复查不重复");
+          button("caeFindPairs");
+          input("caePairDistance","0.0032");
+          auto toggle = get("caeShowExistingPairs");
+          click(toggle, {9, toggle->height()/2});
+          search(2);
+          cell(1,3);
+          check(!get("caeRemovePair")->isEnabled() && !get("caeOK")->isEnabled(),
+                "saved objects protected");
+          wait(850);
+          button("caeCancel");
+        } else if (anglePairs) {
           const auto saved = mesh_snapshot_;
           const auto initial = model_session_.revision();
           auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
@@ -23192,6 +23321,11 @@ $EndElements
           qInfo("E05AU PASS mesh and BREP separation, toolbar and menu, stale data, "
                 "swap symmetry, saved pairs, ten frames and MCP");
           qInfo("cae_ui_e05_gap_pairs PASS");
+          return;
+        }
+        if (manualPairs) {
+          qInfo("E05AX PASS viewport picks, highlight, cancel, removal, rescan, defaults, 10 frames and MCP");
+          qInfo("cae_ui_e05_manual_pairs PASS");
           return;
         }
         if (anglePairs) {

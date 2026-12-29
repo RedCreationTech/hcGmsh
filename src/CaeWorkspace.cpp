@@ -2837,6 +2837,15 @@ class CaeWorkspace : public QObject {
       notice("已放弃候选，保留原选区");
       return true;
     }
+    if (box && picking && e->type() == QEvent::KeyPress &&
+        static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape &&
+        (o == v->vtk_widget_ || o == box || box->isAncestorOf(qobject_cast<QWidget *>(o)))) {
+      auto cancel = box->findChild<QPushButton *>("caeCancelPairPick");
+      if (cancel && cancel->isVisible() && !picking->view()->isVisible()) {
+        cancel->click();
+        return true;
+      }
+    }
     if (o != v->vtk_widget_)
       return false;
     if (loadNodes && e->type() == QEvent::Leave)
@@ -2877,7 +2886,7 @@ class CaeWorkspace : public QObject {
       return false;
     auto event = static_cast<QMouseEvent *>(e);
     if (event->button() == Qt::MiddleButton) {
-      if (!loadNodes) {
+      if (!loadNodes && picking->objectName() != "caePairSurface") {
         picking = nullptr;
         pickNode = nullptr;
       }
@@ -2893,7 +2902,8 @@ class CaeWorkspace : public QObject {
     vtkNew<vtkCellPicker> picker;
     picker->PickFromListOn();
     for (auto a : overlays)
-      picker->AddPickList(a);
+      if (picking->objectName() != "caePairSurface" || picking->findText(targets.value(a)) >= 0)
+        picker->AddPickList(a);
     auto p = event->position();
     auto size = v->render_window_->GetSize();
     picker->Pick(p.x() * size[0] / v->vtk_widget_->width(),
@@ -3137,7 +3147,22 @@ class CaeWorkspace : public QObject {
     dialog->show();
   }
   void findContactPairs(bool ties) {
-    auto layout = window("查找接触对", 720);
+    auto outer = window("查找接触对", 720);
+    auto panel = new QWidget;
+    outer->addWidget(panel);
+    auto layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto prompt = new QWidget;
+    outer->addWidget(prompt);
+    prompt->hide();
+    auto instructions = new QVBoxLayout(prompt);
+    instructions->setContentsMargins(0, 0, 0, 0);
+    auto surface = new QComboBox;
+    surface->setObjectName("caePairSurface");
+    instructions->addWidget(surface);
+    auto confirm = line(instructions);
+    auto next = button(confirm, "确定", "caeContinue", [] {});
+    auto abort = button(confirm, "取消", "caeCancelPairPick", [] {});
     const auto revision = w->model_session_.revision();
     auto tabs = new QTabWidget;
     tabs->setObjectName("caePairOptions");
@@ -3198,6 +3223,11 @@ class CaeWorkspace : public QObject {
       b->setIcon(icons::get(icon));
       return b;
     };
+    auto add = tool("caeAddPair", "添加", "tree_add", [] {});
+    auto remove = tool("caeRemovePair", "删除", "tree_remove", [] {});
+    auto visible = tool("caeHighlightPairs", "在视口中高亮显示", "apply_view", [] {});
+    visible->setCheckable(true);
+    visible->setChecked(true);
     auto cells = tool("caeEditCells", "编辑单元格…", "tree_rename", [] {});
     auto merge = tool("caeMergePairs", "合并", "bool_fuse", [] {});
     auto measure = tool("caeMeasurePair", "重新计算间隙…", "dim_distance", [] {});
@@ -3307,6 +3337,8 @@ class CaeWorkspace : public QObject {
     });
     button(actions, "取消", "caeCancel", [this] { close(); });
     auto refresh = [=] {
+      add->setEnabled(!timer->isActive());
+      remove->setEnabled(!timer->isActive() && drafts->canRemove());
       merge->setEnabled(!timer->isActive() && drafts->selectedRows().size() >= 2);
       cells->setEnabled(!timer->isActive() && !drafts->selectedEditors().isEmpty());
       bool pending = false;
@@ -3319,13 +3351,124 @@ class CaeWorkspace : public QObject {
     };
     auto highlight = [=] {
       int i = candidates->currentRow();
-      if (i >= 0 && !candidates->isRowHidden(i))
+      if (visible->isChecked() && i >= 0 && !candidates->isRowHidden(i))
         colorRegions(candidates->item(i, 1)->text(), candidates->item(i, 2)->text(),
                      false, false, true);
       else
         clearActors();
       refresh();
     };
+    connect(visible, &QPushButton::toggled, box, highlight);
+    connect(remove, &QPushButton::clicked, box, [=] {
+      drafts->removeSelected();
+      highlight();
+      notice("已删除所选新候选。已有相互作用和绑定请在管理器中删除。");
+    });
+    auto nameGenerator = [=] {
+      const auto saved = names(ties ? "Constraints" : "Interactions");
+      QSet<QString> used(saved.cbegin(), saved.cend());
+      for (int i = 0; i < candidates->rowCount(); ++i)
+        used.insert(candidates->item(i, ContactCandidates::Name)->text().trimmed());
+      return [used, ties, serial = 0]() mutable {
+        QString name;
+        do {
+          name = QString(ties ? "Tie-%1" : "Int-%1").arg(++serial);
+        } while (used.contains(name));
+        return name;
+      };
+    };
+    auto primary = std::make_shared<QString>();
+    auto chooseSurface = [=] {
+      picking = surface;
+      QSignalBlocker guard(surface);
+      surface->clear();
+      auto names = boundaries();
+      names.removeAll(*primary);
+      surface->addItems(names);
+      surface->setCurrentIndex(-1);
+      next->setEnabled(false);
+      colorRegions(*primary, {}, false, false, true);
+      notice(primary->isEmpty() ? "在视口选择主面（红色），然后单击确定或按中键"
+                                : "主面 " + *primary + " · 选择从面（品红色），然后单击确定或按中键");
+    };
+    connect(surface, &QComboBox::currentTextChanged, box, [=](QString name) {
+      next->setEnabled(!name.isEmpty());
+      if (primary->isEmpty())
+        colorRegions(name, {}, false, false, true);
+      else
+        colorRegions(*primary, name, false, false, true);
+    });
+    auto finishPick = [=] {
+      picking = nullptr;
+      prompt->hide();
+      box->setFixedWidth(720);
+      panel->show();
+      highlight();
+      show(true);
+    };
+    connect(abort, &QPushButton::clicked, box, [=] {
+      finishPick();
+      notice("已取消添加，候选表保持不变");
+    });
+    connect(add, &QPushButton::clicked, box, [=] {
+      if (revision != w->model_session_.revision() || session != w->model_session_.session_id()) {
+        notice("模型已改变，请重新打开查找接触对");
+        return;
+      }
+      if (boundaries().size() < 2) {
+        notice("需要至少两个命名网格表面");
+        return;
+      }
+      primary->clear();
+      panel->hide();
+      prompt->show();
+      box->setFixedWidth(342);
+      chooseSurface();
+      show(true);
+    });
+    connect(next, &QPushButton::clicked, box, [=] {
+      if (revision != w->model_session_.revision() || session != w->model_session_.session_id()) {
+        close();
+        notice("模型已改变，请重新打开查找接触对");
+        return;
+      }
+      const auto name = surface->currentText();
+      if (name.isEmpty())
+        return;
+      if (primary->isEmpty()) {
+        *primary = name;
+        chooseSurface();
+        return;
+      }
+      auto duplicate = [=](QString a, QString b) {
+        auto x = contact::faces(a), y = contact::faces(b);
+        return (x.contains(*primary) && y.contains(name)) ||
+               (y.contains(*primary) && x.contains(name));
+      };
+      for (int i = 0; i < candidates->rowCount(); ++i)
+        if (duplicate(candidates->item(i, 1)->text(), candidates->item(i, 2)->text())) {
+          notice("该面对应的候选已存在，请重选从面");
+          return;
+        }
+      for (auto kind : {"Interactions", "Constraints"})
+        for (auto item : rows(kind)) {
+          const auto p = data(item);
+          if ((p["type"] == "Contact" || p["type"] == "Tie") &&
+              duplicate(p["primary"].toString(), p["secondary"].toString())) {
+            notice("已有相互作用或绑定使用这两个表面，请重选从面");
+            return;
+          }
+        }
+      auto nextName = nameGenerator();
+      drafts->add(nextName(), *primary, name, -1., ties);
+      const int i = candidates->rowCount() - 1;
+      candidates->item(i, 0)->setData(ContactCandidates::Manual, true);
+      filter->clear();
+      drafts->filterRows();
+      candidates->setCurrentCell(i, 0, QItemSelectionModel::ClearAndSelect);
+      finishPick();
+      notice("已添加 " + *primary + " → " + name + "，可重新计算间隙。确定后写入工程。");
+    });
     connect(merge, &QPushButton::clicked, box, [=] {
       if (session != w->model_session_.session_id() || revision != w->model_session_.revision()) {
         notice("模型已改变，请重新打开查找接触对");
@@ -3402,6 +3545,9 @@ class CaeWorkspace : public QObject {
       auto menu = new QMenu(candidates);
       menu->setObjectName("caePairMenu");
       menu->setAttribute(Qt::WA_DeleteOnClose);
+      menu->addAction(add->icon(), "添加", add, &QPushButton::click)->setEnabled(add->isEnabled());
+      menu->addAction(remove->icon(), "删除", remove, &QPushButton::click)
+          ->setEnabled(i >= 0 && remove->isEnabled());
       menu->addAction(cells->icon(), "编辑单元格…", cells, &QPushButton::click)->setEnabled(
           i >= 0 && col >= 0 && cells->isEnabled());
       menu->addAction(merge->icon(), "合并", merge, &QPushButton::click)
@@ -3429,7 +3575,8 @@ class CaeWorkspace : public QObject {
       {
         QSignalBlocker guard(candidates);
         for (int i = candidates->rowCount() - 1; i >= 0; --i)
-          if (drafts->objectId(i).isEmpty())
+          if (drafts->objectId(i).isEmpty() &&
+              !candidates->item(i, 0)->data(ContactCandidates::Manual).toBool())
             candidates->removeRow(i);
       }
       drafts->filterRows();
@@ -3545,14 +3692,17 @@ class CaeWorkspace : public QObject {
               taken.insert({secondary, main});
             }
         }
-      int serial = 0;
+      for (int i = 0; i < candidates->rowCount(); ++i)
+        if (candidates->item(i, 0)->data(ContactCandidates::Manual).toBool())
+          for (const auto &a : contact::members(candidates->item(i, 1)->text()))
+            for (const auto &b : contact::members(candidates->item(i, 2)->text())) {
+              taken.insert({a, b});
+              taken.insert({b, a});
+            }
+      auto nextName = nameGenerator();
       int crossed = 0;
       for (const auto &pair : scan->results(scope, taken)) {
-        QString name;
-        do {
-          name = QString(ties ? "Tie-%1" : "Int-%1").arg(++serial);
-        } while (row(ties ? "Constraints" : "Interactions", name));
-        drafts->add(name, pair.main, pair.secondary, pair.gap, ties);
+        drafts->add(nextName(), pair.main, pair.secondary, pair.gap, ties);
         if (pair.overclosed) {
           ++crossed;
           auto gap = candidates->item(candidates->rowCount() - 1, ContactCandidates::Gap);

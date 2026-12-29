@@ -22563,6 +22563,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_gap_pairs", [this, dir] { run_cae_contract(dir, 138); }, this});
     steps.append({"cae_ui_e05_merge_pairs", [this, dir] { run_cae_contract(dir, 139); }, this});
     steps.append({"cae_ui_e05_angle_pairs", [this, dir] { run_cae_contract(dir, 140); }, this});
+    steps.append({"cae_ui_e05_manual_pairs", [this, dir] { run_cae_contract(dir, 141); }, this});
     steps.append({"cae_ui_e05_shared_contact", [this, dir] { run_cae_contract(dir, 132); }, this});
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});

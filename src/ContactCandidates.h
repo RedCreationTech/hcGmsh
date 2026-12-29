@@ -13,7 +13,7 @@ class ContactCandidates final : public QObject {
 public:
   enum Column { Name, Main, Secondary, Gap, Type, Property, Sliding, Method,
                 Adjust, Suppressed, Start };
-  enum Role { OriginalId = Qt::UserRole, OriginalName, OriginalParams, AbsorbedIds };
+  enum Role { OriginalId = Qt::UserRole, OriginalName, OriginalParams, AbsorbedIds, Manual };
   static QStringList headers() {
     return {"名称", "主面", "从面", "间隙", "类型", "属性", "滑移",
             "离散化", "调整", "抑制", "创建步"};
@@ -225,6 +225,24 @@ public:
     return rows;
   }
 
+  bool canRemove() const {
+    const auto rows = selectedRows();
+    return !rows.isEmpty() && std::all_of(rows.begin(), rows.end(),
+                                          [this](int i) { return objectId(i).isEmpty(); });
+  }
+
+  void removeSelected() {
+    if (!canRemove())
+      return;
+    auto rows = selectedRows();
+    {
+      QSignalBlocker guard(grid);
+      while (!rows.isEmpty())
+        grid->removeRow(rows.takeLast());
+    }
+    filterRows();
+  }
+
   // Keep the topmost visible row, including its exact editor values and
   // identity. Removing saved objects is deferred until the final transaction.
   QString mergeRows(const QStringList &boundaries) {
@@ -263,6 +281,9 @@ public:
       item(first, Main)->setText(main.join(' '));
       item(first, Secondary)->setText(secondary.join(' '));
       item(first, Name)->setData(AbsorbedIds, ids);
+      for (int i : rows)
+        if (item(i, Name)->data(Manual).toBool())
+          item(first, Name)->setData(Manual, true);
       item(first, Name)->setToolTip("主面 · " + main.join("、") +
                                     "\n从面 · " + secondary.join("、"));
       item(first, Gap)->setText("—");

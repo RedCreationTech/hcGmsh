@@ -1,0 +1,47 @@
+cae_ui_e05_manual_pairs
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 21
+E05AX PASS viewport picks, highlight, cancel, removal, rescan, defaults, 10 frames and MCP
+cae_ui_e05_manual_pairs PASS
+E05AX PASS stdio 2025-03-26 54 tools
+E05AX PASS axis on draw, edit and revolve
+E05AX PASS construction_line on draw and axis_entity_id on revolve
+E05AX PASS keep_changes_for advertises failure details and exact IDs
+E05AX PASS machining parent IDs advertised
+E05AX PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AX PASS pitch, flip_pitch, normal_to_path optional
+E05AX PASS optional shape Solid/Shell
+E05AX PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AX PASS mixed face groups and shell area advertised
+E05AX PASS optional allow_shell_split and shell_face_count
+E05AX PASS stdio face identity, effective section and change map advertised
+E05AX PASS stdio regeneration shell region list and migration map advertised
+E05AX PASS shell conflict rule advertised
+E05AX PASS reference axis, additional rotation and linked feature advertised
+E05AX PASS pure shell query, normal and projected directions advertised
+E05AX PASS curved shell reference samples, local axes and material_error advertised
+E05AX PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AX PASS three datum system types and defining axes advertised
+E05AX PASS optional material_probe accepts 1 to 32 triples on read only
+E05AX PASS shell datum link, system and varying reference axes advertised
+E05AX PASS face-level polar contacts and segment endpoints advertised
+E05AX PASS effective shell normal and original geometry advertised
+E05AX PASS orphan shell metadata advertised
+E05AX PASS M3D membrane metadata advertised
+E05AX PASS mixed surfaces and solids metadata advertised
+E05AX PASS section fields and source units advertised
+E05AX PASS composite shell metadata advertised
+E05AX PASS preintegration metadata advertised
+E05AX PASS nodal thickness metadata advertised
+E05AX PASS element thickness metadata advertised
+E05AX PASS ply-specific thickness metadata advertised
+E05AX PASS ply rotation metadata advertised
+E05AX PASS named orientation metadata advertised
+E05AX PASS polar orientation metadata advertised
+E05AX PASS shared contact properties and reference metadata advertised
+E05AX PASS paired pressure and friction columns advertised
+E05AX PASS 10 frames, support + roof max imbalance 5.46e-12
+E05AX PASS PairA, preload Fz=1775.483404, transfer Fz(1)=-51.916877, Fx(4)=68.133927, reverse limit t=7, p(4)=1359.8124..2474.9634
+E05AX PASS PairB, preload Fz=723.643367, transfer Fz(1)=51.916877, Fx(4)=-68.133927, reverse limit t=6, p(4)=578.2710..680.7926
+E05AX PASS vs direct edit, 13 nodal fields and 6 reactions, 10 frames, max difference 0

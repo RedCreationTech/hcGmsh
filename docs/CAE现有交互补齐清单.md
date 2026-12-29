@@ -277,6 +277,7 @@
 | E05 | [E05AU 实录](p0-e05au/index.html) · [复测](p0-e05au/verification.md) · [示例工程](p0-e05au/Balance.gmp.yaml) | 右键或工具栏重算网格与几何间隙。复查已有接触和绑定、取消、文件失效及重开。示例需保留同目录网格和 .work。 |
 | E05 | [E05AV 实录](p0-e05av/index.html) · [复测](p0-e05av/verification.md) · [示例工程](p0-e05av/Balance.gmp.yaml) | 多选后合并接触对。重排后沿用首行，取消保留原对象，确定后保留一个标识。复算两个接触区的十帧反力。 |
 | E05 | [E05AW 实录](p0-e05aw/index.html) · [复测](p0-e05aw/verification.md) · [折面网格](../tests/fixtures/cae/contact-ramp.msh) · [示例工程](p0-e05aw/Balance.gmp.yaml) | 常规页按角度延伸，高级页自动合并、过闭合和横向错位。三段主面共用一个低维块，两处从面独立求解。 |
+| E05 | [E05AX 实录](p0-e05ax/index.html) · [复测](p0-e05ax/verification.md) · [示例工程](p0-e05ax/Balance.gmp.yaml) | 在视口补选漏检的接触对，切换高亮并删除误检项，重搜后保留手动行。复算两处传力，独立 MCP 回读通过。 |
 
 ## 138 节点实算复核
 

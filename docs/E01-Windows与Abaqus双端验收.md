@@ -278,6 +278,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 237 | [E05AU 复测](p0-e05au/verification.md) · [示例工程](p0-e05au/Balance.gmp.yaml) · [00:00.00～01:52.20](p0-e05au/index.html#E05AU-01) | 保留网格和 .work，打开工程并显示已有接触和绑定。在 Abaqus 重建同尺寸圆弧与弦网格。用右键和表格工具栏分别复测 PairB，比较网格 0.003、几何 0.002、取消和主从交换。检查 PairA 为 0.001、FixedTie 为 2。重开再测并记录差异。 |
 | 238 | [E05AV 复测](p0-e05av/verification.md) · [合并后工程](p0-e05av/Balance.gmp.yaml) · [00:00.00～01:44.20](p0-e05av/index.html#E05AV-01) | 复用第 237 项两对接触，选 PairA、PairB。用右键合并，确认主面去重、从面包括两处、首行属性保留。取消，在名称降序下用工具栏合并并核对首行。恢复原顺序后确定，重开比较一个接触定义及两处传力。 |
 | 239 | [E05AW 复测](p0-e05aw/verification.md) · [折面网格](../tests/fixtures/cae/contact-ramp.msh) · [00:00.00～02:02.45](p0-e05aw/index.html#E05AW-01) | 两端建立相邻折角各 15° 的 B、C、D 和对面 X。容差 0.02，对比默认延伸、仅合并、14° 与 16°。检查相交红零和横向错位。用三段底座样例核对两个从面独立，记录双端差异。 |
+| 240 | [E05AX 复测](p0-e05ax/verification.md) · [网格](p0-e05ax/bar.msh) · [00:00.00～01:40.90](p0-e05ax/index.html#E05AX-01) | 两端建立共用底座、左右间隙 0.001 和 0.003。用 0.002 查找，右键添加，从视口依次确认主面与右侧从面。复查高亮、删除、取消、重算与放宽到 0.0032 后的重搜结果。记录保留行与双端差异。 |
 
 ## 3　交付记录
 
@@ -285,4 +286,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～239 逐行复制 | | | | 待验 |
+| 01～240 逐行复制 | | | | 待验 |
