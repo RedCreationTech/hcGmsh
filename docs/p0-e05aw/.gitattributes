@@ -1,0 +1,3 @@
+# Preserve the exact bytes referenced by the example project's SHA-256 fields.
+.work/case/Balance/Balance.i -text
+bar.msh -text

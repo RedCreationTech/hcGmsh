@@ -167,6 +167,7 @@
 | A161 | P1 [多单元格编辑](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itndetectionmisc.htm) | 同列多选 → 右键编辑单元格或表格上方按钮 → 选择值 → 确定。 | [E05AT](p0-e05at/verification.md) 初始步命名网格面转换、共享属性、筛选保护与全选。跨步修改、重新计算间隙与双端待验 |
 | A162 | P1 [重新计算间隙](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itndetectionmisc.htm) | 选择一行 → 右键或工具栏重算 → 选择网格或几何 → 确定。 | [E05AU](p0-e05au/verification.md) 完整面、已有接触和绑定、几何失效保护与重开。局部裁剪面和双端待验 |
 | A163 | P1 [合并接触对](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) | 多选行 → 右键或表格上方合并 → 核对主从面并集与首行参数 → 确定。 | [E05AV](p0-e05av/verification.md) 已验新候选、已有接触、取消、十帧实算。跨步、曲面连通性和双端待验 |
+| A164 | P1 [附加检测条件](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnautodetectionfilter.htm) · [高级搜索](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionadvanced.htm) | 常规设延伸角 → 高级设合并角、过闭合和错位 → 查找 → 核对候选。 | [E05AW](p0-e05aw/verification.md) 已验网格夹角、红零、过滤与分段主面。CAD 和双端待验 |
 
 ## 后续核验范围
 

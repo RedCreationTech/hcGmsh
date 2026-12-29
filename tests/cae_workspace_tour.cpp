@@ -211,7 +211,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "edit_pairs",
                               "bulk_pairs",
                               "gap_pairs",
-                              "merge_pairs"}[scenario],
+                              "merge_pairs",
+                              "angle_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -243,7 +244,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 139   ? "E05AV"
+      qInfo().noquote() << (scenario == 140   ? "E05AW"
+                            : scenario == 139 ? "E05AV"
                             : scenario == 138 ? "E05AU"
                             : scenario == 137 ? "E05AT"
                             : scenario == 136 ? "E05AS"
@@ -478,7 +480,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool mergePairs = scenario == 139;
-  const bool detectPairs = scenario == 135 || editPairs || gapPairs || mergePairs;
+  const bool anglePairs = scenario == 140;
+  const bool detectPairs = scenario == 135 || editPairs || gapPairs || mergePairs || anglePairs;
   const bool sharedMain = scenario == 134 || detectPairs;
   const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
@@ -487,7 +490,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool contactPairs = scenario == 130 || frictionSlide;
   if (contactPairs) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (detectPairs ? "continuous-main.msh" : sharedMain ? "shared-main.msh" : "contact-pairs.msh"), mesh),
+    check(QFile::copy(src + (anglePairs ? "segmented-base.msh" : detectPairs ? "continuous-main.msh" : sharedMain ? "shared-main.msh" : "contact-pairs.msh"), mesh),
           "contact pairs fixture");
   } else if (variableGap) {
     mesh = dir + "/bar.msh";
@@ -20952,7 +20955,140 @@ $EndElements
             }
           check(false, "candidate context menu " + name);
         };
-        if (mergePairs) {
+        const QString baseFaces = anglePairs ? "BaseA BaseB Bridge" : "Base";
+        if (anglePairs) {
+          const auto saved = mesh_snapshot_;
+          const auto initial = model_session_.revision();
+          auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
+          auto tab = [&](int page) {
+            auto bar = qobject_cast<QTabWidget *>(get("caePairOptions"))->tabBar();
+            click(bar, bar->tabRect(page).center());
+          };
+          auto toggle = [&](QString key) {
+            auto w = get(key);
+            click(w, {9, w->height()/2});
+          };
+          auto search = [&](int count) {
+            button("caeSearchPairs");
+            wait(950);
+            check(table()->rowCount() == count,
+                  QString("wanted %1 candidates, got %2 ").arg(count).arg(table()->rowCount()) +
+                      message() + " " + text(0, 1) + " " + text(0, 2));
+          };
+          auto columns = [&] {
+            button("caePairColumns");
+            toggle("caePairColumn1");
+            toggle("caePairColumn2");
+            button("caeColumnsOK");
+            table()->setColumnWidth(1, 165);
+            table()->setColumnWidth(2, 140);
+          };
+          // Exercise a sloping strip first. It is a detection-only fixture,
+          // never saved in the load-bearing engineering model.
+          const auto ramp = src + "contact-ramp.msh";
+          mesh_snapshot_ = {};
+          check(SpecimenMeshBuilder::parse_msh2_manifest(ramp, &mesh_snapshot_), "ramp groups");
+          mesh_snapshot_.mesh_path = ramp;
+          viewer_->set_mesh_file(ramp);
+          viewer_->apply_stage_view(4);
+          mark("在折面网格上打开查找接触对，范围选 X");
+          button("caeFindPairs");
+          choose("caePairDomain", "X");
+          input("caePairDistance", "0.02");
+          check(qobject_cast<QCheckBox *>(get("caePairExtend"))->isChecked() &&
+                    qobject_cast<QLineEdit *>(get("caePairExtendAngle"))->text()=="20",
+                "extend defaults");
+          mark("显示主从面，默认二十度延伸到第三片");
+          columns();
+          search(1);
+          check(text(0,1)=="X" && text(0,2)=="B C D" &&
+                    std::abs(text(0,3).toDouble()-.01)<1.e-6, "extended ramp " + text(0,2));
+          mark("关闭延伸，高级选项保留自动合并");
+          toggle("caePairExtend");
+          check(!table()->rowCount() && !get("caePairExtendAngle")->isEnabled(),
+                "clear extended candidates");
+          tab(1);
+          check(qobject_cast<QCheckBox *>(get("caePairAutoMerge"))->isChecked() &&
+                    qobject_cast<QLineEdit *>(get("caePairAutoMergeAngle"))->text()=="20" &&
+                    qobject_cast<QCheckBox *>(get("caePairOverclosed"))->isChecked() &&
+                    !qobject_cast<QCheckBox *>(get("caePairOffset"))->isChecked(),
+                "advanced defaults");
+          mark("只合并检出的两片，排除容差外的面");
+          search(1);
+          check(text(0,2)=="B C", "merge only");
+          mark("关闭自动合并，恢复两条候选");
+          toggle("caePairAutoMerge");
+          check(!get("caePairAutoMergeAngle")->isEnabled(),"disabled angle");
+          search(2);
+          mark("输入无效角度，检查拦截和草稿状态");
+          toggle("caePairAutoMerge");
+          input("caePairAutoMergeAngle","181");
+          search(0);
+          check(message().contains("180") && !get("caeOK")->isEnabled(), "angle validation");
+          mark("十四度小于折角，两片保持独立");
+          input("caePairAutoMergeAngle","14");
+          search(2);
+          mark("十六度超过折角，合为一条候选");
+          input("caePairAutoMergeAngle","16");
+          search(1);
+          check(text(0,2)=="B C", "ramp merged");
+          mark("切到相交区域，红色零表示过闭合");
+          tab(0);
+          choose("caePairDomain","CrossBase");
+          search(1);
+          check(table()->item(0,3)->foreground().color() == QColor("#bd2026") &&
+                    text(0,3).toDouble()==0 && table()->item(0,3)->toolTip().contains("过闭合"),
+                "crossing mark");
+          mark("取消包括过闭合表面，整对排除");
+          tab(1);
+          toggle("caePairOverclosed");
+          search(0);
+          mark("换到横向错位区域，默认无候选");
+          tab(0);
+          choose("caePairDomain","OffsetBase");
+          input("caePairDistance","0.15");
+          search(0);
+          mark("包括不重叠的相对表面，检查最近距离");
+          tab(1);
+          toggle("caePairOffset");
+          search(1);
+          check(std::abs(text(0,3).toDouble()-std::hypot(.1,.01))<1.e-5, "offset distance");
+          mark("取消搜索，切换到三段连续底座");
+          button("caeCancel");
+          check(initial==model_session_.revision(), "search was read only");
+          mesh_snapshot_=saved;
+          viewer_->set_mesh_file(mesh);
+          viewer_->apply_stage_view(4);
+          wait(1250);
+          mark("选择 Steel，关闭延伸，核对两端独立");
+          button("caeFindPairs");
+          input("caePairDistance","0.0032");
+          choose("caePairProperty","Steel");
+          toggle("caePairExtend");
+          columns();
+          search(2);
+          check(text(0,1)=="BaseA" && text(1,1)=="BaseB", "bridge excluded");
+          mark("恢复延伸，主面连通，从面仍分离");
+          toggle("caePairExtend");
+          search(2);
+          check(text(0,1)==baseFaces && text(1,1)==baseFaces &&
+                    text(0,2)=="SecondaryA" && text(1,2)=="SecondaryB",
+                "independent secondaries " + text(0,1) + " / " + text(1,1));
+          mark("命名两对接触，一次确认创建");
+          table()->item(0,0)->setText("PairA");
+          table()->item(1,0)->setText("PairB");
+          cell(1,3);
+          wait(900);
+          button("caeOK");
+          check(find_root_item("Interactions")->childCount()==2 &&
+                    model_session_.revision()==initial+1,"one commit " + message());
+          button("caeClose");
+          mark("重查三段主面，避免重复创建");
+          button("caeFindPairs");
+          input("caePairDistance","0.0032");
+          search(0);
+          button("caeCancel");
+        } else if (mergePairs) {
           auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
           const auto revision = model_session_.revision();
           auto showSaved = [&] {
@@ -21976,7 +22112,12 @@ $EndElements
                   "do not silently overwrite custom solver settings");
           }
           if (sharedMain) {
-            check(again.text.count("sidesets = Base") == 1 &&
+            if (anglePairs)
+              check(again.text.count("type = ParsedGenerateSideset")==1 &&
+                        again.text.count("included_boundaries = 'BaseA BaseB Bridge'")==1 &&
+                        again.text.count("primary_boundary = gmp_mortar_1_union")==22,
+                    "merged primary reused");
+            check(again.text.count(anglePairs ? "sidesets = gmp_mortar_1_union" : "sidesets = Base") == 1 &&
                       again.text.count("primary_subdomain = gmp_mortar_1_main") == 22 &&
                       !again.text.contains("gmp_mortar_2_main"),
                   "single lower-dimensional main");
@@ -21985,7 +22126,7 @@ $EndElements
               for (auto &e : bad.entries)
                 if (e.kind == "Interactions" && e.name == "PairB") {
                   e.params["primary"] = "SecondaryB";
-                  e.params["secondary"] = reverse ? "Base" : "SecondaryA";
+                  e.params["secondary"] = reverse ? (anglePairs ? "Bridge" : "Base") : "SecondaryA";
                 }
               check(InputWorkflow::preview(bad, {}, {}).errors.join(",").contains("从面须独立"),
                     "prevent reused secondary or role conflict");
@@ -21999,7 +22140,11 @@ $EndElements
               e.params["friction_coefficient"] = "0.2";
             }
           auto back = InputWorkflow::preview(model, again.text, {});
-          check(back.errors.empty() && !back.text.contains("gmp_mortar_") &&
+          check(back.errors.empty() &&
+                    (anglePairs ? back.text.count("type = ParsedGenerateSideset")==1 &&
+                                  !back.text.contains("LowerDBlockFromSidesetGenerator") &&
+                                  back.text.count("primary = gmp_mortar_1_union")==2
+                                : !back.text.contains("gmp_mortar_")) &&
                     back.text.count("friction_coefficient = 0.2") == 2,
                 "restore penalty " + back.errors.join(",") + back.text);
         } else {
@@ -22753,8 +22898,10 @@ $EndElements
           check(summary.contains("μ = 0.2") && summary.contains("μ = 0.35"),
                 summary);
         if (!mergePairs)
-          check(summary.contains(sharedMain ? "Base → SecondaryA" : "MainA → SecondaryA") &&
-                  summary.contains(sharedMain ? "Base → SecondaryB" : "MainB → SecondaryB") &&
+          check(summary.contains(anglePairs ? "BaseA BaseB Bridge → SecondaryA" :
+                                 sharedMain ? "Base → SecondaryA" : "MainA → SecondaryA") &&
+                  summary.contains(anglePairs ? "BaseA BaseB Bridge → SecondaryB" :
+                                   sharedMain ? "Base → SecondaryB" : "MainB → SecondaryB") &&
                   (pressureFriction ||
                    (summary.contains("按面积") && summary.contains("逐节点"))),
               summary);
@@ -22993,7 +23140,7 @@ $EndElements
                       p["contact_property_name"] == "Steel",
                   "MCP reference");
           if (pressureFriction) {
-            check(p["primary"] == (sharedMain ? QString("Base") : "Main" + key) &&
+            check(p["primary"] == (anglePairs ? QString("BaseA BaseB Bridge") : sharedMain ? QString("Base") : "Main" + key) &&
                       p["secondary"] == "Secondary" + key &&
                       p["formulation"] == "mortar" && p["model"] == "coulomb" &&
                       p["friction_pressures"] == "0 1000 2000" &&
@@ -23045,6 +23192,12 @@ $EndElements
           qInfo("E05AU PASS mesh and BREP separation, toolbar and menu, stale data, "
                 "swap symmetry, saved pairs, ten frames and MCP");
           qInfo("cae_ui_e05_gap_pairs PASS");
+          return;
+        }
+        if (anglePairs) {
+          qInfo("E05AW PASS recursive extension, angle merge, overclosure, offset, "
+                "segmented primary, ten frames and MCP");
+          qInfo("cae_ui_e05_angle_pairs PASS");
           return;
         }
         if (detectPairs) {

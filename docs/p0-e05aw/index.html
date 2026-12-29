@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AW · 按角度延伸表面与自动合并接触对 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AW</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AW · 按角度延伸表面与自动合并接触对</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AW.mp4", "sha256": "df07f922a5cf8cba294c2761527f7b910ab0d0096a047bad054bbb9ed92fcd9b", "groups": [{"id": "angle_pairs", "title": "按角度延伸表面与自动合并接触对", "start": 0.0}], "rows": [{"id": "E05AW-01", "group": "angle_pairs", "title": "在折面网格上打开查找接触对，范围选 X", "start": 0.0, "end": 2.4}, {"id": "E05AW-02", "group": "angle_pairs", "title": "显示主从面，默认二十度延伸到第三片", "start": 2.4, "end": 7.65}, {"id": "E05AW-03", "group": "angle_pairs", "title": "关闭延伸，高级选项保留自动合并", "start": 7.65, "end": 10.05}, {"id": "E05AW-04", "group": "angle_pairs", "title": "只合并检出的两片，排除容差外的面", "start": 10.05, "end": 12.45}, {"id": "E05AW-05", "group": "angle_pairs", "title": "关闭自动合并，恢复两条候选", "start": 12.45, "end": 14.85}, {"id": "E05AW-06", "group": "angle_pairs", "title": "输入无效角度，检查拦截和草稿状态", "start": 14.85, "end": 17.6}, {"id": "E05AW-07", "group": "angle_pairs", "title": "十四度小于折角，两片保持独立", "start": 17.6, "end": 20.0}, {"id": "E05AW-08", "group": "angle_pairs", "title": "十六度超过折角，合为一条候选", "start": 20.0, "end": 22.4}, {"id": "E05AW-09", "group": "angle_pairs", "title": "切到相交区域，红色零表示过闭合", "start": 22.4, "end": 25.45}, {"id": "E05AW-10", "group": "angle_pairs", "title": "取消包括过闭合表面，整对排除", "start": 25.45, "end": 28.85}, {"id": "E05AW-11", "group": "angle_pairs", "title": "换到横向错位区域，默认无候选", "start": 28.85, "end": 33.05}, {"id": "E05AW-12", "group": "angle_pairs", "title": "包括不重叠的相对表面，检查最近距离", "start": 33.05, "end": 36.25}, {"id": "E05AW-13", "group": "angle_pairs", "title": "取消搜索，切换到三段连续底座", "start": 36.25, "end": 38.75}, {"id": "E05AW-14", "group": "angle_pairs", "title": "选择 Steel，关闭延伸，核对两端独立", "start": 38.75, "end": 46.6}, {"id": "E05AW-15", "group": "angle_pairs", "title": "恢复延伸，主面连通，从面仍分离", "start": 46.6, "end": 49.15}, {"id": "E05AW-16", "group": "angle_pairs", "title": "命名两对接触，一次确认创建", "start": 49.15, "end": 52.95}, {"id": "E05AW-17", "group": "angle_pairs", "title": "重查三段主面，避免重复创建", "start": 52.95, "end": 56.55}, {"id": "E05AW-18", "group": "angle_pairs", "title": "保存并重开，校验两处属性引用", "start": 56.55, "end": 63.2}, {"id": "E05AW-19", "group": "angle_pairs", "title": "创建完整分析作业，指定求解程序", "start": 63.2, "end": 66.05}, {"id": "E05AW-20", "group": "angle_pairs", "title": "核对共用主面、独立从面和两处 Steel", "start": 66.05, "end": 69.65}, {"id": "E05AW-21", "group": "angle_pairs", "title": "提交预压、往复滑移与卸载作业", "start": 69.65, "end": 88.55}, {"id": "E05AW-22", "group": "angle_pairs", "title": "查看九个增量及初始帧", "start": 88.55, "end": 92.05}, {"id": "E05AW-23", "group": "angle_pairs", "title": "第一秒，两对接触同时预压", "start": 92.05, "end": 95.25}, {"id": "E05AW-24", "group": "angle_pairs", "title": "切到第二对法向乘子，比较预压力", "start": 95.25, "end": 97.7}, {"id": "E05AW-25", "group": "angle_pairs", "title": "第二秒，切换切向反力与水平位移", "start": 97.7, "end": 100.9}, {"id": "E05AW-26", "group": "angle_pairs", "title": "第三秒，两对接触仍粘着", "start": 100.9, "end": 103.5}, {"id": "E05AW-27", "group": "angle_pairs", "title": "第四秒，达到摩擦极限并滑移", "start": 103.5, "end": 106.1}, {"id": "E05AW-28", "group": "angle_pairs", "title": "第七秒，连续底座两处均反向达到摩擦极限", "start": 106.1, "end": 109.4}, {"id": "E05AW-29", "group": "angle_pairs", "title": "第八秒，两对均反向滑移", "start": 109.4, "end": 112.6}, {"id": "E05AW-30", "group": "angle_pairs", "title": "第九秒，法向卸载后接触压力归零", "start": 112.6, "end": 117.2}, {"id": "E05AW-31", "group": "angle_pairs", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 117.2, "end": 122.45}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "59b824e896034abfb1a9be1eabd4562883e7e8136b552502e06860cb7affcaca", "cues": [[0.1, 1.79, "限定搜索底部平面"], [2.5, 4.12, "默认延伸到第三片"], [7.75, 9.69, "关闭延伸，保留合并"], [10.15, 11.84, "只合并检出的两片"], [12.55, 14.53, "关闭合并，显示两行"], [14.95, 16.89, "角度越界，停止搜索"], [17.7, 19.5, "十四度，保持分离"], [20.1, 21.91, "十六度，自动合并"], [22.5, 24.24, "红色零表示过闭合"], [25.55, 26.8, "过滤相交面"], [28.95, 30.47, "错位时默认不选"], [33.15, 35.1, "查看错位面的最短距离"], [36.35, 38.0, "取消，切换底座"], [38.85, 40.82, "关闭延伸，两端独立"], [46.7, 48.72, "主面延伸，从面分离"], [49.25, 50.64, "确认两对接触"], [53.05, 54.74, "排除已创建的接触"], [56.65, 58.57, "重开，检查两处引用"], [63.3, 65.01, "创建完整分析作业"], [66.15, 67.81, "共用三段连续主面"], [69.75, 71.37, "提交往复滑移作业"], [88.65, 90.07, "查看十帧结果"], [92.15, 93.57, "第一秒同时预压"], [95.35, 96.95, "比较两处支座反力"], [97.8, 99.34, "切换到水平位移"], [101.0, 102.47, "第三秒仍然粘着"], [103.6, 105.13, "第四秒开始滑移"], [106.2, 108.14, "两处均达到反向极限"], [109.5, 111.09, "两处都反向滑移"], [112.7, 114.7, "卸载，接触压力归零"], [117.3, 119.55, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"angle_pairs": "<h1 id=\"e05aw--按角度延伸表面与自动合并接触对\">E05AW · 按角度延伸表面与自动合并接触对<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"../../tests/fixtures/cae/contact-ramp.msh\">折面网格<\/a> · <a href=\"bar.msh\">三段底座网格<\/a> · <a href=\"Balance.gmp.yaml\">示例工程<\/a> · <a href=\"model.i\">求解输入<\/a> · <a href=\"field.e\">十帧场值<\/a> · <a href=\"history.csv\">支座反力<\/a> · <a href=\"solver.txt\">求解摘要<\/a> · <a href=\"checks.txt\">验证记录<\/a><\/p>\n<p>对照 Abaqus/CAE <a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnautodetectionfilter.htm\">附加检测条件<\/a>、<a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionadvanced.htm\">高级搜索设置<\/a>、<a href=\"https://abaqus.uclouvain.be/English/SIMACAECAERefMap/simacae-c-itnautodetectionexa.htm\">面法向判据<\/a>和<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnautodetectionoverclosed.htm\">过闭合标记<\/a>。<\/p>\n<h2 id=\"在折面网格上比较两个角度\">在折面网格上比较两个角度<\/h2>\n<p>在单独工程中加载 contact-ramp.msh。选择“相互作用 → 查找接触对”，在“常规”页把搜索范围设为 X，分离容差填 0.02。通过“编辑可见列”勾选主面和从面。每次修改条件后重新查找，观察候选表和视口高亮。<\/p>\n<table>\n<thead>\n<tr>\n<th>录像步骤<\/th>\n<th>常规页延伸<\/th>\n<th>高级页合并<\/th>\n<th>预期从面<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>1～2<\/td>\n<td>20°<\/td>\n<td>20°<\/td>\n<td>一行 B C D，最近距离 0.01<\/td>\n<\/tr>\n<tr>\n<td>3～4<\/td>\n<td>关闭<\/td>\n<td>20°<\/td>\n<td>一行 B C<\/td>\n<\/tr>\n<tr>\n<td>5<\/td>\n<td>关闭<\/td>\n<td>关闭<\/td>\n<td>两行，B 和 C<\/td>\n<\/tr>\n<tr>\n<td>6<\/td>\n<td>关闭<\/td>\n<td>181°<\/td>\n<td>阻止搜索，定位到角度输入框<\/td>\n<\/tr>\n<tr>\n<td>7～8<\/td>\n<td>关闭<\/td>\n<td>14°，再改为 16°<\/td>\n<td>先两行，后合成一行 B C<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>B、C、D 依次相邻，每条公共边上的法向夹角为 15°。B、C 在容差内，D 的最低点距 X 约为 0.278。延伸可以沿公共边递进到 D，单独使用合并时只组合已检测出的面。夹角正好等于 15° 的情形由定向算法测试覆盖。<\/p>\n<h2 id=\"过闭合和横向错位\">过闭合和横向错位<\/h2>\n<ul>\n<li>第 9～10 步。范围切到 CrossBase，保持容差 0.02。相交面显示红色零并带提示。关闭“包括过闭合表面”再搜，候选数为零。仅相触的面保持普通零值。<\/li>\n<li>第 11～12 步。范围切到 OffsetBase，容差填 0.15。默认没有重叠投影，候选数为零。勾选“包括不重叠的相对表面”后应有一对，距离为 √(0.1² + 0.01²)，约 0.100499。<\/li>\n<li>第 13 步。取消窗口，确认模型版本未改变。录像用第二份网格继续求解，折面夹具只用于搜索。<\/li>\n<\/ul>\n<h2 id=\"三段底座与两处接触\">三段底座与两处接触<\/h2>\n<p>完整复制本目录，包括 .work 和 bar.msh。打开副本 Balance.gmp.yaml 可直接检查保存结果。如需重做第 14～17 步，先在副本中删除 PairA 和 PairB，保留 Steel 属性。<\/p>\n<ol type=\"1\">\n<li>搜索全部命名网格表面，分离容差设为 0.0032，默认属性选 Steel。关闭延伸，查到 BaseA 和 BaseB，桥段 Bridge 不在候选内。<\/li>\n<li>恢复 20° 延伸。两条记录共用主面 BaseA BaseB Bridge，独立的从面为 SecondaryA、SecondaryB。两处从面没有公共边，不能只因主面相同而合并。<\/li>\n<li>命名 PairA、PairB，确定后只增加一个工程版本。再次搜索不应重复列出已创建的接触。<\/li>\n<li>第 18～21 步。重开、预览并提交作业。求解输入应只生成一个三段主面并集和一个主面低维块，保留两套独立乘子。<\/li>\n<li>第 22～30 步。检查初始帧、预压、往复滑移和卸载。第 4 秒两处达到摩擦极限，右侧第 6 秒、左侧第 7 秒反向达到极限。第 9 秒卸载。<\/li>\n<li>第 31 步。独立 MCP 回读两条接触、各自主从面、Steel 标识、压力表、作业和模型版本。搜索开关仅作用于桌面候选表。<\/li>\n<\/ol>\n<h2 id=\"数值复核\">数值复核<\/h2>\n<p>138 节点的九个增量全部收敛。含初始帧在内的十帧中，13 个节点场和 6 个支座反力与未分段基准的最大差异为 0，顶部与支座反力之和的最大绝对值为 5.46e-12。<\/p>\n<p>在仓库根目录运行。数值脚本需要 NumPy、netCDF4 和 E05AQ、E05AS 两份基准数据。与 E05AS 未分段的连续底座按相同节点和时间对照，位移绝对容差为 1e-9，其他量为 2e-6。<\/p>\n<pre class=\"bash\"><code>ctest --test-dir build -R &#39;^gmp_contact_gap$&#39; --output-on-failure\nPYTHONPATH=tests python3 -c &quot;from pathlib import Path; from verify_continuous_main import check, compare_conversion; d=Path(&#39;docs/p0-e05aw&#39;); check(d,Path(&#39;docs/p0-e05aq&#39;),&#39;E05AW&#39;,segmented=True); compare_conversion(d,Path(&#39;docs/p0-e05as&#39;),&#39;E05AW&#39;)&quot;<\/code><\/pre>\n<h2 id=\"验收边界\">验收边界<\/h2>\n<p>本轮验证命名网格面的离散三角片和共享节点拓扑。相邻面必须共边，并且沿各自面边界遍历时经过公共边的方向相反。算法测试还检查了一个六节点三角形，只有边中节点进入容差范围。仅共点、节点不同但坐标重合以及非流形边不参与延伸。原始 CAD 曲面搜索、非共形接缝、复杂高阶面、跨步转换、过闭合自动调整以及 Windows 与 Abaqus 双端实机复核仍待完成。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

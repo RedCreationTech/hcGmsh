@@ -277,6 +277,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 236 | [E05AT 复测](p0-e05at/verification.md) · [网格](p0-e05at/bar.msh) · [00:00.00～01:53.30](p0-e05at/index.html#E05AT-01) | 在类型列用 Shift 选中两条接触，右键编辑后取消，再用铅笔按钮转为绑定。全选检查跨列限制。筛选 DraftTie 改调整项，制造重名再修复。按 Ctrl 选中原两条转回接触并共用 Steel。比较两端窗口、重名处理、标识和十帧反力。 |
 | 237 | [E05AU 复测](p0-e05au/verification.md) · [示例工程](p0-e05au/Balance.gmp.yaml) · [00:00.00～01:52.20](p0-e05au/index.html#E05AU-01) | 保留网格和 .work，打开工程并显示已有接触和绑定。在 Abaqus 重建同尺寸圆弧与弦网格。用右键和表格工具栏分别复测 PairB，比较网格 0.003、几何 0.002、取消和主从交换。检查 PairA 为 0.001、FixedTie 为 2。重开再测并记录差异。 |
 | 238 | [E05AV 复测](p0-e05av/verification.md) · [合并后工程](p0-e05av/Balance.gmp.yaml) · [00:00.00～01:44.20](p0-e05av/index.html#E05AV-01) | 复用第 237 项两对接触，选 PairA、PairB。用右键合并，确认主面去重、从面包括两处、首行属性保留。取消，在名称降序下用工具栏合并并核对首行。恢复原顺序后确定，重开比较一个接触定义及两处传力。 |
+| 239 | [E05AW 复测](p0-e05aw/verification.md) · [折面网格](../tests/fixtures/cae/contact-ramp.msh) · [00:00.00～02:02.45](p0-e05aw/index.html#E05AW-01) | 两端建立相邻折角各 15° 的 B、C、D 和对面 X。容差 0.02，对比默认延伸、仅合并、14° 与 16°。检查相交红零和横向错位。用三段底座样例核对两个从面独立，记录双端差异。 |
 
 ## 3　交付记录
 
@@ -284,4 +285,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～238 逐行复制 | | | | 待验 |
+| 01～239 逐行复制 | | | | 待验 |

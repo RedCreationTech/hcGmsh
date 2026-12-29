@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05av/E05AV.mp4">E05AV　合并接触对与复核传力</a><small><a href="p0-e05av/index.html" aria-label="E05AV 分章播放">分章播放</a></small></span><span><a href="p0-e05au/E05AU.mp4">E05AU　按网格与原始几何重新计算间隙</a><small><a href="p0-e05au/index.html" aria-label="E05AU 分章播放">分章播放</a></small></span><span><a href="p0-e05at/E05AT.mp4">E05AT　批量编辑单元格与转换接触类型</a><small><a href="p0-e05at/index.html" aria-label="E05AT 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05aw/E05AW.mp4">E05AW　按角度延伸表面与自动合并接触对</a><small><a href="p0-e05aw/index.html" aria-label="E05AW 分章播放">分章播放</a></small></span><span><a href="p0-e05av/E05AV.mp4">E05AV　合并接触对与复核传力</a><small><a href="p0-e05av/index.html" aria-label="E05AV 分章播放">分章播放</a></small></span><span><a href="p0-e05au/E05AU.mp4">E05AU　按网格与原始几何重新计算间隙</a><small><a href="p0-e05au/index.html" aria-label="E05AU 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 244 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05av/index.html">E05 分析与载荷 · 48 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 814 行本机通过、待双端复核和签收。E01 手册按操作整理了 238 项复测。
+E02～E07 共 245 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05aw/index.html">E05 分析与载荷 · 49 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 822 行本机通过、待双端复核和签收。E01 手册按操作整理了 239 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1254,6 +1254,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05av/verification.md">E05AV 复测</a> · <a href="p0-e05av/Balance.gmp.yaml">合并后工程</a> · <a href="p0-e05av/index.html#E05AV-01">00:00.00～01:44.20</a></td>
 <td>复用第 237 项两对接触，选 PairA、PairB。用右键合并，确认主面去重、从面包括两处、首行属性保留。取消，在名称降序下用工具栏合并并核对首行。恢复原顺序后确定，重开比较一个接触定义及两处传力。</td>
 </tr>
+<tr>
+<td>239</td>
+<td><a href="p0-e05aw/verification.md">E05AW 复测</a> · <a href="../tests/fixtures/cae/contact-ramp.msh">折面网格</a> · <a href="p0-e05aw/index.html#E05AW-01">00:00.00～02:02.45</a></td>
+<td>两端建立相邻折角各 15° 的 B、C、D 和对面 X。容差 0.02，对比默认延伸、仅合并、14° 与 16°。检查相交红零和横向错位。用三段底座样例核对两个从面独立，记录双端差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1270,7 +1275,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～238 逐行复制</td>
+<td>01～239 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2021,7 +2026,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05au/E05AU.mp4">整片播放</a>　<a href="p0-e05au/timeline.json">时间索引</a></small></article><article><span>E05AV</span><h2>合并接触对与复核传力</h2>
         <small>1 章　·　28 段　·　约 01:44</small>
         <p>多选后右键或用工具栏合并，按排序保留首行参数。用一个接触定义求解两处往复滑移，核对十帧场值和支座反力。</p><a href="p0-e05av/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05av/E05AV.mp4">整片播放</a>　<a href="p0-e05av/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05av/E05AV.mp4">整片播放</a>　<a href="p0-e05av/timeline.json">时间索引</a></small></article><article><span>E05AW</span><h2>按角度延伸表面与自动合并接触对</h2>
+        <small>1 章　·　31 段　·　约 02:02</small>
+        <p>比较折角和容差，识别过闭合与错位。三段底座延伸为共用主面，复算两处分离接触的十帧传力。</p><a href="p0-e05aw/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05aw/E05AW.mp4">整片播放</a>　<a href="p0-e05aw/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3364,6 +3372,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05av/index.html">E05AV 实录</a> · <a href="p0-e05av/verification.md">复测</a> · <a href="p0-e05av/Balance.gmp.yaml">示例工程</a></td>
 <td>多选后合并接触对。重排后沿用首行，取消保留原对象，确定后保留一个标识。复算两个接触区的十帧反力。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05aw/index.html">E05AW 实录</a> · <a href="p0-e05aw/verification.md">复测</a> · <a href="../tests/fixtures/cae/contact-ramp.msh">折面网格</a> · <a href="p0-e05aw/Balance.gmp.yaml">示例工程</a></td>
+<td>常规页按角度延伸，高级页自动合并、过闭合和横向错位。三段主面共用一个低维块，两处从面独立求解。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3427,7 +3440,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、跨步与按角度合并接触对、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、跨步合并接触对、非共形接缝、过闭合调整、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4431,6 +4444,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm">合并接触对</a></td>
 <td>多选行 → 右键或表格上方合并 → 核对主从面并集与首行参数 → 确定。</td>
 <td><a href="p0-e05av/verification.md">E05AV</a> 已验新候选、已有接触、取消、十帧实算。跨步、曲面连通性和双端待验</td>
+</tr>
+<tr>
+<td>A164</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnautodetectionfilter.htm">附加检测条件</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionadvanced.htm">高级搜索</a></td>
+<td>常规设延伸角 → 高级设合并角、过闭合和错位 → 查找 → 核对候选。</td>
+<td><a href="p0-e05aw/verification.md">E05AW</a> 已验网格夹角、红零、过滤与分段主面。CAD 和双端待验</td>
 </tr>
 </tbody>
 </table>

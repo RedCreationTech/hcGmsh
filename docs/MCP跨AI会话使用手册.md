@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AV · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AW · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -621,6 +621,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 在合并前后分别用 cae_session_get 和 cae_model_read 读取版本、Interactions 和 InteractionProperties。若按 PairA、PairB 顺序合并，检查 PairA 的 object_id 与 Steel 引用是否保留，PairB 是否移除。确认 primary 为 Base，secondary 含 SecondaryA、SecondaryB 且各出现一次。只报告差异，不修改工程。
 
 两个从面成员以空格分隔。确认操作只增加一个工程版本，取消时版本不变。合并在桌面执行，独立 MCP 核对最终模型和作业。[第 28 步](p0-e05av/index.html#E05AV-28) · [复测](p0-e05av/verification.md)。
+
+**核对自动延伸的接触面（E05AW）**
+
+> 只用 cae_session_get 和 cae_model_read 检查 Interactions 与 InteractionProperties。列出 PairA、PairB 的标识、主从面、Steel 引用和压力表。两条 primary 是否均包含 BaseA、BaseB、Bridge，且每个成员只出现一次？secondary 是否分别为 SecondaryA 和 SecondaryB？只报告差异，不改写工程。
+
+桌面搜索和取消不改变模型。确定后保存合并面的成员，MCP 回读最终对象。临时角度和筛选状态不写入工程。[第 31 步](p0-e05aw/index.html#E05AW-31) · [复测](p0-e05aw/verification.md)。
+
 
 
 

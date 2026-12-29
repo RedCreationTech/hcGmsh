@@ -263,6 +263,7 @@ VOLUMES = [
     ("p0-e05at", "E05AT", "批量编辑单元格与转换接触类型", "同列多选并修改，检查筛选和取消。两对接触转成绑定再转回，复核标识、压力表和十帧反力。"),
     ("p0-e05au", "E05AU", "按网格与原始几何重新计算间隙", "比较圆弧和网格的最近距离，验证交换、取消、文件校验、已有记录和重开工程。附示例与十帧计算结果。"),
     ("p0-e05av", "E05AV", "合并接触对与复核传力", "多选后右键或用工具栏合并，按排序保留首行参数。用一个接触定义求解两处往复滑移，核对十帧场值和支座反力。"),
+    ("p0-e05aw", "E05AW", "按角度延伸表面与自动合并接触对", "比较折角和容差，识别过闭合与错位。三段底座延伸为共用主面，复算两处分离接触的十帧传力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -593,6 +594,8 @@ def build():
                   DOCS / "p0-e05au/.work/case/Balance/support.brep"])
     files.update([ROOT / "tests/test_native_input.cpp", DOCS / "p0-e05av/Balance.gmp.yaml",
                   DOCS / "p0-e05av/.work/case/Balance/Balance.i"])
+    files.update([ROOT / "tests/fixtures/cae/contact-ramp.msh", ROOT / "tests/fixtures/cae/segmented-base.msh",
+                  DOCS / "p0-e05aw/Balance.gmp.yaml", DOCS / "p0-e05aw/.work/case/Balance/Balance.i"])
     archive = DOCS / "GMP-ISE-Review.zip"
     # A failed build must leave the previous verified archive available.
     with tempfile.TemporaryDirectory(dir=DOCS) as work:
@@ -606,7 +609,7 @@ def build():
                 else:
                     out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
         with ZipFile(staged) as saved:
-            for folder in ("p0-e05au", "p0-e05av"):
+            for folder in ("p0-e05au", "p0-e05av", "p0-e05aw"):
                 verify_contact_example(saved, folder)
             bad = saved.testzip()
             if bad:

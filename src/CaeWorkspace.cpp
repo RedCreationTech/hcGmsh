@@ -3139,11 +3139,39 @@ class CaeWorkspace : public QObject {
   void findContactPairs(bool ties) {
     auto layout = window("查找接触对", 720);
     const auto revision = w->model_session_.revision();
-    auto options = new QFormLayout;
-    layout->addLayout(options);
+    auto tabs = new QTabWidget;
+    tabs->setObjectName("caePairOptions");
+    layout->addWidget(tabs);
+    auto general = new QWidget;
+    auto advanced = new QWidget;
+    tabs->addTab(general, "常规");
+    tabs->addTab(advanced, "高级");
+    auto options = new QFormLayout(general);
+    auto extra = new QFormLayout(advanced);
+    auto angle = [](QFormLayout *form, QString label, QString key) {
+      auto enabled = new QCheckBox(label);
+      enabled->setObjectName(key);
+      enabled->setChecked(true);
+      auto degrees = new QLineEdit("20");
+      degrees->setAccessibleName(label);
+      degrees->setObjectName(key + "Angle");
+      degrees->setToolTip("相邻面在公共边处的法向夹角，单位为度");
+      form->addRow(enabled, degrees);
+      connect(enabled, &QCheckBox::toggled, degrees, &QWidget::setEnabled);
+      return qMakePair(enabled, degrees);
+    };
     auto domain = choice(options, "搜索范围", "caePairDomain", {"全部命名网格表面"});
     domain->addItems(boundaries());
     auto limit = edit(options, "分离容差", "caePairDistance", "0.001");
+    auto extend = angle(options, "按角度延伸每个检出的表面 (°)", "caePairExtend");
+    auto combine = angle(extra, "合并夹角以内的接触对 (°)", "caePairAutoMerge");
+    auto overclosed = new QCheckBox("包括过闭合表面");
+    overclosed->setObjectName("caePairOverclosed");
+    overclosed->setChecked(true);
+    extra->addRow(overclosed);
+    auto offset = new QCheckBox("包括不重叠的相对表面");
+    offset->setObjectName("caePairOffset");
+    extra->addRow(offset);
     auto property = choice(options, "默认相互作用属性", "caePairProperty", {"无摩擦"});
     for (auto item : rows("InteractionProperties"))
       property->addItem(item->text(0), id(item));
@@ -3406,10 +3434,14 @@ class CaeWorkspace : public QObject {
       }
       drafts->filterRows();
       highlight();
-      notice("查找相对且投影重叠的平行网格面。已有记录可直接编辑，确定后一起保存。");
+      notice("按间隙和法向查找网格面。延伸可加入邻面，高级选项中的合并仅组合检出的接触对。");
     };
     connect(domain, &QComboBox::currentIndexChanged, box, reset);
     connect(limit, &QLineEdit::textChanged, box, reset);
+    for (auto toggle : {extend.first, combine.first, overclosed, offset})
+      connect(toggle, &QCheckBox::toggled, box, reset);
+    for (auto field : {extend.second, combine.second})
+      connect(field, &QLineEdit::textChanged, box, reset);
     connect(existing, &QCheckBox::toggled, box, [=](bool on) {
       if (on && !existing->property("loaded").toBool()) {
         const auto surfaces = boundaries();
@@ -3458,8 +3490,29 @@ class CaeWorkspace : public QObject {
         notice("工程已改变，请重新打开查找接触对");
         return;
       }
+      detection::SearchOptions config;
+      auto readAngle = [&](const auto &control, double &value, int page) {
+        if (!control.first->isChecked()) {
+          value = -1.;
+          return true;
+        }
+        bool valid;
+        value = control.second->text().toDouble(&valid);
+        if (valid && std::isfinite(value) && value >= 0 && value <= 180)
+          return true;
+        tabs->setCurrentIndex(page);
+        control.second->setFocus();
+        control.second->selectAll();
+        notice("请输入 0 到 180 之间的角度");
+        return false;
+      };
+      if (!readAngle(extend, config.extension, 0) ||
+          !readAngle(combine, config.merge, 1))
+        return;
+      config.includeOverclosed = overclosed->isChecked();
+      config.includeOffset = offset->isChecked();
       colorRegions({}, {}, false, false, true);
-      *scan = detection::Search(distance);
+      *scan = detection::Search(distance, config);
       for (auto actor : overlays)
         scan->add(targets.value(actor), actor->GetMapper()->GetInput());
       if (overlays.isEmpty()) {
@@ -3479,10 +3532,7 @@ class CaeWorkspace : public QObject {
       search->setText("查找接触对");
       QSet<QPair<QString, QString>> taken;
       int count = 0;
-      auto inDomain = [=](QString a, QString b) {
-        return !domain->currentIndex() || domain->currentText() == a ||
-               domain->currentText() == b;
-      };
+      const auto scope = domain->currentIndex() ? domain->currentText() : QString();
       for (auto kind : {"Interactions", "Constraints"})
         for (auto item : rows(kind)) {
           auto p = data(item);
@@ -3496,21 +3546,25 @@ class CaeWorkspace : public QObject {
             }
         }
       int serial = 0;
-      for (auto pair : scan->results()) {
-        if (!inDomain(pair.main, pair.secondary) ||
-            taken.contains({pair.main, pair.secondary}))
-          continue;
+      int crossed = 0;
+      for (const auto &pair : scan->results(scope, taken)) {
         QString name;
         do {
           name = QString(ties ? "Tie-%1" : "Int-%1").arg(++serial);
         } while (row(ties ? "Constraints" : "Interactions", name));
         drafts->add(name, pair.main, pair.secondary, pair.gap, ties);
+        if (pair.overclosed) {
+          ++crossed;
+          auto gap = candidates->item(candidates->rowCount() - 1, ContactCandidates::Gap);
+          gap->setForeground(QColor("#bd2026"));
+          gap->setToolTip("过闭合 · 检出相交网格面，请检查初始位置");
+        }
         ++count;
       }
       drafts->filterRows();
       highlight();
-      notice(QString("新候选 %1 对，跳过 %2 个不支持的面。请核对红色主面和品红色从面。")
-                 .arg(count).arg(scan->skipped));
+      notice(QString("新候选 %1 对，过闭合 %2 对，跳过 %3 个不支持的面。请核对红色主面和品红色从面。")
+                 .arg(count).arg(crossed).arg(scan->skipped));
     });
     reset();
     show(true);

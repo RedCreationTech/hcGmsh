@@ -266,6 +266,7 @@ public:
       item(first, Name)->setToolTip("主面 · " + main.join("、") +
                                     "\n从面 · " + secondary.join("、"));
       item(first, Gap)->setText("—");
+      item(first, Gap)->setData(Qt::ForegroundRole, QVariant());
       item(first, Gap)->setToolTip("合并后请重新计算间隙");
       while (rows.size() > 1)
         grid->removeRow(rows.takeLast());

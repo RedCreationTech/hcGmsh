@@ -18,10 +18,18 @@ def read(folder):
     return history, fields, x, z
 
 
-def check(folder, baseline, label="E05AR", *, merged=False):
+def check(folder, baseline, label="E05AR", *, merged=False, segmented=False):
     deck = (folder / "model.i").read_text()
     assert "lu mumps" in deck and "full = true" in deck
-    assert deck.count("sidesets = Base") == 1
+    if segmented:
+        assert deck.count("type = ParsedGenerateSideset") == 1
+        assert deck.count("included_boundaries = 'BaseA BaseB Bridge'") == 1
+        assert deck.count("sidesets = gmp_mortar_1_union") == 1
+        assert deck.count("primary_boundary = gmp_mortar_1_union") == 22
+        for name in ("SecondaryA", "SecondaryB"):
+            assert deck.count("secondary_boundary = " + name) == 11
+    else:
+        assert deck.count("sidesets = Base") == 1
     assert deck.count("primary_subdomain = gmp_mortar_1_main") == (11 if merged else 22)
     if merged:
         assert deck.count("included_boundaries = 'SecondaryA SecondaryB'") == 1

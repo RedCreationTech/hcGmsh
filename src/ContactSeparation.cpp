@@ -220,6 +220,8 @@ void recalculate(QTableWidget *table, int row, vtkDataSet *primary,
       }
       auto value = table->item(cell.row(), cell.column());
       value->setData(Qt::DisplayRole, result.gap);
+      if (result.gap > 0)
+        value->setData(Qt::ForegroundRole, QVariant());
       const QString method = byGeometry ? "几何" : "网格";
       value->setToolTip(method + " · " + QString::number(result.gap, 'g', 12));
       table->setCurrentItem(value);

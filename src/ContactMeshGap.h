@@ -1,7 +1,13 @@
 #pragma once
 
-#include "ContactDetection.h"
+#include "ContactVector.h"
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <limits>
+#include <vector>
+#include <QString>
+#include <vtkCell.h>
 #include <memory>
 #include <vtkIdList.h>
 #include <vtkLine.h>
