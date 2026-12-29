@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AT · 批量编辑单元格与转换接触类型 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AT</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AT · 批量编辑单元格与转换接触类型</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AT.mp4", "sha256": "a8e437d73dfc0357679463628a1adeb0740045c77d0eafa910581e56a3c239aa", "groups": [{"id": "bulk_pairs", "title": "批量编辑单元格与转换接触类型", "start": 0.0}], "rows": [{"id": "E05AT-01", "group": "bulk_pairs", "title": "按 Shift 选中同一列的两个类型单元格", "start": 0.0, "end": 3.9}, {"id": "E05AT-02", "group": "bulk_pairs", "title": "右键编辑单元格，选择绑定后取消", "start": 3.9, "end": 7.45}, {"id": "E05AT-03", "group": "bulk_pairs", "title": "从表格上方把两条接触一起改为绑定", "start": 7.45, "end": 10.55}, {"id": "E05AT-04", "group": "bulk_pairs", "title": "全选跨列时禁用统一改值", "start": 10.55, "end": 13.35}, {"id": "E05AT-05", "group": "bulk_pairs", "title": "三条绑定统一使用面到面离散化", "start": 13.35, "end": 17.8}, {"id": "E05AT-06", "group": "bulk_pairs", "title": "选中三行，筛选后只改可见的绑定", "start": 17.8, "end": 24.35}, {"id": "E05AT-07", "group": "bulk_pairs", "title": "重名时保留草稿，工程不写入半批数据", "start": 24.35, "end": 26.75}, {"id": "E05AT-08", "group": "bulk_pairs", "title": "修正名称，确认转换并核对绑定管理器", "start": 26.75, "end": 29.45}, {"id": "E05AT-09", "group": "bulk_pairs", "title": "重开候选表，按 Ctrl 多选后转回接触", "start": 29.45, "end": 35.2}, {"id": "E05AT-10", "group": "bulk_pairs", "title": "右键统一指定 Steel，保留抑制的绑定", "start": 35.2, "end": 40.85}, {"id": "E05AT-11", "group": "bulk_pairs", "title": "重命名并确认，复核三个对象的标识", "start": 40.85, "end": 44.75}, {"id": "E05AT-12", "group": "bulk_pairs", "title": "保存并重开，校验两处属性引用", "start": 44.75, "end": 49.65}, {"id": "E05AT-13", "group": "bulk_pairs", "title": "创建完整分析作业，指定求解程序", "start": 49.65, "end": 53.1}, {"id": "E05AT-14", "group": "bulk_pairs", "title": "核对共用主面、独立从面和两处 Steel", "start": 53.1, "end": 57.1}, {"id": "E05AT-15", "group": "bulk_pairs", "title": "提交预压、往复滑移与卸载作业", "start": 57.1, "end": 79.55}, {"id": "E05AT-16", "group": "bulk_pairs", "title": "查看九个增量及初始帧", "start": 79.55, "end": 82.8}, {"id": "E05AT-17", "group": "bulk_pairs", "title": "第一秒，两对接触同时预压", "start": 82.8, "end": 85.95}, {"id": "E05AT-18", "group": "bulk_pairs", "title": "切到第二对法向乘子，比较预压力", "start": 85.95, "end": 88.4}, {"id": "E05AT-19", "group": "bulk_pairs", "title": "第二秒，切换切向反力与水平位移", "start": 88.4, "end": 91.5}, {"id": "E05AT-20", "group": "bulk_pairs", "title": "第三秒，两对接触仍粘着", "start": 91.5, "end": 94.05}, {"id": "E05AT-21", "group": "bulk_pairs", "title": "第四秒，达到摩擦极限并滑移", "start": 94.05, "end": 96.55}, {"id": "E05AT-22", "group": "bulk_pairs", "title": "第七秒，连续底座两处均反向达到摩擦极限", "start": 96.55, "end": 99.75}, {"id": "E05AT-23", "group": "bulk_pairs", "title": "第八秒，两对均反向滑移", "start": 99.75, "end": 102.95}, {"id": "E05AT-24", "group": "bulk_pairs", "title": "第九秒，法向卸载后接触压力归零", "start": 102.95, "end": 107.7}, {"id": "E05AT-25", "group": "bulk_pairs", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 107.7, "end": 113.3}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "41d3b43bf18f1bd4ac9142bb3dbd434eb526ce09049affaeab8fc278d0b2b7a5", "cues": [[0.1, 1.84, "按住 Shift 选择同列"], [4.0, 5.7, "取消，保留原值"], [7.55, 8.85, "统一改为绑定"], [10.65, 12.23, "跨列不能统一改值"], [13.45, 14.78, "都改为面到面"], [17.9, 19.21, "只改可见行"], [24.45, 26.23, "重名，整批不提交"], [26.85, 28.45, "改名，确认转换"], [29.55, 31.05, "按住 Ctrl 多选"], [35.3, 36.67, "共用钢材属性"], [40.95, 42.37, "复核三个标识"], [44.85, 47.19, "保存重开，检查两对接触"], [49.75, 51.46, "创建完整分析作业"], [53.2, 55.79, "两组共用主面，从面各自独立"], [57.2, 58.82, "提交往复滑移作业"], [79.65, 81.07, "查看十帧结果"], [82.9, 84.32, "第一秒同时预压"], [86.05, 87.59, "比较第二组预压力"], [88.5, 90.08, "橙点跟随当前帧"], [91.6, 93.07, "第三秒仍然粘着"], [94.15, 95.68, "第四秒开始滑移"], [96.65, 98.54, "两组均达到反向极限"], [99.85, 101.42, "两组都反向滑移"], [103.05, 105.05, "卸载，接触压力归零"], [107.8, 110.05, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"bulk_pairs": "<h1 id=\"e05at--批量编辑单元格与转换接触类型\">E05AT · 批量编辑单元格与转换接触类型<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"bar.msh\">连续底座网格<\/a> · <a href=\"model.i\">求解输入<\/a> · <a href=\"field.e\">十帧场值<\/a> · <a href=\"history.csv\">支座反力<\/a> · <a href=\"solver.txt\">求解摘要<\/a> · <a href=\"checks.txt\">验证记录<\/a><\/p>\n<p>对照 Abaqus/CAE 的<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itndetectionmisc.htm\">多单元格编辑和全选<\/a>及<a href=\"https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itndetectionmodifications.htm\">修改接触对定义<\/a>。先在同一列选中多个单元格，再用右键“编辑单元格”或表格上方的铅笔按钮。弹窗“确定”只更新选中单元格的草稿。查找接触对窗口中的“确定”才提交整个批次。<\/p>\n<h2 id=\"准备\">准备<\/h2>\n<p>沿用 <a href=\"../p0-e05as/verification.md\">E05AS<\/a> 的 Initial 步、两对局部摩擦接触 DraftA、DraftB，以及抑制的绑定 DraftTie。DraftA 与 DraftB 分别连接 Base 和 SecondaryA、SecondaryB，均使用系数 0.21、刚度 4×10⁸ 的罚函数。DraftTie 从 FixedA 指向 FixedB，位置容差 0.0007。记录三个对象的标识。准备 Steel 压力表，压力 0、1000、2000 分别对应摩擦系数 0.1、0.18、0.3。<\/p>\n<h2 id=\"对照录像复测\">对照录像复测<\/h2>\n<table>\n<thead>\n<tr>\n<th>实录<\/th>\n<th>操作<\/th>\n<th>预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05AT-01\">01～02<\/a><\/td>\n<td>显示已有相互作用和绑定。单击第一个类型单元格的文字，再按 Shift 单击第二个。右键编辑单元格，改为绑定后取消。<\/td>\n<td>选中两个单元格，两条仍是接触，外层确定不可用。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-03\">03～04<\/a><\/td>\n<td>用表格上方铅笔按钮改成绑定。再右键全选。<\/td>\n<td>两条改成绑定，接触属性列留空。选择跨列后禁用统一改值。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-05\">05～06<\/a><\/td>\n<td>三条绑定的离散化统一改为面到面。选中三个调整单元格，在名称筛选框输入 <code>*Tie<\/code> 并回车，只把可见行改为否。清空筛选再按回车。<\/td>\n<td>只有 DraftTie 关闭调整。先前已改的离散化全部保留。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-07\">07～08<\/a><\/td>\n<td>把第二个名称改成 DraftTie 并提交，再改回 DraftB 提交。<\/td>\n<td>第一次指出重名，工程版本不变。修正后一次提交，三条均位于约束分支，原罚刚度与摩擦参数已移除。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-09\">09～11<\/a><\/td>\n<td>重开，按 Ctrl 多选 DraftA、DraftB 类型并转回接触。右键统一选择 Steel，改名为 PairA、PairB 后确认。<\/td>\n<td>工程版本再增加一次。两个接触引用同一个 Steel，三个对象的标识不变。原抑制绑定的容差不变。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-12\">12～15<\/a><\/td>\n<td>保存、重开、检查摘要及输入并提交。<\/td>\n<td>两对共用 Base，各有独立从面。求解使用压力表，接触中没有绑定调整参数和旧罚刚度。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-16\">16～24<\/a><\/td>\n<td>检查预压、正向滑移、反向滑移和卸载。<\/td>\n<td>第 4 秒两端达到摩擦极限。B 在第 6 秒、A 在第 7 秒反向达到极限。第 9 秒卸载。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AT-25\">25<\/a><\/td>\n<td>用 MCP 读取相互作用、绑定和属性。<\/td>\n<td>对照转换前标识，检查 Steel 的引用、绑定的离散化、调整和容差。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"独立复算\">独立复算<\/h2>\n<p>在仓库根目录使用带 numpy、netCDF4 的 Python，先对照 E05AQ 分离支座，再对照 E05AS 直接编辑的同一模型。逐帧比较全部节点场和支座反力。位移绝对误差上限为 1×10⁻⁹，其他场与反力为 2×10⁻⁶。<\/p>\n<pre class=\"bash\"><code>PYTHONPATH=tests python3 -c &quot;from pathlib import Path; from verify_continuous_main import check, compare_conversion; check(Path(&#39;docs/p0-e05at&#39;), Path(&#39;docs/p0-e05aq&#39;), &#39;E05AT&#39;); compare_conversion(Path(&#39;docs/p0-e05at&#39;), Path(&#39;docs/p0-e05as&#39;))&quot;<\/code><\/pre>\n<h2 id=\"验收边界\">验收边界<\/h2>\n<p>类型转换保留对象标识、主从面和抑制状态。新类型使用对应的专用参数，确认转换后旧类型的局部参数会清除。只对已解析的初始步命名网格面开放转换，节点区域、未知面、后续步创建或已有跨步修改的对象保留原类型。宏录制会提示跳过类型转换。筛选会移除隐藏行的选择，但保留其先前已有的草稿。<\/p>\n<p>实算使用转换回接触后的模型，第三条绑定保持抑制。混合求解、曲面与高阶面、跨步类型转换、Windows 和 Abaqus 实机仍待核验。请按 <a href=\"../E01-Windows与Abaqus双端验收.md\">E01 第 236 项<\/a> 分别记录两端结果。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

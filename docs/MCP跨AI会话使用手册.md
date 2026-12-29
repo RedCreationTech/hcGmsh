@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AS · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AT · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -603,6 +603,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 桌面确认前、确认后各调用一次 cae_session_get 和 cae_model_read。只读比较 Interactions、Constraints 与 InteractionProperties。按 ID 核对 DraftA、DraftB 改名为 PairA、PairB 后仍处于 Initial 步且共用 Steel。确认 DraftTie 仍抑制，离散化为面到面，调整关闭，位置容差保留为 0.0007。列出新增、丢失或重复对象。
 
 预期工程版本只增加一次，三个 ID 都保留。候选草稿在桌面编辑，MCP 只读取已确认的模型。[第 26 步](p0-e05as/index.html#E05AS-26) · [复测](p0-e05as/verification.md)。
+
+**检查接触与绑定转换前后的对象（E05AT）**
+
+> 在桌面关闭编辑窗口后，用 cae_session_get 和 cae_model_read 读取 Interactions、Constraints 与 InteractionProperties。分别在初始状态、第一次确认、转回接触后保存快照。用 object_id 对照 DraftA、DraftB、DraftTie。检查第一次确认后是否为三条绑定，第二次确认后是否为两条共享 Steel 的接触和一条仍抑制的绑定。检查 PairA、PairB 是否残留调整和绑定离散化字段。只报告差异，不修改工程。
+
+预期三个标识保持不变。两次确认各增加一个工程版本。转换在桌面端进行，独立 MCP 自测读取最终保存结果，未开放新的 MCP 类型转换命令。[第 25 步](p0-e05at/index.html#E05AT-25) · [复测](p0-e05at/verification.md)。
+
 
 
 

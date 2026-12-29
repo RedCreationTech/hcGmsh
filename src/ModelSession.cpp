@@ -135,6 +135,35 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
     const ObjectId parent = create ? (edit.parent.isValid() ? edit.parent : ObjectId::root(kind))
                                    : doc.parentOf(id);
     if (!doc.contains(parent)) return abort("INVALID_PARENT", kind);
+    if (edit.action == ModelEdit::ConvertPair) {
+      // A contact and a tie live under different roots. Replace the leaf in
+      // this transaction, retaining the persistent ID through rollback/redo.
+      const auto old = object->properties().to_variant_map();
+      const bool toTie = kind == "Interactions" && old.value("type") == "Contact" &&
+                         edit.kind == "Constraints" && edit.params.value("type") == "Tie";
+      const bool toContact = kind == "Constraints" && old.value("type") == "Tie" &&
+                             edit.kind == "Interactions" && edit.params.value("type") == "Contact";
+      const auto destination = ObjectId::root(edit.kind);
+      const auto title = edit.name.trimmed();
+      if ((!toTie && !toContact) || parent != ObjectId::root(kind) ||
+          !doc.contains(destination) || !doc.children(id).empty() || title.isEmpty() ||
+          old.value("_cae_start", "Initial") != "Initial" ||
+          !QStringList{"", "{}"}.contains(old.value("_cae_updates").toString().trimmed()))
+        return abort("INVALID_PAIR_CONVERSION", "仅可转换无跨步修改的初始步面接触或绑定");
+      for (const auto& sibling : doc.children(destination))
+        if (doc.object(sibling)->name() == title)
+          return abort("DUPLICATE_NAME", title, "name");
+      auto converted = std::make_unique<ProjectObject>(edit.kind, title, id);
+      converted->properties() = PropertyBag::from_variant_map(edit.params);
+      if (!execute(std::make_unique<DeleteObjectCommand>(doc, id)) ||
+          !execute(std::make_unique<CreateObjectCommand>(doc, std::move(converted), destination)))
+        return abort("COMMAND_FAILED", error);
+      if (on_committed) journal << edit;
+      note(id, kind);
+      note(id, edit.kind);
+      out.structural = true;
+      continue;
+    }
     const bool rename = edit.action == ModelEdit::Rename || edit.action == ModelEdit::Replace;
     const QString name = (create || rename) ? edit.name.trimmed() : object->name();
     if (on_committed) {

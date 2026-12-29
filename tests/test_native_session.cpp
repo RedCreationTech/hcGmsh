@@ -92,6 +92,44 @@ int main(int argc, char** argv) {
     CHECK(exercise({remove}).ok && journal.size() == 3 && !scratch.contains(id));
     isolated.on_committed = {};
   }
+  {
+    ModelSession isolated;
+    ProjectDocument pairs;
+    TransactionManager history;
+    for (const auto* k : {"Interactions", "Constraints"})
+      pairs.addObject(std::make_unique<ProjectObject>(k, k, ObjectId::root(k)));
+    auto edit = [&](const QList<ModelEdit>& batch) {
+      return isolated.apply(pairs, history, batch, rules, ModelSession::Draft);
+    };
+    auto contact = add("Interactions", "A", {{"type", "Contact"}, {"primary", "Base"},
+                                             {"secondary", "Roof"}, {"model", "frictionless"}});
+    auto other = add("Constraints", "Taken", {{"type", "Tie"}});
+    CHECK(edit({contact, other}).ok);
+    ModelEdit convert;
+    convert.action = ModelEdit::ConvertPair;
+    convert.id = pairs.children(ObjectId::root("Interactions")).first();
+    convert.kind = "Constraints";
+    convert.name = "A";
+    convert.params = {{"type", "Tie"}, {"primary", "Base"}, {"secondary", "Roof"}};
+    const auto initial = pairs.to_variant_list();
+    CHECK(edit({convert, other}).code == "DUPLICATE_NAME");
+    CHECK(pairs.to_variant_list() == initial && isolated.revision() == 1);
+    CHECK(edit({convert}).ok && pairs.parentOf(convert.id) == ObjectId::root("Constraints"));
+    CHECK(pairs.object(convert.id)->properties().to_variant_map() == convert.params);
+    convert.kind = "Interactions";
+    convert.params = contact.params;
+    CHECK(edit({convert}).ok && pairs.to_variant_list() == initial);
+    ModelEdit later;
+    later.action = ModelEdit::Patch;
+    later.id = convert.id;
+    later.params = {{"_cae_updates", "{\"step\":{\"_active\":false}}"}};
+    CHECK(edit({later}).ok);
+    convert.kind = "Constraints";
+    convert.params["type"] = "Tie";
+    CHECK(edit({convert}).code == "INVALID_PAIR_CONVERSION");
+    CHECK(isolated.revision() == 4);
+    qInfo("E05AT PASS pair conversion, rollback, stable identity and step guard");
+  }
   auto first = apply({
       add("Materials", "elasticity", {{"type", "ComputeIsotropicElasticityTensor"},
                                       {"youngs_modulus", "3e10"}, {"poissons_ratio", "0.2"}}),

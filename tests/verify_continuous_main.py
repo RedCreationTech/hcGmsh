@@ -84,6 +84,26 @@ def check(folder, baseline, label="E05AR"):
               f"p(4)={n[4].min():.4f}..{n[4].max():.4f}")
 
 
+def compare_conversion(folder, direct):
+    """Compare two paths to the same saved contact problem (E05AT vs E05AS)."""
+    actual, fields, _, _ = read(folder)
+    expected, reference, _, _ = read(direct)
+    with Dataset(folder / "field.e") as a, Dataset(direct / "field.e") as b:
+        for axis in "xyz":
+            np.testing.assert_array_equal(a["coord" + axis][:], b["coord" + axis][:])
+    assert fields.keys() == reference.keys()
+    assert actual.dtype.names == expected.dtype.names
+    peak = 0.
+    for name in list(fields) + list(actual.dtype.names):
+        x, y = (fields[name], reference[name]) if name in fields else (actual[name], expected[name])
+        assert np.isfinite(x).all() and np.isfinite(y).all(), name
+        atol = 1e-9 if name.startswith("disp_") else 2e-6
+        np.testing.assert_allclose(x, y, rtol=0, atol=atol, err_msg=name)
+        peak = max(peak, float(np.max(np.abs(x - y))))
+    print(f"E05AT PASS direct vs converted, {len(fields)} nodal fields and "
+          f"{len(actual.dtype.names)-1} reactions, 10 frames, max difference {peak:.3g}")
+
+
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
     check(docs / "p0-e05ar", docs / "p0-e05aq")

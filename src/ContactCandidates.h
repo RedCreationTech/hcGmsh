@@ -2,6 +2,7 @@
 
 #include <QtWidgets>
 #include <algorithm>
+#include <functional>
 
 namespace gmp {
 
@@ -21,6 +22,8 @@ public:
                     QCheckBox *existing)
       : QObject(table), grid(table), properties(properties), filter(filter),
         existing(existing) {
+    grid->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    grid->setSelectionBehavior(QAbstractItemView::SelectItems);
     grid->setEditTriggers(QAbstractItemView::DoubleClicked |
                           QAbstractItemView::EditKeyPressed |
                           QAbstractItemView::AnyKeyPressed);
@@ -30,6 +33,23 @@ public:
       grid->setColumnWidth(i, widths[i]);
     for (int i : {Main, Secondary, Suppressed, Start})
       grid->hideColumn(i);
+    connect(grid->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+            [this](const QItemSelection &selected, const QItemSelection &deselected) {
+      auto paint = [this](const QItemSelection &selection, bool active) {
+        for (const auto &index : selection.indexes()) {
+          if (index.column() < Type || index.column() > Suppressed ||
+              !grid->cellWidget(index.row(), index.column()))
+            continue;
+          auto editor = combo(index.row(), index.column());
+          editor->setProperty("selectedCell", active);
+          editor->style()->unpolish(editor);
+          editor->style()->polish(editor);
+          editor->update();
+        }
+      };
+      paint(deselected, false);
+      paint(selected, true);
+    });
     grid->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(filter, &QLineEdit::returnPressed, this, [this] { filterRows(); });
     connect(grid->horizontalHeader(), &QHeaderView::sectionClicked, this, [this](int col) {
@@ -53,7 +73,7 @@ public:
 
   void add(QString name, QString main, QString secondary, double distance,
            bool tie, const QString &id = {}, const QVariantMap &params = {},
-           const QString &step = "Initial") {
+           const QString &step = "Initial", bool surfacePair = true) {
     QSignalBlocker guard(grid);
     int i = grid->rowCount();
     grid->insertRow(i);
@@ -83,15 +103,16 @@ public:
     else
       item(i, Gap)->setText("—");
     auto type = choices(i, Type, {"接触", "绑定"}, tie);
-    // Changing object kind would discard the ID and its step history.
-    type->setEnabled(!saved);
-    if (saved)
-      type->setToolTip("已有对象保留创建时的类型");
+    if (saved && (!surfacePair || step != "Initial" ||
+                  !QStringList{"", "{}"}.contains(params.value("_cae_updates").toString().trimmed()))) {
+      type->setEnabled(false);
+      type->setToolTip(surfacePair ? "跨步记录保留原类型" : "节点区域或未解析的面不能转换类型");
+    }
     auto attr = new QComboBox;
     for (int j = 0; j < properties->count(); ++j)
       attr->addItem(properties->itemText(j), properties->itemData(j));
     int selected = properties->currentIndex();
-    if (saved) {
+    if (saved && !tie) {
       const auto ref = params.value("contact_property_id").toString();
       if (ref.isEmpty()) {
         attr->addItem("本接触对", QString());
@@ -133,9 +154,16 @@ public:
     return col == Type ? qobject_cast<QComboBox *>(widget) : widget->findChild<QComboBox *>();
   }
 
+  bool converts(int i) const {
+    return !objectId(i).isEmpty() &&
+           (original(i).value("type") == "Tie") != bool(combo(i, Type)->currentIndex());
+  }
+
   QVariantMap draft(int i) const {
-    auto p = original(i);
-    const bool saved = !objectId(i).isEmpty();
+    // A type switch starts from the target defaults. Carry the two surfaces
+    // and suppression across, without leaking penalty data into a tie.
+    const bool saved = !objectId(i).isEmpty() && !converts(i);
+    auto p = saved ? original(i) : QVariantMap{};
     p["primary"] = item(i, Main)->text();
     p["secondary"] = item(i, Secondary)->text();
     bool disabled = combo(i, Suppressed)->currentIndex();
@@ -191,12 +219,95 @@ public:
     for (int i = 0; i < grid->rowCount(); ++i) {
       bool hide = (!existing->isChecked() && !objectId(i).isEmpty()) ||
                   (!pattern.isEmpty() && !match.match(item(i, Name)->text()).hasMatch());
+      if (hide && !grid->isRowHidden(i))
+        grid->selectionModel()->select(grid->model()->index(i, 0),
+            QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
       grid->setRowHidden(i, hide);
       if (!hide && first < 0)
         first = i;
     }
-    if (grid->currentRow() < 0 || grid->isRowHidden(grid->currentRow()))
-      grid->setCurrentCell(first, Name);
+    if (grid->currentRow() < 0 || grid->isRowHidden(grid->currentRow())) {
+      const auto selected = grid->selectedItems();
+      if (selected.empty())
+        grid->setCurrentCell(first, Name);
+      else
+        grid->setCurrentItem(selected.first(), QItemSelectionModel::NoUpdate);
+    }
+  }
+
+  QList<QComboBox *> selectedEditors() const {
+    QList<QComboBox *> result;
+    int column = -1;
+    for (auto cell : grid->selectedItems()) {
+      int i = cell->row(), col = cell->column();
+      if (grid->isRowHidden(i) || grid->isColumnHidden(col))
+        continue;
+      if (col < Type || col > Suppressed || (column >= 0 && col != column))
+        return {};
+      auto editor = combo(i, col);
+      if (!editor->isEnabled())
+        return {};
+      column = col;
+      result << editor;
+    }
+    return result;
+  }
+
+  void editCells(const std::function<void()> &refresh) {
+    const auto editors = selectedEditors();
+    if (editors.isEmpty())
+      return;
+    const auto first = editors.first();
+    const int col = first->property("column").toInt();
+    auto dialog = new QDialog(grid, Qt::Tool);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setWindowTitle("编辑单元格");
+    auto form = new QFormLayout(dialog);
+    form->addRow(new QLabel(QString("对选中的 %1 个单元格设置相同的值").arg(editors.size())));
+    auto values = new QComboBox;
+    values->setObjectName("caeCellValue");
+    // Choices may differ between rows. Match shared properties by ID, and
+    // never interpret an unresolved or local definition as frictionless.
+    for (int index = 0; index < first->count(); ++index) {
+      const auto name = first->itemText(index);
+      const auto ref = first->itemData(index);
+      if (col == Property && index >= properties->count())
+        continue;
+      if (std::all_of(editors.begin(), editors.end(), [=](QComboBox *editor) {
+            return editor->itemText(index) == name && editor->itemData(index) == ref;
+          }))
+        values->addItem(name, index);
+    }
+    int current = values->findData(first->currentIndex());
+    if (std::any_of(editors.begin(), editors.end(), [=](QComboBox *editor) {
+          return editor->currentIndex() != first->currentIndex();
+        }))
+      current = -1;
+    values->setPlaceholderText("请选择");
+    values->setCurrentIndex(current);
+    form->addRow(headers()[col], values);
+    auto buttons = new QDialogButtonBox;
+    auto ok = buttons->addButton("确定", QDialogButtonBox::AcceptRole);
+    ok->setObjectName("caeCellsOK");
+    ok->setEnabled(current >= 0);
+    buttons->addButton("取消", QDialogButtonBox::RejectRole)->setObjectName("caeCellsCancel");
+    form->addRow(buttons);
+    connect(values, &QComboBox::currentIndexChanged, ok, [ok](int v) { ok->setEnabled(v >= 0); });
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=] {
+      if (values->currentIndex() < 0)
+        return;
+      {
+        // Type changes update several columns. Recompute dirty rows once.
+        QSignalBlocker guard(grid);
+        for (auto editor : editors)
+          editor->setCurrentIndex(values->currentData().toInt());
+      }
+      refresh();
+      dialog->accept();
+    });
+    dialog->show();
   }
 
   void columns() {
@@ -236,6 +347,64 @@ public:
   }
 
 private:
+  // Index widgets are persistent editors in Qt. The view may ignore a
+  // forwarded press on them, so select their model indexes explicitly.
+  QPersistentModelIndex anchor;
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    auto control = qobject_cast<QComboBox *>(watched);
+    if (!control)
+      return false;
+    auto viewport = grid->viewport();
+    if (event->type() == QEvent::ContextMenu) {
+      auto e = static_cast<QContextMenuEvent *>(event);
+      emit grid->customContextMenuRequested(control->mapTo(viewport, e->pos()));
+      return true;
+    }
+    if (event->type() != QEvent::MouseButtonPress &&
+        event->type() != QEvent::MouseButtonRelease && event->type() != QEvent::MouseMove)
+      return false;
+    auto mouse = static_cast<QMouseEvent *>(event);
+    const bool press = event->type() == QEvent::MouseButtonPress;
+    if (press) {
+      QStyleOptionComboBox opt;
+      opt.initFrom(control);
+      auto arrow = control->style()->subControlRect(QStyle::CC_ComboBox, &opt,
+                                                    QStyle::SC_ComboBoxArrow, control);
+      control->setProperty("selecting", mouse->button() != Qt::LeftButton ||
+                           mouse->modifiers() || !arrow.contains(mouse->pos()));
+    }
+    if (!control->property("selecting").toBool())
+      return false;
+    if (event->type() == QEvent::MouseButtonRelease) {
+      control->setProperty("selecting", false);
+      return true;
+    }
+    if (!(mouse->buttons() & Qt::LeftButton))
+      return true;
+    const auto target = grid->indexAt(control->mapTo(viewport, mouse->pos()));
+    if (!target.isValid())
+      return true;
+    auto selection = grid->selectionModel();
+    grid->setFocus(Qt::MouseFocusReason);
+    selection->setCurrentIndex(target, QItemSelectionModel::NoUpdate);
+    if (press && (!(mouse->modifiers() & Qt::ShiftModifier) || !anchor.isValid()))
+      anchor = target;
+    if (press && (mouse->modifiers() & Qt::ControlModifier)) {
+      selection->select(target, QItemSelectionModel::Toggle);
+    } else {
+      const auto start = anchor.isValid() ? QModelIndex(anchor) : target;
+      QItemSelection range;
+      for (int r = qMin(start.row(), target.row()); r <= qMax(start.row(), target.row()); ++r) {
+        if (grid->isRowHidden(r))
+          continue;
+        int left = qMin(start.column(), target.column());
+        int right = qMax(start.column(), target.column());
+        range.select(grid->model()->index(r, left), grid->model()->index(r, right));
+      }
+      selection->select(range, QItemSelectionModel::ClearAndSelect);
+    }
+    return true;
+  }
   QTableWidgetItem *item(int row, int col) const { return grid->item(row, col); }
   void bind(int i, int col, QComboBox *control) {
     auto cell = item(i, col);
@@ -247,11 +416,13 @@ private:
             });
     control->setMinimumWidth(0);
     control->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    control->setProperty("column", col);
+    control->installEventFilter(this);
+    control->setStyleSheet("QComboBox[selectedCell=true] { background: #c7e2ff; color: #123858; border: 1px solid #387bb7; }");
     if (col == Type) {
       grid->setCellWidget(i, col, control);
       return;
     }
-    control->setProperty("column", col);
     auto holder = new QWidget;
     auto layout = new QHBoxLayout(holder);
     layout->setContentsMargins(1, 0, 1, 0);

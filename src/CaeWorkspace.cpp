@@ -3157,9 +3157,18 @@ class CaeWorkspace : public QObject {
     auto candidates = grid(layout, ContactCandidates::headers());
     candidates->setFixedHeight(173);
     auto drafts = new ContactCandidates(candidates, property, filter, existing);
-    button(controls, "编辑可见列…", "caePairColumns", [=] { drafts->columns(); });
+    auto tool = [=](QString key, QString label, QString icon, Action fn) {
+      auto b = button(controls, {}, key, fn);
+      b->setFixedWidth(32);
+      b->setAccessibleName(label);
+      b->setToolTip(label);
+      b->setIcon(icons::get(icon));
+      return b;
+    };
+    auto cells = tool("caeEditCells", "编辑单元格…", "tree_rename", [] {});
+    auto swap = tool("caeSwapCandidate", "交换主从面", "preview_merge", [] {});
+    tool("caePairColumns", "编辑可见列…", "show_table_preview", [=] { drafts->columns(); });
     auto actions = line(layout);
-    auto swap = button(actions, "交换主从面", "caeSwapCandidate", [] {});
     auto timer = new QTimer(box);
     auto commit = button(actions, "确定", "caeOK", [=] {
       if (revision != w->model_session_.revision()) {
@@ -3203,7 +3212,7 @@ class CaeWorkspace : public QObject {
         change.name = candidates->item(i, 0)->text().trimmed();
         auto key = drafts->objectId(i);
         if (!key.isEmpty()) {
-          change.action = ModelEdit::Replace;
+          change.action = drafts->converts(i) ? ModelEdit::ConvertPair : ModelEdit::Replace;
           change.id = core::ObjectId(key);
         }
         auto sibling = row(change.kind, change.name);
@@ -3252,6 +3261,7 @@ class CaeWorkspace : public QObject {
     });
     button(actions, "取消", "caeCancel", [this] { close(); });
     auto refresh = [=] {
+      cells->setEnabled(!timer->isActive() && !drafts->selectedEditors().isEmpty());
       bool pending = false;
       for (int i = 0; i < candidates->rowCount(); ++i)
         pending |= drafts->changed(i);
@@ -3268,8 +3278,13 @@ class CaeWorkspace : public QObject {
         clearActors();
       refresh();
     };
+    connect(cells, &QPushButton::clicked, box, [=] {
+      if (session == w->model_session_.session_id())
+        drafts->editCells(refresh);
+    });
     connect(candidates, &QTableWidget::currentCellChanged, box, highlight);
     connect(candidates, &QTableWidget::itemChanged, box, refresh);
+    connect(candidates, &QTableWidget::itemSelectionChanged, box, refresh);
     connect(swap, &QPushButton::clicked, box, [=] {
       int i = candidates->currentRow();
       if (i < 0)
@@ -3283,11 +3298,19 @@ class CaeWorkspace : public QObject {
     });
     connect(candidates, &QWidget::customContextMenuRequested, box, [=](QPoint pos) {
       int i = candidates->rowAt(pos.y());
-      if (i >= 0)
-        candidates->setCurrentCell(i, 0);
+      int col = candidates->columnAt(pos.x());
+      if (i >= 0 && col >= 0 && !candidates->item(i, col)->isSelected())
+        candidates->setCurrentCell(i, col, QItemSelectionModel::ClearAndSelect);
       auto menu = new QMenu(candidates);
+      menu->setObjectName("caePairMenu");
       menu->setAttribute(Qt::WA_DeleteOnClose);
-      menu->addAction("交换主从面", swap, &QPushButton::click)->setEnabled(i >= 0);
+      menu->addAction(cells->icon(), "编辑单元格…", cells, &QPushButton::click)->setEnabled(
+          i >= 0 && col >= 0 && cells->isEnabled());
+      menu->addAction("全选", candidates, &QTableWidget::selectAll);
+      menu->addAction(swap->icon(), "交换主从面", box, [=] {
+        candidates->setCurrentCell(i, col);
+        swap->click();
+      })->setEnabled(i >= 0 && col >= 0 && !timer->isActive());
       menu->addAction("编辑可见列…", drafts, &ContactCandidates::columns);
       menu->popup(candidates->viewport()->mapToGlobal(pos));
     });
@@ -3315,6 +3338,7 @@ class CaeWorkspace : public QObject {
     connect(limit, &QLineEdit::textChanged, box, reset);
     connect(existing, &QCheckBox::toggled, box, [=](bool on) {
       if (on && !existing->property("loaded").toBool()) {
+        const auto surfaces = boundaries();
         for (auto kind : {"Interactions", "Constraints"})
           for (auto item : rows(kind)) {
             const auto p = data(item);
@@ -3327,13 +3351,14 @@ class CaeWorkspace : public QObject {
                 step = r->text(0);
             drafts->add(item->text(0), p.value("primary").toString(),
                         p.value("secondary").toString(), -1., p.value("type") == "Tie",
-                        id(item), p, step);
+                        id(item), p, step, surfaces.contains(p.value("primary").toString()) &&
+                            surfaces.contains(p.value("secondary").toString()));
           }
         existing->setProperty("loaded", true);
       }
       drafts->filterRows();
       highlight();
-      notice(on ? "蓝色名称为已有对象，可直接修改。默认属性只用于新候选。"
+      notice(on ? "蓝色名称为已有对象。同列按 Shift 或 Ctrl 多选后可右键编辑。类型转换保留标识并重置专用参数。"
                 : "已有记录暂时隐藏，其修改不会提交。再次勾选可恢复草稿。");
     });
     connect(property, &QComboBox::activated, box, [=](int index) {
@@ -6951,7 +6976,7 @@ class CaeWorkspace : public QObject {
       if (allowed.empty() || e.parent != core::ObjectId::root(e.kind) ||
           (e.kind == "Parts" && e.action != ModelEdit::Patch) ||
           e.action == ModelEdit::MoveStep ||
-          e.action == ModelEdit::RestoreAssembly) {
+          e.action == ModelEdit::ConvertPair || e.action == ModelEdit::RestoreAssembly) {
         if (skipped.size() < 6)
           skipped << e.name;
         continue;
