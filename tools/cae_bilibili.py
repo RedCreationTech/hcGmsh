@@ -10,11 +10,11 @@ import subprocess
 from zipfile import ZipFile
 
 from package_cae_review import DOCS, ROOT, VOLUMES
+from narrate_cae_review import VOICE, RATE, probe
 
 HOME = Path.home() / 'Movies' / 'GMP-ISE-Bilibili'
 SERIES = 'GMP-ISE实录'
 TOPICS = {
-    '00': ('建模与分析操作指南，含早期完整自测', '历史版本无声实录。第一段含 CT 试样参数与 MCP 交接、混凝土自由热膨胀算例。后两段保留早期自测和 R01 至 R13 原始总片，部分画面与指南相同。'),
     '01': ('从 CAE 工作区到作业调度，MCP 如何交接模型', '先看 R14 至 R26 的操作全程，再按分段查看文件交换、多视口和 MCP 专项。专项保留了总片中的部分操作，方便直接定位。'),
     '02': ('草图怎么约束？从样条相切到空间扫掠', '从截面放样和特征修复开始，逐步演示直线、圆弧、样条相切。最后在回折样条上区分等距切点，核对选择与撤销。'),
     '03': ('装配镜像、连续切分与嵌套选区', '移动、镜像或切分实例后，原来的选区还在吗？通过装配树、视口拾取和网格节点回读核对实体与壳面。'),
@@ -23,16 +23,22 @@ TOPICS = {
     '06': ('计算结果怎么查？多视口、时程曲线与断点恢复', '从两组计算结果的时间对齐开始，演示筛选、探查、材料方向与壳截面结果。最后检查中断后恢复和多份历史输出。'),
     '07': ('文件交换、脚本调度、MCP 建模与复合壳', '从文件读写和任务队列开始，转到多视口、MCP 草图和扫掠建模，最后演示壳面拾取、厚度分布与铺层方向。'),
 }
-HISTORY = [
-    ('p0-guide/CAE-guide.mp4', '建模与分析指南', '从平面切分到作业结果，含两轮 CT 试样建模与 Heat-20 本机参考计算。'),
-    ('cae-ui-self-test.mp4', 'P0 至 P2 交互自测', '八批交互巡览，覆盖部件、材料、装配、网格、作业和模型复制。本段未重新求解。'),
-    ('p0-r13/cae-r01-r13.mp4', 'R01 至 R13 操作总片', '从切分、草图到网格、分析定义、结果查看与文件交换。'),
-]
 SUPPLEMENTS = [
     ('p0-r26/cae-ui-tour.mp4', '03 文件交换与宏回放', '演示 STEP、IGS、INP 文件交换、宏回放和队列切换。'),
     ('p0-r26/results.mp4', '04 多视口结果联动', '切换计算结果，核对双视口联动、场帧和曲线。'),
     ('p0-mcp/bridge.mp4', '06 桌面桥接查看四面体网格', '通过桌面桥接查看棱柱的四面体网格。'),
 ]
+
+
+def check_tracks(path):
+    streams = probe(path)['streams']
+    def has(codec, **tags):
+        return any(s['codec_name'] == codec and
+                   all(s.get('tags', {}).get(k) == v for k, v in tags.items())
+                   for s in streams)
+    if not (has('aac', language='zho', handler_name=f'{VOICE} {RATE}')
+            and has('mov_text', language='zho')):
+        raise ValueError('视频缺少晓晓配音或中文字幕 ' + str(path))
 
 
 def inventory():
@@ -62,17 +68,11 @@ def inventory():
                 digest = sha256(path.read_bytes()).hexdigest()
                 if digest != expected.get(path, digest) or digest != sha256(archive.read(member)).hexdigest():
                     raise ValueError('视频与验收包或时间轴不一致 ' + name)
+                check_tracks(path)
                 seen.add(member)
                 result[key].append(dict(file=member, title=title, desc=desc, sha256=digest))
         if len(movies) != len(seen):
             raise ValueError('未编目或重复的 MP4 ' + repr(set(movies) - seen))
-    for name, title, desc in HISTORY:
-        path = DOCS / name
-        if path.is_symlink() or not path.resolve().is_relative_to(DOCS):
-            raise ValueError('历史总片路径异常 ' + name)
-        if path.is_file():
-            result['00'].append(dict(file='docs/' + name, title=title, desc=desc,
-                                     sha256=sha256(path.read_bytes()).hexdigest()))
     for rows in result.values():
         for row in rows:
             if re.search(r'https?://|/Users/|192[.]168[.]|password=|token=', row['title'] + row['desc'], re.I):
@@ -106,8 +106,7 @@ def metadata(key, parts, incremental=False):
         lines.extend(f"P{i} {p['title']} · {p['desc']}" for i, p in enumerate(parts, 1))
     elif len(parts) > 15:
         lines.extend(f"P{i} {p['title']}" for i, p in enumerate(parts, 1) if i % 6 == 1 or i == len(parts))
-    if key != '00':
-        lines.append('GMP-ISE 软件操作实录，采用 AI 合成中文配音。各段对应录制时的版本和测试条件。')
+    lines.append('GMP-ISE 软件操作实录，采用 AI 合成中文配音。各段对应录制时的版本和测试条件。')
     meta = dict(title=f'{SERIES} {key}｜{topic}（{len(parts)}P）', desc='\n'.join(lines),
                 tid=230, copyright=1, tag='GMP-ISE,CAE,有限元,仿真,软件教程,MCP',
                 desc_format_id=9999, no_reprint=1, recreate=-1, dynamic='',
@@ -115,8 +114,6 @@ def metadata(key, parts, incremental=False):
                 neutral_mark='作者声明：该视频使用人工智能合成技术')
     if len(meta['desc']) > 1900 or len(meta['title']) > 80:
         raise ValueError('请精简本组标题或简介 ' + key)
-    if key == '00':
-        meta.pop('neutral_mark')
     return meta
 
 

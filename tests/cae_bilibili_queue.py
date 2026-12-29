@@ -25,7 +25,16 @@ class QueueTests(unittest.TestCase):
             with ZipFile(archive, 'w') as out:
                 out.write(movie, 'docs/p0-e02/E02.mp4')
             with patch.multiple(films, DOCS=docs, VOLUMES=[('p0-e02','E02','草图','画圆')],
-                                HISTORY=[], SUPPLEMENTS=[]):
+                                SUPPLEMENTS=[]), patch.object(films, 'probe') as media:
+                self.assertNotIn('00', films.TOPICS)
+                media.return_value = {'streams': [{'codec_name': 'h264'}]}
+                with self.assertRaisesRegex(ValueError, '配音'):
+                    films.inventory()
+                media.return_value['streams'].append(dict(codec_name='aac', tags=dict(
+                    language='zho', handler_name=f'{films.VOICE} {films.RATE}')))
+                with self.assertRaisesRegex(ValueError, '字幕'):
+                    films.inventory()
+                media.return_value['streams'].append(dict(codec_name='mov_text', tags=dict(language='zho')))
                 self.assertEqual(films.inventory()['02'][0]['sha256'], digest)
                 movie.write_bytes(b'changed')
                 with self.assertRaises(ValueError):
