@@ -16,6 +16,7 @@
 #include "StepView.h"
 #include "TiePosition.h"
 #include "gmp/GmshPanel.h"
+#include "gmp/IconFactory.h"
 #include "gmp/MainWindow.h"
 #include "gmp/ModelTreeAdapter.h"
 #include "gmp/MoosePanel.h"
@@ -71,11 +72,17 @@ QString readText(QString file) {
 }
 QString label(QString k) {
   static const QMap<QString, QString> words{
-      {"Steps", "分析步"},         {"BC", "边界条件"},
-      {"Loads", "载荷"},           {"field", "场输出请求"},
-      {"history", "历史输出请求"}, {"Interactions", "相互作用"},
-      {"Constraints", "约束"},     {"Jobs", "作业"},
-      {"Functions", "幅值"},       {"Materials", "材料"},
+      {"Steps", "分析步"},
+      {"BC", "边界条件"},
+      {"Loads", "载荷"},
+      {"field", "场输出请求"},
+      {"history", "历史输出请求"},
+      {"Interactions", "相互作用"},
+      {"InteractionProperties", "相互作用属性"},
+      {"Constraints", "约束"},
+      {"Jobs", "作业"},
+      {"Functions", "幅值"},
+      {"Materials", "材料"},
       {"Sections", "截面"}};
   return words.value(k, k);
 }
@@ -630,8 +637,13 @@ class CaeWorkspace : public QObject {
       notice(change.error);
       return false;
     }
-    if (change.structural)
+    if (change.structural) {
+      // Tree reconciliation deletes removed rows with selection signals
+      // blocked.
+      w->property_editor_->set_item(nullptr);
       w->model_tree_adapter_->project_document();
+      w->property_editor_->set_item(w->model_tree_->currentItem());
+    }
     w->refresh_module_pages();
     w->property_editor_->refresh_form_options();
     return true;
@@ -750,6 +762,13 @@ class CaeWorkspace : public QObject {
               return;
             }
         }
+      if (k == "InteractionProperties") {
+        auto users = propertyUsers(key);
+        if (!users.isEmpty()) {
+          notice("不能删除，以下相互作用仍在引用此属性：" + users.join("、"));
+          return;
+        }
+      }
       ModelEdit remove;
       remove.action = ModelEdit::Remove;
       remove.id = core::ObjectId(key);
@@ -932,6 +951,8 @@ class CaeWorkspace : public QObject {
       heads << "时间周期" << "状态";
     else if (k == "Jobs")
       heads << "状态" << "结果";
+    else if (k == "InteractionProperties")
+      heads << "切向行为" << "引用数";
     else if (k == "Constraints")
       heads << "主面 / 宿主" << "从面 / 内嵌区";
     QVBoxLayout *side = nullptr;
@@ -1009,6 +1030,11 @@ class CaeWorkspace : public QObject {
         values[1] += "（抑制）";
       if (k == "Steps")
         values[1] = p.value("_cae_procedure", values[1]).toString();
+      if (k == "InteractionProperties") {
+        values[1] = "接触";
+        values << propertyBehavior(p).label()
+               << QString::number(propertyUsers(id(r)).size());
+      }
       append(values);
       if (matrix) {
         for (int c = 2; c < values.size(); ++c)
@@ -1168,6 +1194,12 @@ class CaeWorkspace : public QObject {
       }
     } else
       notice("选择对象后编辑，取消操作不写入模型。");
+    if (k == "InteractionProperties") {
+      button(actions, "复制…", "caeCopy",
+             [this] { propertyDialog(selected(), "copy"); });
+      button(actions, "重命名…", "caeRename",
+             [this] { propertyDialog(selected(), "rename"); });
+    }
     if (k != "Jobs")
       button(actions, "删除…", "caeDelete",
              [=] { removeDefinition(k, selected()); });
@@ -1724,6 +1756,11 @@ class CaeWorkspace : public QObject {
     return true;
   }
   void editor(QString k, QString old) {
+    if (k == "InteractionProperties") {
+      manager(k, old);
+      propertyDialog(old, old.isEmpty() ? "create" : "edit");
+      return;
+    }
     if (k == "Steps") {
       stepEditor(old);
       return;
@@ -2987,6 +3024,102 @@ class CaeWorkspace : public QObject {
     }
     return false;
   }
+  static TangentialBehavior propertyBehavior(const Data &p) {
+    return {p.value("model") == "coulomb",
+            p.value("friction_coefficient", "0.15").toString(),
+            p.value("tangential_defined").toBool()};
+  }
+  QStringList propertyUsers(const QString &key) const {
+    QStringList users;
+    for (auto pair : rows("Interactions"))
+      if (contact::references(data(pair), key))
+        users << pair->text(0);
+    return users;
+  }
+  void propertyDialog(QString source, QString action,
+                      QComboBox *selector = nullptr) {
+    const QString k = "InteractionProperties";
+    auto item = row(k, source);
+    if (!item && action != "create")
+      return;
+    auto initial = data(item);
+    auto original = id(item);
+    auto write = [=](QString name, Data params) {
+      auto old = action == "edit" || action == "rename" ? source : QString();
+      if (!old.isEmpty() && id(row(k, old)) != original) {
+        notice("原属性已变化，请重新选择");
+        return;
+      }
+      if (!save(k, old, name, params))
+        return;
+      if (selector) {
+        selector->addItem(name, id(row(k, name)));
+        selector->setCurrentIndex(selector->count() - 1);
+      } else
+        manager(k, name);
+    };
+    auto open = [=](QString name) {
+      auto editor = new ContactPropertyEditor(
+          box, name, propertyBehavior(initial), false,
+          initial.value("formulation", "penalty") == "penalty");
+      connect(editor, &QDialog::accepted, box, [=] {
+        auto behavior = editor->behavior();
+        Data params{{"type", "ContactProperty"},
+                    {"tangential_defined", behavior.defined},
+                    {"model", behavior.coulomb ? "coulomb" : "frictionless"},
+                    {"formulation",
+                     editor->penaltySelected() ? "penalty" : "kinematic"}};
+        if (behavior.coulomb)
+          params["friction_coefficient"] = behavior.coefficient;
+        write(name, params);
+      });
+      editor->show();
+    };
+    if (action == "edit") {
+      open(source);
+      return;
+    }
+    auto dialog = new QDialog(box, Qt::Tool);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowModality(Qt::WindowModal);
+    bool create = action == "create";
+    dialog->setWindowTitle(create             ? "创建相互作用属性"
+                           : action == "copy" ? "复制相互作用属性"
+                                              : "重命名相互作用属性");
+    auto form = new QFormLayout(dialog);
+    auto name =
+        edit(form, "名称", "caePropertyName",
+             action == "rename"
+                 ? source
+                 : w->unique_child_name(w->find_root_item(k),
+                                        create ? "IntProp-1" : source + "-1"));
+    if (create)
+      choice(form, "类型", "caePropertyType", {"接触"});
+    auto hint = new QLabel;
+    form->addRow(hint);
+    auto controls = new QDialogButtonBox;
+    controls->addButton(create ? "继续…" : "确定", QDialogButtonBox::AcceptRole)
+        ->setObjectName("caePropertyNext");
+    controls->addButton("取消", QDialogButtonBox::RejectRole)
+        ->setObjectName("caePropertyBack");
+    form->addRow(controls);
+    connect(controls, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(controls, &QDialogButtonBox::accepted, dialog, [=] {
+      auto title = name->text().trimmed();
+      if (!validObjectName(title) || row(k, title)) {
+        hint->setText("名称无效或已使用，请重新输入");
+        name->selectAll();
+        return;
+      }
+      dialog->accept();
+      if (create)
+        open(title);
+      else
+        write(title, initial);
+    });
+    name->selectAll();
+    dialog->show();
+  }
   void interaction(QString k, QString old) {
     bool constraint = k == "Constraints";
     auto base =
@@ -3062,16 +3195,68 @@ class CaeWorkspace : public QObject {
     auto page = new QWidget;
     tabs->addTab(page, constraint ? "约束选项" : "接触属性");
     auto options = new QFormLayout(page);
-    auto behavior = std::make_shared<TangentialBehavior>(
-        TangentialBehavior{!old.isEmpty() && p["model"] == "coulomb",
-                           p.value("friction_coefficient", "0.15").toString()});
+    auto local = p;
+    if (local.contains("contact_property_id"))
+      contact::resolve(local, contact::index(w->collect_model_entries()));
+    auto behavior =
+        std::make_shared<TangentialBehavior>(propertyBehavior(local));
+    if (old.isEmpty())
+      behavior->coulomb = false;
+    auto propertyRow = new QWidget;
+    auto propertyLine = new QHBoxLayout(propertyRow);
+    propertyLine->setContentsMargins(0, 0, 0, 0);
+    auto selector = new QComboBox;
+    selector->setObjectName("caeInteractionProperty");
+    selector->addItem("本接触对", QString());
+    for (auto r : rows("InteractionProperties"))
+      selector->addItem(r->text(0), id(r));
+    auto ref = p.value("contact_property_id").toString();
+    if (!ref.isEmpty() && selector->findData(ref) < 0)
+      selector->addItem("引用失效 · 请重新选择", ref);
+    selector->setCurrentIndex(selector->findData(ref));
+    propertyLine->addWidget(selector, 1);
+    auto createProperty = new QToolButton;
+    createProperty->setIcon(icons::get("tree_add"));
+    createProperty->setToolTip("创建相互作用属性");
+    createProperty->setObjectName("caeCreateProperty");
+    propertyLine->addWidget(createProperty);
+    options->addRow("接触相互作用属性", propertyRow);
+    connect(createProperty, &QToolButton::clicked, box,
+            [=] { propertyDialog({}, "create", selector); });
     auto property = new QPushButton(behavior->label() + "…");
     property->setObjectName("caeContactProperty");
     property->setToolTip("编辑接触属性 · 力学 → 切向行为");
     options->addRow("切向行为", property);
     auto mode =
         choice(options, "约束实施方法", "caeFormulation", {"运动学", "罚函数"});
-    mode->setCurrentIndex(p["formulation"] == "penalty");
+    mode->setCurrentIndex(local["formulation"] == "penalty");
+    auto localMode = std::make_shared<int>(mode->currentIndex());
+    connect(mode, &QComboBox::currentIndexChanged, box, [=](int i) {
+      if (mode->isEnabled())
+        *localMode = i;
+    });
+    auto displayProperty = [=] {
+      bool linked = !constraint && !general() && selector->currentIndex() > 0;
+      mode->setEnabled(!linked);
+      property->setEnabled(!linked);
+      property->setToolTip(linked ? "请在相互作用属性管理器中修改共享属性"
+                                  : "编辑接触属性 · 力学 → 切向行为");
+      if (!linked) {
+        property->setText(behavior->label() + "…");
+        mode->setCurrentIndex(*localMode);
+        return;
+      }
+      Data resolved{{"contact_property_id", selector->currentData()}};
+      if (contact::resolve(resolved,
+                           contact::index(w->collect_model_entries()))) {
+        property->setText(propertyBehavior(resolved).label());
+        mode->setCurrentIndex(resolved.value("formulation") == "penalty");
+      } else
+        property->setText("属性失效，请重新指定");
+    };
+    connect(selector, &QComboBox::currentIndexChanged, box, displayProperty);
+    connect(kind, &QComboBox::currentIndexChanged, box, displayProperty);
+    displayProperty();
     connect(property, &QPushButton::clicked, box, [=] {
       auto editor = new ContactPropertyEditor(
           box, name->text(), *behavior, general(), mode->currentIndex() == 1);
@@ -3155,6 +3340,7 @@ class CaeWorkspace : public QObject {
       return !general() || domain->currentIndex() || exclude->isChecked();
     };
     auto fields = [=] {
+      options->setRowVisible(propertyRow, !constraint && !general());
       options->setRowVisible(property, !constraint);
       options->setRowVisible(mode, !constraint && !general());
       options->setRowVisible(penalty,
@@ -3539,7 +3725,8 @@ class CaeWorkspace : public QObject {
         notice("摩擦系数必须是非负数");
         return;
       }
-      if (mode->currentIndex() && !valid(penalty, true)) {
+      if ((mode->currentIndex() || selector->currentIndex() > 0) &&
+          !valid(penalty, true)) {
         notice("罚刚度必须为正数");
         return;
       }
@@ -3558,6 +3745,14 @@ class CaeWorkspace : public QObject {
           }
         }
       }
+      const auto link = selector->currentData().toString();
+      Data resolved{{"contact_property_id", link}};
+      if (!link.isEmpty() &&
+          !contact::resolve(resolved,
+                            contact::index(w->collect_model_entries()))) {
+        notice("接触属性不存在或参数无效，请重新指定");
+        return;
+      }
       patch["type"] = "Contact";
       patch["sliding"] = slide->currentIndex() ? QVariant("small") : QVariant();
       patch["formulation"] = mode->currentIndex() ? "penalty" : "kinematic";
@@ -3571,6 +3766,14 @@ class CaeWorkspace : public QObject {
           mode->currentIndex()
               ? QVariant(normalize->isChecked() ? "true" : "false")
               : QVariant();
+      patch["contact_property_id"] =
+          link.isEmpty() ? QVariant() : QVariant(link);
+      if (!link.isEmpty()) {
+        for (auto key : {"model", "formulation", "friction_coefficient"})
+          patch[key] = QVariant();
+        patch["penalty"] = penalty->text();
+        patch["normalize_penalty"] = normalize->isChecked() ? "true" : "false";
+      }
       storeAt(k, old, n, base, patch, stepId(step->currentText()));
     });
     button(actions, "取消", "caeCancel", [=] { manager(k, old); });
@@ -3755,11 +3958,17 @@ class CaeWorkspace : public QObject {
         break;
       }
     QStringList pairs;
+    auto properties = contact::index(w->collect_model_entries());
     for (auto r : rows("Interactions")) {
-      const auto active = step_view::at(data(r), keys, firstStep);
+      auto active = step_view::at(data(r), keys, firstStep);
       if (active.value("type") != "Contact" ||
           active.value("_cae_disabled").toBool())
         continue;
+      const auto ref = active.value("contact_property_id").toString();
+      if (!contact::resolve(active, properties)) {
+        pairs << r->text(0) + " · 接触属性无效";
+        continue;
+      }
       QString method = "运动学";
       if (active.value("formulation") == "penalty") {
         auto scale = !active.contains("normalize_penalty")        ? "求解器默认"
@@ -3770,6 +3979,8 @@ class CaeWorkspace : public QObject {
       }
       if (active.value("model") == "coulomb")
         method += " · μ = " + active.value("friction_coefficient").toString();
+      if (!ref.isEmpty())
+        method = properties.value(ref).name + " · " + method;
       pairs << QString("%1 · %2 → %3 · %4")
                    .arg(r->text(0), active.value("primary").toString(),
                         active.value("secondary").toString(), method);
@@ -5398,7 +5609,7 @@ class CaeWorkspace : public QObject {
     case 6:
       return {"Steps", "field", "history"};
     case 7:
-      return {"Interactions", "Constraints"};
+      return {"Interactions", "InteractionProperties", "Constraints"};
     case 8:
       return {"Loads", "BC", "Functions"};
     case 10:
@@ -8634,7 +8845,8 @@ public:
         return true;
       }
       if (!QStringList{"Steps", "BC", "Loads", "Outputs", "Interactions",
-                       "Functions", "Constraints", "Jobs"}
+                       "Functions", "Constraints", "InteractionProperties",
+                       "Jobs"}
                .contains(k))
         return false;
       if (k == "Outputs" &&

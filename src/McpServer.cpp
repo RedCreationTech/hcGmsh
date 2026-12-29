@@ -325,6 +325,7 @@ QJsonObject McpServer::handle_tools_list() {
       "cae_session_get", "读取已连接桌面工程的会话、版本与原生编辑权限（M2）。", {}));
   tools.append(make_tool_def(
       "cae_model_read", "读取活动 CAE 文档中的对象、稳定 ID、SI 参数及桌面工作流诊断。按 object_id 读草图时另返回 sketch 图元、约束和尺寸（毫米、度）。"
+      "按 kind=InteractionProperties 读取命名接触属性。Interactions 的 contact_property_id 指向其 object_id，contact_property_name、model、formulation 和 friction_coefficient 按创建步展开。失效引用返回 contact_property_error。"
       "独立壳及 M3D 膜网格（含混合实体网格）按 kind=Parts 读取 shell_normal_reversed，键为单元编号，与导入方向相反时值为 true。按 kind=Mesh 核对 inp_shell_types、inp_sets 和 inp_mesh_hash。混合集合保留实体编号，inp_shell_types 只列壳与膜。"
       "按 kind=Sections 核对均质截面的 type、block、material、thickness（网格长度单位）和壳的 integration_points（辛普森）。源应力及密度单位见 Mesh 的 inp_stress_unit、inp_density_unit。"
       "复合壳的材料按 plies 数组逐层读取，自底面起，含 material、thickness、angle、integration_points、name。symmetric 表示追加反序镜像，thickness 顶层值为全厚，section_integration 表示积分规则，layup 为铺层名。"

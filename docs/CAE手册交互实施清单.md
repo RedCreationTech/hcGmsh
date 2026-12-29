@@ -159,6 +159,7 @@
 | A153 | P1 [零间隙斜分区曲面与节点到面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 核对斜共边上唯一投影、主从面片不同切分、共享角点和传力。 | [E05AL](p0-e05al/verification.md) 四片对两片、完全吻合通过。部分吻合、折回和双端待验 |
 | A154 | P1 [接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEITNRefMap/simaitn-c-contactpair.htm) | 依次指定两组主从面，检查取消、重开、压力和分离次序。 | [E05AM](p0-e05am/verification.md) 已验 HC 节点到面无摩擦罚函数，面积归一化为 HC 选项。实际摩擦滑移、共享面与双端待验 |
 | A155 | P1 [接触属性中的切向行为](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-cntpreprocesslap.htm) | 从力学菜单设置罚函数和摩擦系数，核对两级取消及滑移。 | [E05AN](p0-e05an/verification.md) 两组常系数实算通过，HC 共用法向和切向约束实施方法。共享命名属性、变系数和双端待验 |
+| A156 | P1 [面到面接触的属性选择与新建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpsurftosurfstd.htm) | 新建、选择及复用属性。编辑选项，检查两处引用和求解输入。 | [E05AO](p0-e05ao/verification.md) 两对共享常系数及往复滑移实算通过。热电、法向属性、共享面、跨步和双端待验 |
 
 ## 后续核验范围
 

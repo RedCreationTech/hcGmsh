@@ -113,6 +113,7 @@ const QHash<QString, QString>& zh_dict() {
       {"BC", "边界条件"},
       {"Loads", "载荷"},
       {"Interactions", "相互作用"},
+      {"InteractionProperties", "相互作用属性"},
       {"Constraints", "约束"},
       {"Selections", "选择集"},
       {"Functions", "函数"},

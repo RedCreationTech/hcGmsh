@@ -58,6 +58,7 @@ model:
   BC: []
   Loads: []
   Interactions: []
+  InteractionProperties: []  # 命名接触属性。旧工程缺少此根时，工作区补为空。
   Constraints: []
   Selections: []
   Functions: []
@@ -205,3 +206,8 @@ Assembly 上由用户建立的专用 Physical Group 写入 `gmsh.custom_physical
 - [ ] 未知 schema_version 被拒绝并给出可读错误。
 - [ ] 缺少新增字段时，加载不崩溃，使用安全默认值。
 - [ ] Assembly 自定义 Physical Groups 保存重开后按所属实例和几何签名恢复；几何不匹配时安全拒绝。
+
+
+### 共享接触属性
+
+`InteractionProperties` 内的 `ContactProperty` 按对象 ID 引用，保存 `model`、`formulation` 和库仑摩擦的 `friction_coefficient`。面到面接触在创建步或后续步的修改中用 `contact_property_id` 指向属性，保留各对的罚刚度、面积归一化、滑移和搜索容差。在求解前按有效步展开。引用失效时阻止提交，仍有引用（含抑制或后续步）时禁止删除。未设置引用的原有接触继续读取自身参数。

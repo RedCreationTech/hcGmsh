@@ -201,7 +201,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "skew_gap_tie",
                               "diagonal_tie",
                               "contact_pairs",
-                              "friction_slide"}[scenario],
+                              "friction_slide",
+                              "shared_contact"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -233,7 +234,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 131   ? "E05AN"
+      qInfo().noquote() << (scenario == 132   ? "E05AO"
+                            : scenario == 131 ? "E05AN"
                             : scenario == 130 ? "E05AM"
                             : scenario == 129 ? "E05AL"
                             : scenario == 128 ? "E05AK"
@@ -397,8 +399,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     b->setCurrentIndex(i);
     wait();
   };
-  auto tangential = [&] {
-    button("caeContactProperty");
+  auto tangential = [&](bool existing = false) {
+    if (!existing)
+      button("caeContactProperty");
     button("caeMechanical");
     auto menu = qobject_cast<QMenu *>(get("caeMechanicalMenu"));
     check(menu && menu->actions().size() == 1 &&
@@ -455,7 +458,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  const bool frictionSlide = scenario == 131;
+  const bool sharedContact = scenario == 132;
+  QString sharedId;
+  const bool frictionSlide = scenario == 131 || sharedContact;
   const bool contactPairs = scenario == 130 || frictionSlide;
   if (contactPairs) {
     mesh = dir + "/bar.msh";
@@ -20831,8 +20836,10 @@ $EndElements
         add("Functions", "Slide",
             {{"type", "PiecewiseLinear"},
              {"x", "0 1 2 3 4 5 6 7 8 9"},
-             {"y",
-              "0 0 0.00015 0.001 0.003 0.0028 0.002 0.001 0.0003 0.0003"}});
+             {"y", sharedContact ? "0 0 0.00015 0.0006 0.003 0.0028 0.002 "
+                                   "-0.0008 -0.0023 -0.0023"
+                                 : "0 0 0.00015 0.001 0.003 0.0028 0.002 0.001 "
+                                   "0.0003 0.0003"}});
       } else if (contactPairs)
         add("Functions", "Travel",
             {{"type", "PiecewiseLinear"}, {"x", "0 2 4"}, {"y", "0 -0.004 0"}});
@@ -20883,7 +20890,42 @@ $EndElements
                       "MainB → SecondaryB"),
                   "updated surface feedback");
           }
-          if (frictionSlide) {
+          if (sharedContact) {
+            if (!second) {
+              mark("在接触编辑器中新建接触属性 Grip");
+              button("caeCreateProperty");
+              input("caePropertyName", "Grip");
+              check(qobject_cast<QComboBox *>(get("caePropertyType"))
+                            ->currentText() == "接触",
+                    "contact type");
+              wait(1100);
+              button("caePropertyNext");
+              mark("从力学菜单设置切向行为，罚函数系数 0.15");
+              tangential(true);
+              select("caeLaw", 1);
+              input("caeFriction", "0.15");
+              wait(1500);
+              button("caePropertyOK");
+            } else {
+              mark("第二对直接选择已有属性 Grip");
+              choose("caeInteractionProperty", "Grip");
+            }
+            auto selector =
+                qobject_cast<QComboBox *>(get("caeInteractionProperty"));
+            if (!second)
+              sharedId = selector->currentData().toString();
+            check(!sharedId.isEmpty() &&
+                      sharedId == selector->currentData().toString() &&
+                      !get("caeFormulation")->isEnabled() &&
+                      !get("caeContactProperty")->isEnabled() &&
+                      qobject_cast<QPushButton *>(get("caeContactProperty"))
+                          ->text()
+                          .contains("0.15"),
+                  "shared selector");
+            wait(1300);
+            mark(second ? "核对第二对独立罚刚度"
+                        : "核对引用，保留本对罚刚度与容差");
+          } else if (frictionSlide) {
             mark(second ? "为 PairB 单独编辑切向行为"
                         : "打开接触属性，从力学菜单选择切向行为");
             tangential();
@@ -20930,30 +20972,114 @@ $EndElements
           wait(1400);
           button("caeOK");
         }
-        mark(frictionSlide ? "重开第二对，检查原摩擦系数"
-                           : "编辑第二对，交换主从面后取消");
-        button("caeEdit");
-        if (frictionSlide) {
-          tangential();
-          check(qobject_cast<QLineEdit *>(get("caeFriction"))
-                        ->text()
-                        .toDouble() == .35,
-                "reload mu");
-          mark("试改为无摩擦，取消后保留 0.35");
-          select("caeLaw", 0);
+        if (sharedContact) {
+          button("caeClose");
+          mark("相互作用属性管理器显示两处引用");
+          button("caeInteractionProperties");
+          check(table()->rowCount() == 1 && table()->item(0, 3)->text() == "2",
+                "two references");
+          wait(1250);
+          mark("删除被引用属性，提示两对名称");
+          button("caeDelete");
+          button("caeOK");
+          auto msg = qobject_cast<QLabel *>(get("caeMessage"))->text();
+          check(msg.contains("PairA") && msg.contains("PairB"),
+                "ref protection " + msg);
+          wait(1200);
+          button("caeCancel");
+          mark("试改并删除切向行为，取消后保留 0.15");
+          button("caeEdit");
+          auto options = qobject_cast<QListWidget *>(get("caePropertyOptions"));
+          check(options && options->count() == 1 &&
+                    options->currentItem()->text() == "切向行为",
+                "single tangential option");
+          input("caeFriction", "0.5");
+          wait(1050);
+          button("caeRemoveOption");
+          check(!options->count() && !get("caeRemoveOption")->isEnabled(),
+                "remove draft option");
+          wait(1050);
           button("caePropertyCancel");
-          check(qobject_cast<QPushButton *>(get("caeContactProperty"))
-                    ->text()
-                    .contains("0.35"),
-                "cancel property");
-          wait(1400);
-          mark("交换主从面，取消整次编辑");
+          check(table()->item(0, 2)->text().contains("0.15"),
+                "cancel linked edit");
+          mark("将 Grip 重命名为 Steel，保留引用");
+          button("caeRename");
+          input("caePropertyName", "Steel");
+          wait(1200);
+          button("caePropertyNext");
+          check(table()->item(0, 0)->text() == "Steel" &&
+                    table()->item(0, 3)->text() == "2",
+                "rename");
+          mark("一次编辑，将两对摩擦系数更新为 0.2");
+          button("caeEdit");
+          check(qobject_cast<QLineEdit *>(get("caeFriction"))->text() == "0.15",
+                "original value");
+          input("caeFriction", "0.2");
+          wait(1300);
+          button("caePropertyOK");
+          check(table()->item(0, 2)->text().contains("0.2"), "updated");
+          mark("复制为 Spare，确认副本没有引用");
+          button("caeCopy");
+          input("caePropertyName", "Spare");
+          button("caePropertyNext");
+          check(table()->item(table()->currentRow(), 3)->text() == "0" &&
+                    table()
+                        ->item(table()->currentRow(), 2)
+                        ->text()
+                        .contains("0.2"),
+                "independent copy");
+          wait(1200);
+          button("caeDelete");
+          button("caeOK");
+          check(table()->rowCount() == 1 &&
+                    table()->item(0, 0)->text() == "Steel",
+                "delete copy");
+          button("caeClose");
+          mark("重开 PairB，核对 Steel 和 0.2");
+          button("caeInteractions");
+          button("caeEdit");
+          check(qobject_cast<QComboBox *>(get("caeInteractionProperty"))
+                            ->currentText() == "Steel" &&
+                    qobject_cast<QPushButton *>(get("caeContactProperty"))
+                        ->text()
+                        .contains("0.2"),
+                "reopen link");
+          wait(1200);
+          mark("试解除引用，取消后保持共享");
+          select("caeInteractionProperty", 0);
+          check(get("caeContactProperty")->isEnabled() &&
+                    qobject_cast<QPushButton *>(get("caeContactProperty"))
+                        ->text()
+                        .contains("0.2"),
+                "unlink keeps effective law");
+          wait(1100);
+        } else {
+          mark(frictionSlide ? "重开第二对，检查原摩擦系数"
+                             : "编辑第二对，交换主从面后取消");
+          button("caeEdit");
+          if (frictionSlide) {
+            tangential();
+            check(qobject_cast<QLineEdit *>(get("caeFriction"))
+                          ->text()
+                          .toDouble() == .35,
+                  "reload mu");
+            mark("试改为无摩擦，取消后保留 0.35");
+            select("caeLaw", 0);
+            button("caePropertyCancel");
+            check(qobject_cast<QPushButton *>(get("caeContactProperty"))
+                      ->text()
+                      .contains("0.35"),
+                  "cancel property");
+            wait(1400);
+            mark("交换主从面，取消整次编辑");
+          }
+          button("caeSwap");
+          wait(1150);
         }
-        button("caeSwap");
-        wait(1150);
         button("caeCancel");
         button("caeClose");
-        mark("保存并重开，核对两个独立接触定义");
+        mark(sharedContact ? "保存并重开，校验两处属性引用"
+                           : "保存并重开，核对两个独立接触定义");
         check(save_project(project) && load_project(project), "reopen");
         viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
         viewer_->apply_stage_view(4);
@@ -20969,7 +21095,10 @@ $EndElements
         if (frictionSlide)
           check(deck.text.count("model = coulomb") == 2 &&
                     deck.text.contains("friction_coefficient = 0.2") &&
-                    deck.text.contains("friction_coefficient = 0.35") &&
+                    (sharedContact
+                         ? deck.text.count("friction_coefficient = 0.2") == 2 &&
+                               !deck.text.contains("contact_property_id")
+                         : deck.text.contains("friction_coefficient = 0.35")) &&
                     deck.text.contains("function = Slide"),
                 "friction deck");
         wait(1100);
@@ -21684,10 +21813,14 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(frictionSlide ? "核对两组摩擦系数和罚刚度"
-                           : "核对主从面、罚刚度与两种归一化设置");
+        mark(sharedContact   ? "作业摘要显示两处 Steel 与独立罚刚度"
+             : frictionSlide ? "核对两组摩擦系数和罚刚度"
+                             : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
-        if (frictionSlide)
+        if (sharedContact)
+          check(summary.count("Steel") == 2 && summary.count("μ = 0.2") == 2,
+                summary);
+        else if (frictionSlide)
           check(summary.contains("μ = 0.2") && summary.contains("μ = 0.35"),
                 summary);
         check(summary.contains("MainA → SecondaryA") &&
@@ -21791,6 +21924,9 @@ $EndElements
           for (int frame : {3, 4, 7, 8}) {
             mark(frame == 3   ? "第三秒，两对接触仍粘着"
                  : frame == 4 ? "第四秒，达到摩擦极限并滑移"
+                 : sharedContact
+                     ? (frame == 7 ? "第七秒，B 已反向滑移，A 仍粘着"
+                                   : "第八秒，两对均反向滑移")
                  : frame == 7 ? "第七秒，FixedB 切向反力先反向"
                               : "第八秒，FixedA 切向反力也反向");
             if (frame == 7 || frame == 8)
@@ -21805,10 +21941,14 @@ $EndElements
                   "friction histories");
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
-            const double expected = frame == 3   ? -124.843945
-                                    : frame == 4 ? -296.587576
-                                    : frame == 7 ? 75.728837
-                                                 : 40.491182;
+            const double expected = sharedContact ? (frame == 3   ? -74.906367
+                                                     : frame == 4 ? -296.587576
+                                                     : frame == 7 ? 99.668024
+                                                                  : 296.675441)
+                                    : frame == 3  ? -124.843945
+                                    : frame == 4  ? -296.587576
+                                    : frame == 7  ? 75.728837
+                                                  : 40.491182;
             check(value.endsWith(QString("time = %1").arg(frame)) &&
                       std::abs(value.section(" = ", 1, 1)
                                    .section(' ', 0, 0)
@@ -21847,6 +21987,21 @@ $EndElements
         module(10);
         bridge();
         auto request = scope();
+        if (sharedContact) {
+          request["kind"] = "InteractionProperties";
+          auto props =
+              native_model_rpc("cae_model_read", request)["objects"].toArray();
+          check(props.size() == 1 &&
+                    props.first().toObject()["name"] == "Steel" &&
+                    props.first().toObject()["object_id"].toString() ==
+                        sharedId &&
+                    props.first()
+                            .toObject()["params"]
+                            .toObject()["friction_coefficient"]
+                            .toVariant()
+                            .toDouble() == .2,
+                "MCP shared property");
+        }
         request["kind"] = "Interactions";
         auto pairs =
             native_model_rpc("cae_model_read", request)["objects"].toArray();
@@ -21855,18 +22010,28 @@ $EndElements
           auto obj = item.toObject();
           auto p = obj["params"].toObject().toVariantMap();
           auto key = obj["name"].toString().right(1);
-          check(p["primary"] == "Main" + key &&
-                    p["secondary"] == "Secondary" + key &&
-                    p["model"] ==
-                        (frictionSlide ? "coulomb" : "frictionless") &&
-                    (frictionSlide ? p["friction_coefficient"].toDouble() ==
-                                         (key == "A" ? .2 : .35)
-                                   : !p.contains("friction_coefficient")) &&
-                    p["formulation"] == "penalty" &&
-                    p["penalty"].toDouble() == 1e8 &&
-                    p.contains("normalize_penalty") &&
-                    p["normalize_penalty"].toBool() == (key == "A"),
-                "MCP pair " + key);
+          if (sharedContact)
+            check(p["contact_property_id"].toString() == sharedId &&
+                      p["contact_property_name"] == "Steel",
+                  "MCP reference");
+          check(
+              p["primary"] == "Main" + key &&
+                  p["secondary"] == "Secondary" + key &&
+                  p["model"] == (frictionSlide ? "coulomb" : "frictionless") &&
+                  (frictionSlide ? p["friction_coefficient"].toDouble() ==
+                                       (sharedContact || key == "A" ? .2 : .35)
+                                 : !p.contains("friction_coefficient")) &&
+                  p["formulation"] == "penalty" &&
+                  p["penalty"].toDouble() == 1e8 &&
+                  p.contains("normalize_penalty") &&
+                  p["normalize_penalty"].toBool() == (key == "A"),
+              "MCP pair " + key);
+        }
+        if (sharedContact) {
+          qInfo("E05AO PASS shared property ID, two users, copy, rename, "
+                "deletion guard, cancel, reopen, ten frames and MCP");
+          qInfo("cae_ui_e05_shared_contact PASS");
+          return;
         }
         if (frictionSlide) {
           qInfo("E05AN PASS contact property editor, two friction "

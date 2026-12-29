@@ -1,5 +1,6 @@
 #pragma once
 #include "AnalyticAmplitude.h"
+#include "ContactProperties.h"
 #include "SmoothStepAmplitude.h"
 #include "gmp/PhysicalGroupManifest.h"
 #include "gmp/ProjectStore.h"
@@ -362,7 +363,10 @@ projectSingle(const QList<ProjectModelEntry> &entries,
   int cfSerial = 0;
   QMap<QString, QString> constrained;
   QSet<QString> variables;
+  const auto properties = contact::index(entries);
   for (const auto &source : entries) {
+    if (source.kind == "InteractionProperties")
+      continue;
     // Associate validation diagnostics with their tree object, even for
     // unsupported objects that must be excluded from the solver projection.
     auto first = issues ? issues->size() : 0;
@@ -522,6 +526,11 @@ projectSingle(const QList<ProjectModelEntry> &entries,
                          constrained.value(region) + " 重复";
         constrained[region] = e.name;
       }
+    }
+    if (e.kind == "Interactions" && !contact::resolve(p, properties)) {
+      if (issues)
+        *issues << e.name + " · 接触属性不存在或参数无效，请重新指定。";
+      continue;
     }
     if (e.kind == "Interactions" && p.value("sliding") == "small") {
       if (issues)

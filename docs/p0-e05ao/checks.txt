@@ -1,0 +1,46 @@
+cae_ui_e05_shared_contact
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 26
+E05AO PASS shared property ID, two users, copy, rename, deletion guard, cancel, reopen, ten frames and MCP
+cae_ui_e05_shared_contact PASS
+E05AO PASS stdio 2025-03-26 54 tools
+E05AO PASS axis on draw, edit and revolve
+E05AO PASS construction_line on draw and axis_entity_id on revolve
+E05AO PASS keep_changes_for advertises failure details and exact IDs
+E05AO PASS machining parent IDs advertised
+E05AO PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AO PASS pitch, flip_pitch, normal_to_path optional
+E05AO PASS optional shape Solid/Shell
+E05AO PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AO PASS mixed face groups and shell area advertised
+E05AO PASS optional allow_shell_split and shell_face_count
+E05AO PASS stdio face identity, effective section and change map advertised
+E05AO PASS stdio regeneration shell region list and migration map advertised
+E05AO PASS shell conflict rule advertised
+E05AO PASS reference axis, additional rotation and linked feature advertised
+E05AO PASS pure shell query, normal and projected directions advertised
+E05AO PASS curved shell reference samples, local axes and material_error advertised
+E05AO PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AO PASS three datum system types and defining axes advertised
+E05AO PASS optional material_probe accepts 1 to 32 triples on read only
+E05AO PASS shell datum link, system and varying reference axes advertised
+E05AO PASS face-level polar contacts and segment endpoints advertised
+E05AO PASS effective shell normal and original geometry advertised
+E05AO PASS orphan shell metadata advertised
+E05AO PASS M3D membrane metadata advertised
+E05AO PASS mixed surfaces and solids metadata advertised
+E05AO PASS section fields and source units advertised
+E05AO PASS composite shell metadata advertised
+E05AO PASS preintegration metadata advertised
+E05AO PASS nodal thickness metadata advertised
+E05AO PASS element thickness metadata advertised
+E05AO PASS ply-specific thickness metadata advertised
+E05AO PASS ply rotation metadata advertised
+E05AO PASS named orientation metadata advertised
+E05AO PASS polar orientation metadata advertised
+E05AO PASS shared contact properties and reference metadata advertised
+1/1 Test #5: gmp_project_store ................   Passed    1.70 sec
+E05AO PASS named contact schema, invalid references, dormant settings and suppressed updates
+E05AO reverse slip at t=8 PASS PairA 10 frames, peak |T|/N=0.20000000, Rx(4)=-296.58757623, Rx reversal t=7, zero at release
+E05AO reverse slip at t=7 PASS PairB 10 frames, peak |T|/N=0.20000000, Rx(4)=-99.57778104, Rx reversal t=6, zero at release

@@ -12,6 +12,7 @@
 
 #include "../src/AssemblySources.h"
 #include "../src/CaeHistory.h"
+#include "../src/ContactProperties.h"
 #include "../src/CaeModelTransfer.h"
 #include "../src/SketchAutoConstraints.h"
 #include "../src/SketchJunctions.h"
@@ -123,6 +124,7 @@ void test_project_schema(TestContext& test) {
       QStringLiteral("Assembly"),    QStringLiteral("Physics"),
       QStringLiteral("Steps"),       QStringLiteral("BC"),
       QStringLiteral("Loads"),       QStringLiteral("Interactions"),
+      QStringLiteral("InteractionProperties"),
       QStringLiteral("Constraints"), QStringLiteral("Selections"),
       QStringLiteral("Functions"),   QStringLiteral("Variables"),
       QStringLiteral("VectorPostprocessors"),
@@ -132,6 +134,31 @@ void test_project_schema(TestContext& test) {
   };
   test.expect(model_root_nodes() == frozen_roots,
               "model root nodes match the frozen schema contract list");
+
+  gmp::ProjectModelEntry prop;
+  prop.id = "steel";
+  prop.kind = "InteractionProperties";
+  prop.params = {{"type", "ContactProperty"}, {"model", "coulomb"},
+                 {"formulation", "penalty"}, {"friction_coefficient", "0.2"}};
+  QVariantMap pair{{"contact_property_id", prop.id}, {"penalty", "1e8"}};
+  using namespace gmp::contact;
+  test.expect(!resolve(pair, {}) && pair.contains("contact_property_id"),
+              "missing contact property must not silently change contact law");
+  auto props = gmp::contact::index({prop});
+  props[prop.id].params["friction_coefficient"] = "-1";
+  test.expect(!resolve(pair, props), "reject invalid linked coefficient");
+  props[prop.id].params["model"] = "frictionless";
+  props[prop.id].params["formulation"] = "kinematic";
+  test.expect(resolve(pair, props) && !pair.contains("penalty") &&
+                  !pair.contains("contact_property_id") &&
+                  !pair.contains("friction_coefficient"),
+              "strip dormant penalty, reference and inactive friction");
+  test.expect(references({{"_cae_disabled", true},
+                          {"_cae_updates", R"({"step":{"contact_property_id":"steel"}})"}},
+                         prop.id),
+              "protect references in suppressed step overrides");
+  if (!test.failures)
+    qInfo("E05AO PASS named contact schema, invalid references, dormant settings and suppressed updates");
 
   const YAML::Node yaml = YAML::Load(R"(
 name: SI
@@ -3709,6 +3736,7 @@ int main(int argc, char* argv[]) {
     return test.failures;
   }
   if (app.arguments().contains("--project-store")) {
+    test_project_schema(test);
     test_project_store_contract(test);
     return test.failures;
   }

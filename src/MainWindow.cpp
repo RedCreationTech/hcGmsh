@@ -122,6 +122,7 @@
 #include "gmp/MooseInputGenerator.h"
 #include "gmp/DependencyGraph.h"
 #include "gmp/ProjectStore.h"
+#include "ContactProperties.h"
 #include "gmp/MoosePanel.h"
 #include "gmp/MooseSnapshot.h"
 #include "gmp/MooseTemplates.h"
@@ -3003,6 +3004,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
           {"caeProfiles", "caeProfiles"}, {"caeAssignments", "stage_sectionManager"},
           {"caeJobs", "run_job"}, {"caeProbe", "caeProbe"}, {"caeSteps", "tree_steps"},
           {"caefield", "tree_outputs"}, {"caehistory", "caehistory"},
+          {"caeInteractionProperties", "open_property_editor"},
           {"caeInteractions", "tree_interactions"}, {"caeConstraints", "tree_constraints"},
           {"caeLoads", "tree_loads"}, {"caeBC", "tree_bc"},
           {"caeFunctions", "caeFunctions"}, {"caeCreate", "tree_add"}};
@@ -4096,7 +4098,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         tab = property_tab;
       } else if (kind == "Steps") {
         tab = step_tab;
-      } else if (kind == "Interactions" || kind == "Constraints") {
+      } else if (kind == "Interactions" || kind == "InteractionProperties" || kind == "Constraints") {
         tab = interaction_tab;
       } else if (kind == "Loads" || kind == "BC" || kind == "Functions") {
         tab = load_tab;
@@ -6318,6 +6320,8 @@ void MainWindow::build_model_tree() {
       icon = gmp::icons::get("tree_outputs", gmp::icons::Size::Tree);
     } else if (name == "VectorPostprocessors") {
       icon = gmp::icons::get("tree_outputs", gmp::icons::Size::Tree);
+    } else if (name == "InteractionProperties") {
+      icon = gmp::icons::get("open_property_editor", gmp::icons::Size::Tree);
     } else if (name == "Interactions") {
       icon = gmp::icons::get("tree_interactions", gmp::icons::Size::Tree);
     } else if (name == "Assembly") {
@@ -10686,10 +10690,12 @@ bool MainWindow::sync_model_to_input(const QString& project_path_override) {
     }
   }
   if (const auto* interactions = find_root_item("Interactions")) {
+    const auto properties = contact::index(collect_model_entries());
     for (int i = 0; i < interactions->childCount(); ++i) {
       const auto* child = interactions->child(i);
-      const QVariantMap params =
-          child->data(0, PropertyEditor::kParamsRole).toMap();
+      auto params = child->data(0, PropertyEditor::kParamsRole).toMap();
+      if (!contact::resolve(params, properties))
+        return block_sync(child->text(0) + " · 接触属性不存在或参数无效");
       for (const auto& role : {"primary", "secondary"}) {
         if (oriented_surfaces.contains(params.value(role).toString().trimmed()))
           return block_sync("当前接触映射不能保留表面选侧 · " + params.value(role).toString());
@@ -11410,7 +11416,7 @@ void MainWindow::remove_item(QTreeWidgetItem* item, ModelSession::Mode mode) {
       item->data(0, PropertyEditor::kKindRole).toString();
   const QString name = item->text(0);
   if (mode == ModelSession::Confirm && cae_delete_ &&
-      (kind == "Steps" || kind == "Functions")) {
+      (kind == "Steps" || kind == "Functions" || kind == "InteractionProperties")) {
     cae_delete_(kind, name);
     return;
   }
@@ -22549,6 +22555,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_mixed_balance", [this, dir] { run_cae_contract(dir, 110); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER")) {
     steps.append({"cae_ui_e05_contact_pairs", [this, dir] { run_cae_contract(dir, 130); }, this});
+    steps.append({"cae_ui_e05_shared_contact", [this, dir] { run_cae_contract(dir, 132); }, this});
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});
   }

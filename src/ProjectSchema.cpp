@@ -44,6 +44,7 @@ QStringList model_root_nodes() {
       "Parts",       "Sketches",    "Features",     "Datums",
       "Materials",   "Sections",    "Assembly",     "Physics",
       "Steps",       "BC",          "Loads",        "Interactions",
+      "InteractionProperties",
       "Constraints", "Selections",  "Functions",    "Variables",
       "VectorPostprocessors",
       "Outputs",     "Mesh",        "Input Cases",  "Jobs",

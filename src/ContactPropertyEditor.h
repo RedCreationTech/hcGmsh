@@ -5,10 +5,11 @@
 
 namespace gmp {
 
-// A draft belongs to the open interaction. Only the outer OK writes a step.
+// A dialog edits a draft. Its owner commits the property or the interaction.
 struct TangentialBehavior {
   bool coulomb;
   QString coefficient;
+  bool defined = false;
 
   bool valid() const {
     bool ok = false;
@@ -38,6 +39,17 @@ public:
     title->setText("编辑接触属性 · " + pair);
     title->setWordWrap(true);
     layout->addWidget(title);
+    layout->addWidget(new QLabel("接触属性选项"));
+    auto row = new QHBoxLayout;
+    options = new QListWidget;
+    options->setObjectName("caePropertyOptions");
+    options->setFixedHeight(2 * options->fontMetrics().height() + 12);
+    row->addWidget(options);
+    auto remove = new QPushButton("删除");
+    remove->setObjectName("caeRemoveOption");
+    remove->setAutoDefault(false);
+    row->addWidget(remove);
+    layout->addLayout(row);
     auto mechanical = new QPushButton("力学 ▾");
     mechanical->setObjectName("caeMechanical");
     mechanical->setAutoDefault(false);
@@ -107,11 +119,28 @@ public:
                                        : QString("请输入有限的非负摩擦系数。"));
       adjustSize();
     };
-    group->setVisible(draft.coulomb);
-    connect(tangential, &QAction::triggered, this, [=] {
+    auto addOption = [=] {
+      if (!options->count())
+        options->addItem("切向行为");
+      options->setCurrentRow(0);
+      remove->setEnabled(true);
       group->show();
       refresh();
       formulation->setFocus();
+    };
+    group->hide();
+    remove->setEnabled(false);
+    if (draft.coulomb || draft.defined)
+      addOption();
+    connect(tangential, &QAction::triggered, this, addOption);
+    connect(remove, &QPushButton::clicked, this, [=] {
+      options->clear();
+      remove->setEnabled(false);
+      group->hide();
+      formulation->setCurrentIndex(0);
+      value->clear();
+      refresh();
+      mechanical->setFocus();
     });
     connect(formulation, &QComboBox::currentIndexChanged, this, refresh);
     connect(value, &QLineEdit::textChanged, this, refresh);
@@ -129,11 +158,13 @@ public:
   }
 
   TangentialBehavior behavior() const {
-    return {formulation->currentIndex() != 0, value->text().trimmed()};
+    return {formulation->currentIndex() != 0, value->text().trimmed(),
+            options->count() > 0};
   }
   bool penaltySelected() const { return formulation->currentIndex() == 1; }
 
 private:
+  QListWidget *options;
   QComboBox *formulation;
   QLineEdit *value;
 };

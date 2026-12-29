@@ -1,3 +1,4 @@
+#include "ContactProperties.h"
 #include "McpProjectFiles.h"
 #include "McpSketchEdit.h"
 #include "gmp/SketchSolver.h"
@@ -114,7 +115,9 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
     QJsonArray objects;
     const QString kind = params.value("kind").toString();
     const QString id = params.value("object_id").toString();
-    for (const auto &entry : collect_model_entries()) {
+    const auto entries = collect_model_entries();
+    const auto properties = contact::index(entries);
+    for (const auto &entry : entries) {
       if ((!id.isEmpty() && entry.id != id) ||
           (!kind.isEmpty() && entry.kind != kind))
         continue;
@@ -124,6 +127,17 @@ QJsonObject MainWindow::native_model_rpc(const QString& method, const QJsonObjec
                          {"status", entry.status},
                          {"parent_id", entry.parent_id},
                          {"params", QJsonObject::fromVariantMap(entry.params)}};
+      const auto ref = entry.params.value("contact_property_id").toString();
+      if (entry.kind == "Interactions" && !ref.isEmpty()) {
+        auto pair = entry.params;
+        if (contact::resolve(pair, properties)) {
+          pair["contact_property_id"] = ref;
+          pair["contact_property_name"] = properties.value(ref).name;
+          object["params"] = QJsonObject::fromVariantMap(pair);
+        } else {
+          object["contact_property_error"] = "INVALID_CONTACT_PROPERTY";
+        }
+      }
       if (!id.isEmpty() && entry.kind == "Sketches") {
         SketchDocument doc;
         if (doc.from_yaml_string(entry.params.value("data").toString()))

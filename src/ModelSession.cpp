@@ -1,5 +1,6 @@
 #include "gmp/ThermalPrism.h"
 #include "gmp/ModelSession.h"
+#include "ContactProperties.h"
 
 #include <algorithm>
 #include <QSet>
@@ -204,6 +205,9 @@ ModelChange ModelSession::apply(ProjectDocument& doc, TransactionManager& tx,
         const ObjectId target(entry.id);
         if (target == id || !doc.contains(target)) continue;
         auto params = entry.params;
+        if (remove && kind == "InteractionProperties" && entry.kind == "Interactions" &&
+            contact::references(params, id.toString()))
+          return abort("OBJECT_REFERENCED", entry.name + " 正在引用此接触属性", "contact_property_id");
         if (kind == "Materials" && entry.kind == "Sections" && params.contains("plies")) {
           auto plies = params.value("plies").toList();
           for (auto& value : plies) {

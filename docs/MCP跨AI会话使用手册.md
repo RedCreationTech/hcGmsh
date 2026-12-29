@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AN · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AO · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -573,6 +573,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 请用 cae_session_get 确认当前工程，再用 cae_model_read 只读核对 Interactions 和 Jobs。检查 PairA、PairB 的主从面，确认 model 为 coulomb、formulation 为 penalty，friction_coefficient 依次为 0.2 和 0.35，罚刚度均为 1e8。报告作业标识和状态。如能访问结果文件，请列出第 4、7、8、9 秒两支座的 X 向反力。若只有工程定义，请明确滑移和反力尚未验证。
 
 [实录](p0-e05an/index.html#E05AN-33) · [复算](p0-e05an/verification.md)。使用 tests/verify_friction_slide.py 投影到变形主面的局部方向，检查摩擦极限、反力反向和分离。沿用 54 项工具。
+
+**检查共享命名接触属性（E05AO）**
+
+> 先用 cae_session_get 确认活动工程。在同一模型版本下分别用 cae_model_read 读取 kind 为 InteractionProperties 和 Interactions 的对象。核对 Steel 的 object_id 是否等于 PairA、PairB 的 contact_property_id。报告 contact_property_name、friction_coefficient、penalty 和 normalize_penalty。出现 contact_property_error 时列出失效引用，不要假定无摩擦。保持只读。
+
+本例两处系数均为 0.2，罚刚度均为 1e8，面积归一化分别开启和关闭。返回的系数按创建步解析，不能据此判断后续步或实际滑移。用 [实录](p0-e05ao/index.html#E05AO-36) 和 [十帧复算](p0-e05ao/verification.md) 分别核对接口与求解证据。沿用 54 项工具。
+
 
 
 

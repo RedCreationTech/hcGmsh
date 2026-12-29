@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AO · 共享接触属性与往复滑移 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AO</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AO · 共享接触属性与往复滑移</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AO.mp4", "sha256": "56251787f5cac57947928572cd43adaf82345587e8120475dac4817bd4d7e658", "groups": [{"id": "shared_contact", "title": "共享接触属性与往复滑移", "start": 0.0}], "rows": [{"id": "E05AO-01", "group": "shared_contact", "title": "打开相互作用管理器，新建表面与表面接触", "start": 0.0, "end": 2.4}, {"id": "E05AO-02", "group": "shared_contact", "title": "命名 PairA，创建步选 Initial", "start": 2.4, "end": 4.9}, {"id": "E05AO-03", "group": "shared_contact", "title": "主面选择下方实体顶面 MainA", "start": 4.9, "end": 7.3}, {"id": "E05AO-04", "group": "shared_contact", "title": "从面选择上方实体底面 SecondaryA", "start": 7.3, "end": 9.7}, {"id": "E05AO-05", "group": "shared_contact", "title": "在接触编辑器中新建接触属性 Grip", "start": 9.7, "end": 13.6}, {"id": "E05AO-06", "group": "shared_contact", "title": "从力学菜单设置切向行为，罚函数系数 0.15", "start": 13.6, "end": 19.7}, {"id": "E05AO-07", "group": "shared_contact", "title": "核对引用，保留本对罚刚度与容差", "start": 19.7, "end": 22.1}, {"id": "E05AO-08", "group": "shared_contact", "title": "按节点分摊面积归一化罚刚度", "start": 22.1, "end": 24.5}, {"id": "E05AO-09", "group": "shared_contact", "title": "创建第二对接触 PairB", "start": 24.5, "end": 27.05}, {"id": "E05AO-10", "group": "shared_contact", "title": "先复选第一对主从面", "start": 27.05, "end": 29.7}, {"id": "E05AO-11", "group": "shared_contact", "title": "拒绝重复的主从面，保留编辑内容", "start": 29.7, "end": 32.1}, {"id": "E05AO-12", "group": "shared_contact", "title": "改选 MainB 与 SecondaryB", "start": 32.1, "end": 34.5}, {"id": "E05AO-13", "group": "shared_contact", "title": "第二对直接选择已有属性 Grip", "start": 34.5, "end": 36.9}, {"id": "E05AO-14", "group": "shared_contact", "title": "核对第二对独立罚刚度", "start": 36.9, "end": 39.3}, {"id": "E05AO-15", "group": "shared_contact", "title": "取消面积归一化，逐节点施加罚刚度", "start": 39.3, "end": 42.7}, {"id": "E05AO-16", "group": "shared_contact", "title": "相互作用属性管理器显示两处引用", "start": 42.7, "end": 45.1}, {"id": "E05AO-17", "group": "shared_contact", "title": "删除被引用属性，提示两对名称", "start": 45.1, "end": 48.2}, {"id": "E05AO-18", "group": "shared_contact", "title": "试改并删除切向行为，取消后保留 0.15", "start": 48.2, "end": 53.3}, {"id": "E05AO-19", "group": "shared_contact", "title": "将 Grip 重命名为 Steel，保留引用", "start": 53.3, "end": 56.85}, {"id": "E05AO-20", "group": "shared_contact", "title": "一次编辑，将两对摩擦系数更新为 0.2", "start": 56.85, "end": 60.45}, {"id": "E05AO-21", "group": "shared_contact", "title": "复制为 Spare，确认副本没有引用", "start": 60.45, "end": 65.9}, {"id": "E05AO-22", "group": "shared_contact", "title": "重开 PairB，核对 Steel 和 0.2", "start": 65.9, "end": 68.55}, {"id": "E05AO-23", "group": "shared_contact", "title": "试解除引用，取消后保持共享", "start": 68.55, "end": 71.65}, {"id": "E05AO-24", "group": "shared_contact", "title": "保存并重开，校验两处属性引用", "start": 71.65, "end": 75.8}, {"id": "E05AO-25", "group": "shared_contact", "title": "创建完整分析作业，指定求解程序", "start": 75.8, "end": 78.25}, {"id": "E05AO-26", "group": "shared_contact", "title": "作业摘要显示两处 Steel 与独立罚刚度", "start": 78.25, "end": 81.5}, {"id": "E05AO-27", "group": "shared_contact", "title": "提交预压、往复滑移与卸载作业", "start": 81.5, "end": 88.25}, {"id": "E05AO-28", "group": "shared_contact", "title": "查看九个增量及初始帧", "start": 88.25, "end": 90.95}, {"id": "E05AO-29", "group": "shared_contact", "title": "第一秒，两对接触同时预压", "start": 90.95, "end": 93.75}, {"id": "E05AO-30", "group": "shared_contact", "title": "第二秒，切换切向反力与水平位移", "start": 93.75, "end": 96.6}, {"id": "E05AO-31", "group": "shared_contact", "title": "第三秒，两对接触仍粘着", "start": 96.6, "end": 99.1}, {"id": "E05AO-32", "group": "shared_contact", "title": "第四秒，达到摩擦极限并滑移", "start": 99.1, "end": 101.6}, {"id": "E05AO-33", "group": "shared_contact", "title": "第七秒，B 已反向滑移，A 仍粘着", "start": 101.6, "end": 104.7}, {"id": "E05AO-34", "group": "shared_contact", "title": "第八秒，两对均反向滑移", "start": 104.7, "end": 107.8}, {"id": "E05AO-35", "group": "shared_contact", "title": "第九秒，法向卸载后接触压力归零", "start": 107.8, "end": 112.2}, {"id": "E05AO-36", "group": "shared_contact", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 112.2, "end": 116.8}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "e6cdb7dbd3309c10084daab4c346d4776b19a1c9c15821451979b0c5f5687e24", "cues": [[0.1, 1.94, "打开相互作用管理器"], [2.5, 4.44, "第一对，在初始步创建"], [5.0, 6.8, "先选下方实体顶面"], [7.4, 9.11, "再选上方实体底面"], [9.8, 12.06, "点击加号，新建接触属性"], [13.7, 17.8, "力学菜单选择切向行为，罚函数系数填零点一五"], [19.8, 21.65, "保留本对独立的罚刚度"], [22.2, 23.82, "按节点面积归一化"], [24.6, 26.09, "创建第二对接触"], [27.15, 28.81, "重复选择第一对面"], [29.8, 31.34, "重复定义被拦截"], [32.2, 33.84, "改选第二组主从面"], [34.6, 36.47, "复用第一对的接触属性"], [37.0, 38.77, "核对第二组罚刚度"], [39.4, 40.88, "取消面积归一化"], [42.8, 45.06, "属性管理器显示两处引用"], [45.2, 47.66, "删除被拦截，列出两对名称"], [48.3, 51.72, "试改并删除切向行为，取消后保留原值"], [53.4, 55.52, "重命名，两个引用都保留"], [56.95, 59.89, "修改一次，两对同步更新为零点二"], [60.55, 63.8, "复制后，检查引用数为零，再删除副本"], [66.0, 68.1, "重开第二对，核对属性"], [68.65, 70.18, "解除引用后取消"], [71.75, 74.09, "保存重开，检查两对接触"], [75.9, 77.61, "创建完整分析作业"], [78.35, 81.08, "核对共享系数和两种归一化设置"], [81.6, 83.22, "提交往复滑移作业"], [88.35, 89.77, "查看十帧结果"], [91.05, 92.47, "第一秒同时预压"], [93.85, 95.43, "橙点跟随当前帧"], [96.7, 98.17, "第三秒仍然粘着"], [99.2, 100.73, "第四秒开始滑移"], [101.7, 103.22, "第二组反向滑移"], [104.8, 106.37, "两组都反向滑移"], [107.9, 109.9, "卸载，接触压力归零"], [112.3, 114.55, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"shared_contact": "<h1 id=\"e05ao--共享接触属性与往复滑移\">E05AO · 共享接触属性与往复滑移<\/h1>\n<p><a href=\"index.html\">按步骤回放<\/a> · <a href=\"model.i\">输入文件<\/a> · <a href=\"bar.msh\">网格<\/a> · <a href=\"field.e\">场数据<\/a> · <a href=\"history.csv\">历史曲线<\/a> · <a href=\"solver.txt\">求解摘要<\/a> · <a href=\"checks.txt\">自测记录<\/a><\/p>\n<p>两对接触的主从面互不重合，引用同一个命名属性。修改属性应同时改变两组摩擦系数，保留各对的罚刚度和面积归一化选项。共享属性与共享接触面是两个不同的测试场景。<\/p>\n<h2 id=\"双端复测步骤\">双端复测步骤<\/h2>\n<table>\n<thead>\n<tr>\n<th>录像<\/th>\n<th>操作<\/th>\n<th>观察点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05AO-01\">01～08<\/a><\/td>\n<td>进入相互作用管理器，在 Initial 创建 PairA。选 MainA 和 SecondaryA，点击属性选择框旁的加号，输入 Grip，接触 → 继续 → 力学 → 切向行为。<\/td>\n<td>选罚函数，在表中输入 0.15。确认后 Grip 自动选中，刚度填 1e8，切向容差 0.01，勾选面积归一化。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-09\">09～15<\/a><\/td>\n<td>创建 PairB，先重复第一组主从面，再改选 MainB、SecondaryB。选择 Grip，取消面积归一化。<\/td>\n<td>拒绝重复面时保留草稿。第二组复用同一属性，独立设置罚刚度。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-16\">16～18<\/a><\/td>\n<td>在相互作用属性管理器尝试删除 Grip。编辑系数，删除选项列表中的切向行为，再取消。<\/td>\n<td>提示 PairA 与 PairB 仍在引用。再次编辑应能看到原选项和 0.15。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-19\">19～23<\/a><\/td>\n<td>将 Grip 改名为 Steel，系数改成 0.2。复制成 Spare 再删除副本。打开 PairB，试解除引用，取消。<\/td>\n<td>原属性保留两处引用，副本零引用。删除副本后可以继续操作。解除引用的草稿保留当前系数，取消后仍引用 Steel。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-24\">24～27<\/a><\/td>\n<td>保存重开，查看作业摘要并提交。<\/td>\n<td>两处均显示 Steel 和 0.2。输入文件只含展开后的求解参数，不含工程引用 ID。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-28\">28～35<\/a><\/td>\n<td>先看接触压力，再选择位移第一分量及两条水平反力曲线。逐帧检查加载、回程、卸载。<\/td>\n<td>支座反力先变号，继续回程达到反向摩擦极限。末帧分离。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AO-36\">36<\/a><\/td>\n<td>运行独立 MCP 只读自测。<\/td>\n<td>检查工具、会话、版本及作业。定向巡览另用 cae_model_read 核对属性对象和两对接触的引用 ID。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"实算判据\">实算判据<\/h2>\n<p>在仓库根目录执行 <code>python3 tests/verify_shared_contact.py<\/code>，需要 NumPy 和 netCDF4。脚本读取本目录的 CSV 和 Exodus，核对 0～9 秒十帧的位移、压力、节点力和支座合力。以变形主面的局部切向和法向分解从面节点力。判定反向滑移需要同时达到正向比值 0.2、扣除罚弹簧弹性位移的相对滑移开始回退。仅看支座反力正负会提前一帧判定。<\/p>\n<table>\n<thead>\n<tr>\n<th>核对量<\/th>\n<th style=\"text-align: right;\">PairA<\/th>\n<th style=\"text-align: right;\">PairB<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>第 1 秒预压反力 Z<\/td>\n<td style=\"text-align: right;\">1492.537313<\/td>\n<td style=\"text-align: right;\">499.375780<\/td>\n<\/tr>\n<tr>\n<td>第 4 秒支座反力 X<\/td>\n<td style=\"text-align: right;\">−296.587576<\/td>\n<td style=\"text-align: right;\">−99.577781<\/td>\n<\/tr>\n<tr>\n<td>第 4 秒局部切向力与法向力之比<\/td>\n<td style=\"text-align: right;\">−0.20<\/td>\n<td style=\"text-align: right;\">−0.20<\/td>\n<\/tr>\n<tr>\n<td>支座反力 X 首次转正<\/td>\n<td style=\"text-align: right;\">第 7 秒<\/td>\n<td style=\"text-align: right;\">第 6 秒<\/td>\n<\/tr>\n<tr>\n<td>首次反向滑移<\/td>\n<td style=\"text-align: right;\">第 8 秒<\/td>\n<td style=\"text-align: right;\">第 7 秒<\/td>\n<\/tr>\n<tr>\n<td>第 8 秒支座反力 X<\/td>\n<td style=\"text-align: right;\">296.675441<\/td>\n<td style=\"text-align: right;\">99.606684<\/td>\n<\/tr>\n<tr>\n<td>第 9 秒压力及支座反力<\/td>\n<td style=\"text-align: right;\">约 0<\/td>\n<td style=\"text-align: right;\">约 0<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"对标与边界\">对标与边界<\/h2>\n<p>对照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpsurftosurfstd.htm\">Abaqus/CAE 面到面接触第 14 步<\/a> 和 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-m-ItnPropertyContact-sb.htm\">接触属性选项管理<\/a>。手工复测请记录属性列表、创建后选中、删除与取消、重开后引用及两端曲线差异。当前选项列表覆盖力学中的切向行为，HC 使用共同的法向与切向约束实施方法，面积归一化也是 HC 设置。请先对齐有效罚刚度再比较结果。<\/p>\n<p>本例使用 macOS 客户端经 SSH 调用 138 节点的 hc_moose-opt。未验证 Windows 与 Abaqus 实机、LIMS 队列、共享接触面、热电属性、变系数或各向异性摩擦及跨步切换。MCP 本批扩展只读检查，未开放属性写入。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

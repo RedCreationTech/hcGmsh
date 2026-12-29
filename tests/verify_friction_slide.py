@@ -5,7 +5,7 @@ import numpy as np
 from netCDF4 import Dataset, chartostring
 
 
-def check(folder):
+def check(folder, shared=False):
     history = np.genfromtxt(folder / "history.csv", names=True, delimiter=",")
     t = np.arange(10)
     np.testing.assert_array_equal(history["time"], t)
@@ -29,10 +29,12 @@ def check(folder):
         np.testing.assert_allclose(actual, expected, atol=atol, rtol=0)
 
     slide = np.array([0, 0, .00015, .001, .003, .0028, .002, .001, .0003, .0003])
+    if shared:
+        slide[[3, 7, 8, 9]] = [.0006, -.0008, -.0023, -.0023]
     travel = np.array([0] + [-.004] * 8 + [0])
     for key, mask, gap, mu, stiffness in [
         ("A", xyz[:, 0] < 2, .001, .2, 1e8),
-        ("B", xyz[:, 0] > 2, .003, .35, 4e8),
+        ("B", xyz[:, 0] > 2, .003, .2 if shared else .35, 4e8),
     ]:
         def layer(height):
             nodes = np.flatnonzero(mask & np.isclose(xyz[:, 2], height))
@@ -67,17 +69,29 @@ def check(folder):
         assert np.all(n[1:9] > 0)
         ratio = shear[1:9] / n[1:9]
         close(ratio[3], -mu, 1e-7)
-        assert np.all(np.abs(np.delete(ratio, 3, axis=0)) < mu)
+        if shared:
+            first_reverse = 8 if key == "A" else 7
+            close(ratio[first_reverse - 1:], mu, 1e-7)
+            sticking = np.delete(ratio[:first_reverse - 1], 3, axis=0)
+            assert np.all(np.abs(sticking) < mu)
+        else:
+            assert np.all(np.abs(np.delete(ratio, 3, axis=0)) < mu)
         # Subtract the reversible displacement in the penalty spring.
         elastic = -shear.sum(axis=1) / stiffness
         offset = (u[:, secondary, 0] - u[:, main, 0]).mean(axis=1) - elastic
         close(offset[1:4], 0, 5e-8)
         assert offset[4] > 5e-4
-        close(offset[5:9], offset[4], 1e-7)
-        reversal = 8 if key == "A" else 7
+        if shared:
+            close(offset[5:first_reverse], offset[4], 1e-7)
+            assert np.all(np.diff(offset[first_reverse - 1:9]) < -5e-4)
+            reversal = 7 if key == "A" else 6
+        else:
+            close(offset[5:9], offset[4], 1e-7)
+            reversal = 8 if key == "A" else 7
         assert np.all(support[2:reversal, 0] < 0)
         assert np.all(support[reversal:9, 0] > 0)
-        print(f"E05AN PASS Pair{key} 10 frames, peak |T|/N={abs(ratio[3].mean()):.8f}, "
+        label = f"E05AO reverse slip at t={first_reverse}" if shared else "E05AN"
+        print(f"{label} PASS Pair{key} 10 frames, peak |T|/N={abs(ratio[3].mean()):.8f}, "
               f"Rx(4)={support[4, 0]:.8f}, Rx reversal t={reversal}, zero at release")
 
 
