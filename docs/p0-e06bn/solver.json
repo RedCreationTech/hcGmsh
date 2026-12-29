@@ -1,0 +1,102 @@
+[
+  {
+    "job_id": "job_20261229_163447_nmpljv",
+    "state": "succeeded",
+    "started_at": "2026-12-29T08:34:50Z",
+    "solver_finished_at": "2026-12-29T08:35:55Z",
+    "finished_at": "2026-12-29T08:35:55Z",
+    "name": "Balance",
+    "input_sha256": "e292aa7077c60bc092a7a9d4417ae8946f0cc199458262a4ad90d7fe1a1d37a5",
+    "solver": "hc_moose-opt",
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed",
+    "reactions_N": [
+      [
+        100.00005333337,
+        7.3328597260947e-07,
+        4.7041076900456e-07
+      ],
+      [
+        -120.0,
+        19.999999999843,
+        -29.999999999998
+      ],
+      [
+        -1.3836640738989e-10,
+        6.2893257142517e-10,
+        -3.9469356081171e-10
+      ]
+    ],
+    "increments": 24,
+    "logs/solve.log": "5625ba262b16d2ee8adff3713a9e0fb61fd453ada7da94405b9bc94217741ad3",
+    "input/model_field_exodus.e": "00d930183e77eb2d37b25b625d7166835a2a9d15cf26ff57a5eaece15feff041",
+    "input/model_history_csv.csv": "2b78bb19a5cd8abe687fe88195d70ab06527d5e4ab9ea49e3c385b4b02b60680",
+    "steps": [
+      "Time Step 0, time = 0",
+      "Time Step 1, time = 0.25, dt = 0.25",
+      "Time Step 2, time = 0.5, dt = 0.25",
+      "Time Step 3, time = 0.75, dt = 0.25",
+      "Time Step 4, time = 1, dt = 0.25",
+      "Time Step 5, time = 1.25, dt = 0.25",
+      "Time Step 6, time = 1.5, dt = 0.25",
+      "Time Step 7, time = 1.75, dt = 0.25",
+      "Time Step 8, time = 2, dt = 0.25",
+      "Time Step 9, time = 2.25, dt = 0.25",
+      "Time Step 10, time = 2.5, dt = 0.25",
+      "Time Step 11, time = 2.75, dt = 0.25",
+      "Time Step 12, time = 3, dt = 0.25",
+      "Time Step 13, time = 3.25, dt = 0.25",
+      "Time Step 14, time = 3.5, dt = 0.25",
+      "Time Step 15, time = 3.75, dt = 0.25",
+      "Time Step 16, time = 4, dt = 0.25",
+      "Time Step 17, time = 4.25, dt = 0.25",
+      "Time Step 18, time = 4.5, dt = 0.25",
+      "Time Step 19, time = 4.75, dt = 0.25",
+      "Time Step 20, time = 5, dt = 0.25",
+      "Time Step 21, time = 5.25, dt = 0.25",
+      "Time Step 22, time = 5.5, dt = 0.25",
+      "Time Step 23, time = 5.75, dt = 0.25",
+      "Time Step 24, time = 6, dt = 0.25"
+    ]
+  },
+  {
+    "job_id": "job_20261229_163507_ajjs0x",
+    "state": "succeeded",
+    "started_at": "2026-12-29T08:35:57Z",
+    "solver_finished_at": "2026-12-29T08:36:18Z",
+    "finished_at": "2026-12-29T08:36:18Z",
+    "name": "Coarse",
+    "input_sha256": "948952763de7fd0bcafc6903d3b112237c5c64adb7724394ae48e7cbdba9a9d2",
+    "solver": "hc_moose-opt",
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed",
+    "reactions_N": [
+      [
+        100.00005333338,
+        7.3329709926462e-07,
+        4.7045032935955e-07
+      ],
+      [
+        -119.99999999992,
+        19.99999999965,
+        -29.999999999918
+      ],
+      [
+        1.2104042501007e-10,
+        4.608260226566e-10,
+        2.6224507127135e-10
+      ]
+    ],
+    "increments": 6,
+    "logs/solve.log": "9a0712289ae949af35ebc61389a1223bc2e074ab35cd057044a7e0d91fc61408",
+    "input/model_field_exodus.e": "656fcffcaba67857780a2d083efd3e2520f1897f5b8fb0c433438b9b794a44e3",
+    "input/model_history_csv.csv": "0a612d2dcf7e0e66fce9b1290ab7352fb8a112551c73bbe7af5a125ad048162f",
+    "steps": [
+      "Time Step 0, time = 0",
+      "Time Step 1, time = 1, dt = 1",
+      "Time Step 2, time = 2, dt = 1",
+      "Time Step 3, time = 3, dt = 1",
+      "Time Step 4, time = 4, dt = 1",
+      "Time Step 5, time = 5, dt = 1",
+      "Time Step 6, time = 6, dt = 1"
+    ]
+  }
+]

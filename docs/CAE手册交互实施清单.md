@@ -184,6 +184,7 @@
 | A178 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 下方日志移动时保留上方进度，重新打开监控后核对原作业。 | [E06BK](p0-e06bk/verification.md) 已验 LIMS 滚动与手动重连，双端与多监控待验 |
 | A179 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 监控中断与求解状态分离，关闭模型后服务端继续运行。 | [E06BL](p0-e06bl/verification.md) 已验 LIMS 离线缓存与中断下载恢复，双端、服务重启待验 |
 | A180 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 退出客户端后求解可继续，原监控停止更新。 | [E06BM](p0-e06bm/verification.md) 已验 LIMS 扩展的本机回执、离线恢复与原编号重连，双端待验 |
+| A181 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 可同时显示多个作业监控窗口，管理器持续更新状态。 | [E06BN](p0-e06bn/verification.md) 已验同一模型两份队列作业和独立窗口，双端待验 |
 
 ## 后续核验范围
 

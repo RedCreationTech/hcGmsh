@@ -78,7 +78,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool offlineJob = scenario == 156;
   const bool crashSubmit = scenario == 157;
   const bool crashRestore = scenario == 158;
-  const bool liveJob = scenario == 154 || reconnectLog || offlineJob || crashSubmit;
+  const bool multiMonitor = scenario == 159;
+  const bool liveJob = multiMonitor || scenario == 154 || reconnectLog || offlineJob || crashSubmit;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -232,8 +233,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
                               "log_pages", "live_progress", "log_reconnect", "offline_monitor",
-                              "crash_dispatch", "crash_restore"}[scenario],
+                              "crash_dispatch", "crash_restore", "multi_monitor"}[scenario],
           clip = dir + "/" + stage;
+  if (multiMonitor && !qEnvironmentVariableIsEmpty("GMP_E06_REVIEW"))
+    clip = dir + "/multi_review";
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
     if (x)
@@ -264,7 +267,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (crashSubmit || crashRestore ? "E06BM"
+      qInfo().noquote() << (multiMonitor ? "E06BN"
+                          : crashSubmit || crashRestore ? "E06BM"
                           : offlineJob ? "E06BL"
                           : reconnectLog ? "E06BK"
                           : longJob || liveJob ? "E06BJ"
@@ -418,9 +422,17 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
     QTextStream(&f) << clock.elapsed() << " " << title << "\n";
   };
   auto get = [&](QString name) -> QWidget * {
-    for (auto b : findChildren<QWidget *>(name))
-      if (b->isVisible())
-        return b;
+    // A modeless job monitor and its manager can both contain a status
+    // label or table. Single-monitor scenarios target the foreground monitor.
+    QWidget *found = nullptr;
+    for (auto b : findChildren<QWidget *>(name)) {
+      if (!b->isVisible())
+        continue;
+      if (!found || found->window()->property("jobManager").toBool())
+        found = b;
+    }
+    if (found)
+      return found;
     check(false, "missing " + name);
     return nullptr;
   };
@@ -20961,7 +20973,7 @@ $EndElements
     auto until = [&](auto condition, QString why) {
       QElapsedTimer deadline;
       deadline.start();
-      while (!condition() && deadline.elapsed() < (offlineJob || crashRestore ? 240000 : 90000))
+      while (!condition() && deadline.elapsed() < (multiMonitor || offlineJob || crashRestore ? 240000 : 90000))
         wait(120);
       check(condition(), why);
     };
@@ -20983,6 +20995,17 @@ $EndElements
                         .toObject()["job_id"]
                         .toString() == params("Jobs")["job_id"].toString(),
             "MCP job");
+      if (multiMonitor) {
+        check(jobs.size() == 2, "MCP job count");
+        QSet<QString> actual;
+        for (auto entry : jobs) {
+          const auto p = entry.toObject()["params"].toObject();
+          check(p["status"] == "Completed", "MCP job status");
+          actual.insert(p["job_id"].toString());
+        }
+        check(actual == QSet<QString>{params("Jobs")["job_id"].toString(),
+                                      params("Jobs", 1)["job_id"].toString()}, "MCP both job IDs");
+      }
       if (meshCheckpoint)
         check(history::additionalOutputs(
                   jobs.first().toObject()["params"].toObject().toVariantMap())
@@ -20995,6 +21018,82 @@ $EndElements
       }
       button("caeClose");
     };
+    auto monitor = [&](QString name) -> QDialog * {
+      QDialog *found = nullptr;
+      for (auto d : findChildren<QDialog *>("caeDialog"))
+        if (d->isVisible() && d->property("jobMonitor") == name) {
+          check(!found, "duplicate monitor " + name);
+          found = d;
+        }
+      return found;
+    };
+    auto panel = [&](QString name) {
+      auto d = monitor(name);
+      check(d, "missing monitor " + name);
+      return d;
+    };
+    auto tap = [&](QDialog *d, QString key) {
+      auto b = d->findChild<QPushButton *>(key);
+      check(b && b->isEnabled() && b->isVisible(), "monitor command " + key);
+      click(b, b->rect().center());
+    };
+    auto progress = [&](QString name) {
+      return panel(name)->findChild<QTableWidget *>("caeTable");
+    };
+    auto arrange = [&](QString name, bool right) {
+      auto d = panel(name);
+      d->resize((width() - 26) / 2, d->height());
+      d->move(mapToGlobal(QPoint(right ? width() - d->width() - 8 : 8, 70)));
+    };
+    if (multiMonitor && !qEnvironmentVariableIsEmpty("GMP_E06_REVIEW")) {
+      // Offline replay of the saved pair. Never dispatch from this branch.
+      const auto project = qEnvironmentVariable("GMP_E06_REVIEW");
+      check(load_project(project) && child_count("Jobs") == 2, "saved queue pair");
+      module(10);
+      mark("重开已完成的工程，分别选择两份作业");
+      button("caeJobs");
+      auto list = table();
+      for (int j : {0, 1}) {
+        const QString name = j ? "Coarse" : "Balance";
+        auto item = list->item(j, 0);
+        check(item && item->text() == name && params("Jobs", j)["status"] == "Completed",
+              "wrong replay project");
+        click(list->viewport(), list->visualItemRect(item).center());
+        button("caeMonitorJob");
+        arrange(name, !j);
+      }
+      button("caeClose");
+      mark("并排核对左右两份进度表，末行总时间均为六秒");
+      auto lookup = [&](QString name, int index, int n) {
+        auto d = panel(name);
+        auto t = progress(name);
+        check(t->rowCount() == n + 1 && t->item(n, 4)->text().toDouble() == 6. &&
+                  t->item(n, 1)->text().toInt() == n / 3 &&
+                  d->findChild<QLabel *>("caeMessage")->text().contains(params("Jobs", index)["job_id"].toString()),
+              "replay rows and job ID");
+        auto key = QString("Time Step %1, time = 6").arg(n);
+        d->findChild<QLineEdit *>("caeLogSearch")->setText(key);
+        tap(d, "caeLogNext");
+        auto log = qobject_cast<QPlainTextEdit *>(d->findChild<QTabWidget *>("caeMonitor")->currentWidget());
+        check(log && log->textCursor().selectedText() == key, "find " + key);
+        wait(1150);
+        return log;
+      };
+      wait(2600);
+      mark("左侧日志查找第六个增量");
+      auto left = lookup("Coarse", 1, 6);
+      mark("右侧查找第二十四个增量，左侧保持原选区");
+      lookup("Balance", 0, 24);
+      check(left->textCursor().selectedText() == "Time Step 6, time = 6", "search crossed windows");
+      mark("重开工程，确认旧监控全部关闭");
+      check(load_project(project) && !monitor("Coarse") && !monitor("Balance"), "session cleanup");
+      module(10);
+      bridge();
+      qInfo() << "E06BN PASS offline 7/25 rows, two independent log searches, session reset, MCP"
+              << params("Jobs")["job_id"].toString() << params("Jobs", 1)["job_id"].toString();
+      qInfo("cae_ui_e06_multi_monitor PASS");
+      return;
+    }
     auto receipts = [&] {
       return gmp::monitor::JobJournal(project_path_, model_workspace_,
                                      model_session_.metadata().value("project_uuid").toString()).pending();
@@ -21121,7 +21220,7 @@ $EndElements
         auto p = edit.params;
         if (k == "Steps") {
           p["type"] = "Transient";
-          p["dt"] = (offlineJob || crashSubmit) ? "0.25" : reconnectLog ? "0.5" : "1";
+          p["dt"] = (multiMonitor || offlineJob || crashSubmit) ? "0.25" : reconnectLog ? "0.5" : "1";
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
@@ -23917,6 +24016,126 @@ $EndElements
       if (liveJob) {
         mark("提交三步作业，查看队列分配的作业编号");
         button("caeSubmit");
+        if (multiMonitor) {
+          mark("第一份作业每次增加零点二五秒，保持监控");
+          until([&] { return params("Jobs")["status"] == "Running" &&
+                             progress("Balance")->rowCount() >= 2; }, "first running");
+          const auto first = params("Jobs");
+          const auto a = first["job_id"].toString();
+          check(!a.isEmpty(), "first ID");
+          arrange("Balance", true);
+          mark("把下一份作业的三个分析步都改为一秒增量");
+          module(6);
+          button("caeSteps");
+          for (int index = 1; index <= 3; ++index) {
+            auto stepTable = get("caeEdit")->window()->findChild<QTableWidget *>("caeTable");
+            click(stepTable->viewport(), stepTable->visualItemRect(stepTable->item(index, 0)).center());
+            button("caeEdit");
+            auto steps = qobject_cast<QTabWidget *>(get("caeStepTabs"))->tabBar();
+            click(steps, steps->tabRect(1).center());
+            input("caeDt", "1");
+            button("caeOK");
+            check(params("Steps", index - 1)["dt"].toDouble() == 1., "edit step");
+          }
+          for (auto issue : collect_workflow_issues())
+            check(issue.toMap()["severity"] != "error", issue.toMap()["message"].toString());
+          button("caeClose");
+          module(10);
+          mark("第一份作业继续运行，创建第二份队列作业");
+          button("caeJobs");
+          button("caeNew");
+          input("caeName", "Coarse");
+          button("caeContinue");
+          select("caeTarget", 1);
+          input("caeServer", qEnvironmentVariable("GMP_E06_LIMS"));
+          button("caeOK");
+          check(params("Jobs")["status"] == "Running" && child_count("Jobs") == 2,
+                "first still active");
+          mark("提交第二份作业，核对两个不同的服务器编号");
+          button("caeSubmit");
+          arrange("Coarse", false);
+          until([&] { return !params("Jobs", 1)["job_id"].toString().isEmpty(); }, "second ID");
+          const auto second = params("Jobs", 1);
+          const auto b = second["job_id"].toString();
+          check(a != b && first["workdir"] != second["workdir"] && receipts().size() == 2 &&
+                    first["input"] != second["input"] &&
+                    read(first["input"].toString()) != read(second["input"].toString()),
+                "distinct snapshots");
+          qInfo() << "E06BN jobs" << a << b;
+          auto paired = [&] {
+            return panel("Balance")->findChild<QLabel *>("caeMessage")->text().contains(a) &&
+                   panel("Coarse")->findChild<QLabel *>("caeMessage")->text().contains(b);
+          };
+          until(paired, "separate IDs");
+          wait(1350);
+          mark("断开右侧监控，左侧作业保持连接");
+          const auto left = QPointer<QDialog>(panel("Coarse"));
+          tap(panel("Balance"), "caeDetach");
+          check(params("Jobs")["status"] == "Disconnected" && paired() &&
+                    left == panel("Coarse") && !panel("Coarse")->findChild<QPushButton *>("caeRetry")->isEnabled(),
+                "detach affected other job");
+          wait(950);
+          mark("按原编号重连右侧作业，不重复提交");
+          tap(panel("Balance"), "caeRetry");
+          until([&] { return params("Jobs")["status"] == "Running" && paired(); }, "resumed pair");
+          mark("只关闭右侧窗口，检查管理器中的两条状态");
+          tap(panel("Balance"), "caeBack");
+          check(!monitor("Balance") && left == panel("Coarse"), "independent close");
+          arrange("Coarse", true);
+          auto mgr = qobject_cast<QDialog *>(get("caeMonitorJob")->window());
+          auto jobs = mgr->findChild<QTableWidget *>("caeTable");
+          check(jobs->rowCount() == 2 && jobs->item(0, 2)->text() == "Running" &&
+                    jobs->currentRow() == 0 && !get("caeSubmit")->isEnabled(), "manager status");
+          wait(1400);
+          mark("重开监控，重复选择同一作业只激活原窗口");
+          button("caeMonitorJob");
+          arrange("Coarse", false);
+          arrange("Balance", true);
+          QPointer<QDialog> right = panel("Balance");
+          button("caeMonitorJob");
+          check(right == panel("Balance") && paired(), "reuse existing monitor");
+          mark("对比两份监控的步时间、增量和完成状态");
+          until([&] {
+            for (int i : {0, 1}) {
+              const auto p = params("Jobs", i);
+              check(p["job_id"] == (i ? b : a) && p["status"] != "Failed" &&
+                        p["status"] != "Disconnected", "job failed " + p["reason"].toString());
+            }
+            return params("Jobs")["status"] == "Completed" &&
+                   params("Jobs", 1)["status"] == "Completed";
+          }, "both complete");
+          wait(1000);
+          check(paired() && receipts().size() == 2, "final identities");
+          mark("右侧二十四个增量，左侧六个，均到六秒");
+          for (int j : {0, 1}) {
+            auto t = progress(j ? "Coarse" : "Balance");
+            const int n = j ? 6 : 24;
+            check(t->rowCount() == n + 1 && t->item(0, 4)->text() == "0", "final rows");
+            for (int i = 1; i <= n; ++i)
+              check(t->item(i, 4)->text().toDouble() == i * (6. / n) &&
+                        t->item(i, 0)->text().toInt() == (i - 1) / (n / 3) + 1 &&
+                        t->item(i, 1)->text().toInt() == (i - 1) % (n / 3) + 1, "step rows");
+            auto p = params("Jobs", j);
+            for (auto k : {"log", "csv", "exodus"}) {
+              QFileInfo file(p[k].toString());
+              check(file.isFile() && file.absolutePath() == p["workdir"].toString(), "result folder");
+            }
+          }
+          wait(2000);
+          mark("关闭两个窗口，保存并重开工程复查结果");
+          tap(panel("Coarse"), "caeBack");
+          tap(panel("Balance"), "caeBack");
+          check(table()->rowCount() == 2 && text(0, 2) == "Completed" && text(1, 2) == "Completed",
+                "manager completion");
+          wait(1100);
+          button("caeClose");
+          check(save_project(project) && receipts().empty() && load_project(project) &&
+                    params("Jobs")["job_id"] == a && params("Jobs", 1)["job_id"] == b, "persist both");
+          bridge();
+          qInfo() << "E06BN PASS paired monitors" << a << b << "25/7 rows MCP";
+          qInfo("cae_ui_e06_multi_monitor PASS");
+          return;
+        }
         if (crashSubmit) {
           mark("等待服务器分配编号，检查本机回执");
           until([&] {

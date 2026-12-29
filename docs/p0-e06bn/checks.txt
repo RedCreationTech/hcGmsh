@@ -1,0 +1,50 @@
+cae_ui_e06_multi_monitor
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 29
+E06BN PASS paired monitors "job_20261229_163447_nmpljv" "job_20261229_163507_ajjs0x" 25/7 rows MCP
+cae_ui_e06_multi_monitor PASS
+cae_ui_e06_multi_monitor
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 29
+E06BN PASS offline 7/25 rows, two independent log searches, session reset, MCP "job_20261229_163447_nmpljv" "job_20261229_163507_ajjs0x"
+cae_ui_e06_multi_monitor PASS
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 0
+E06BI PASS full 15 attempts, cutback 1U/2, resumed 3 increments, snapshots and MCP
+cae_ui_e06_job_progress PASS
+E06BN PASS stdio 2025-03-26 54 tools
+E06BN PASS axis on draw, edit and revolve
+E06BN PASS construction_line on draw and axis_entity_id on revolve
+E06BN PASS keep_changes_for advertises failure details and exact IDs
+E06BN PASS machining parent IDs advertised
+E06BN PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BN PASS pitch, flip_pitch, normal_to_path optional
+E06BN PASS optional shape Solid/Shell
+E06BN PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BN PASS mixed face groups and shell area advertised
+E06BN PASS optional allow_shell_split and shell_face_count
+E06BN PASS stdio face identity, effective section and change map advertised
+E06BN PASS stdio regeneration shell region list and migration map advertised
+E06BN PASS shell conflict rule advertised
+E06BN PASS reference axis, additional rotation and linked feature advertised
+E06BN PASS pure shell query, normal and projected directions advertised
+E06BN PASS curved shell reference samples, local axes and material_error advertised
+E06BN PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BN PASS three datum system types and defining axes advertised
+E06BN PASS optional material_probe accepts 1 to 32 triples on read only
+E06BN PASS shell datum link, system and varying reference axes advertised
+E06BN PASS face-level polar contacts and segment endpoints advertised
+E06BN PASS effective shell normal and original geometry advertised
+E06BN PASS orphan shell metadata advertised
+E06BN PASS M3D membrane metadata advertised
+E06BN PASS mixed surfaces and solids metadata advertised
+E06BN PASS section fields and source units advertised
+E06BN PASS composite shell metadata advertised
+E06BN PASS preintegration metadata advertised
+E06BN PASS nodal thickness metadata advertised
+E06BN PASS element thickness metadata advertised
+E06BN PASS ply-specific thickness metadata advertised
+E06BN PASS ply rotation metadata advertised
+E06BN PASS named orientation metadata advertised
+E06BN PASS polar orientation metadata advertised
+E06BN PASS shared contact properties and reference metadata advertised
+E06BN PASS paired pressure and friction columns advertised

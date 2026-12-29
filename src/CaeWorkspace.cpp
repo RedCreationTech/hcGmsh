@@ -483,32 +483,38 @@ class CaeWorkspace : public QObject {
     }
     status = nullptr;
     table = nullptr;
+    updateJobManager = {};
   }
   QVBoxLayout *window(QString title, int width = 425) {
     close();
     session = w->model_session_.session_id();
     box = new QDialog(w, Qt::Tool);
-    box->setObjectName("caeDialog");
-    box->setWindowTitle(title);
-    auto l = new QVBoxLayout(box);
-    l->setContentsMargins(13, 11, 13, 12);
-    l->setSpacing(8);
-    auto heading = new QLabel(title);
-    heading->setStyleSheet("font-weight:bold;font-size:14px;color:#173959;"
-                           "padding:4px;border-bottom:1px solid #adc3d9");
-    l->addWidget(heading);
-    status = new QLabel;
-    status->setObjectName("caeMessage");
-    status->setWordWrap(true);
-    status->setStyleSheet("color:#325676;background:#edf4fc;padding:5px");
-    l->addWidget(status);
-    box->setFixedWidth(width);
+    auto l = dialogLayout(box, title, width, status);
     connect(box, &QDialog::rejected, this, [this] {
       if (groupView)
         dismissGroup();
       else
         close();
     });
+    return l;
+  }
+  static QVBoxLayout *dialogLayout(QDialog *dialog, QString title, int width,
+                                   QLabel *&message) {
+    dialog->setObjectName("caeDialog");
+    dialog->setWindowTitle(title);
+    auto l = new QVBoxLayout(dialog);
+    l->setContentsMargins(13, 11, 13, 12);
+    l->setSpacing(8);
+    auto heading = new QLabel(title);
+    heading->setStyleSheet("font-weight:bold;font-size:14px;color:#173959;"
+                           "padding:4px;border-bottom:1px solid #adc3d9");
+    l->addWidget(heading);
+    message = new QLabel;
+    message->setObjectName("caeMessage");
+    message->setWordWrap(true);
+    message->setStyleSheet("color:#325676;background:#edf4fc;padding:5px");
+    l->addWidget(message);
+    dialog->setFixedWidth(width);
     return l;
   }
   void show(bool keepInside = false) {
@@ -557,7 +563,11 @@ class CaeWorkspace : public QObject {
     return c;
   }
   QTableWidget *grid(QVBoxLayout *l, QStringList cols) {
-    table = new QTableWidget(0, cols.size());
+    table = makeGrid(l, cols);
+    return table;
+  }
+  static QTableWidget *makeGrid(QVBoxLayout *l, const QStringList &cols) {
+    auto table = new QTableWidget(0, cols.size());
     table->setObjectName("caeTable");
     table->setHorizontalHeaderLabels(cols);
     table->verticalHeader()->hide();
@@ -570,7 +580,8 @@ class CaeWorkspace : public QObject {
     l->addWidget(table);
     return table;
   }
-  void append(QStringList values) {
+  void append(QStringList values) { appendRow(table, values); }
+  static void appendRow(QTableWidget *table, const QStringList &values) {
     int n = table->rowCount();
     table->insertRow(n);
     int col = 0;
@@ -1007,8 +1018,10 @@ class CaeWorkspace : public QObject {
                                                        p["job_id"].toString());
       if (QFileInfo(path).isFile())
         p["log"] = path;
-      if (save("Jobs", {}, name, p))
+      if (save("Jobs", {}, name, p)) {
+        close();
         monitor(name);
+      }
     });
     button(actions, "取消", "caeCancel", [this] { manager("Jobs"); });
     notice("下列作业已有服务器编号，尚未保存到当前模型。恢复记录后，点“重新连接”查询状态。同名作业将保留。");
@@ -1240,7 +1253,7 @@ class CaeWorkspace : public QObject {
       auto write = button(actions, "写入输入", "caeWrite", [this] {
         auto n = selected();
         if (snapshot(n))
-          monitor(n);
+          monitor(n, true);
       });
       button(actions, "监控…", "caeMonitorJob",
              [this] { monitor(selected()); });
@@ -1253,34 +1266,28 @@ class CaeWorkspace : public QObject {
           return;
         auto n = selected();
         auto d = data(row("Jobs", n));
-        bool ready = !d.empty() && running.isEmpty() &&
+        bool ready = !d.empty() && canStart(n, d) &&
                      !d["archived"].toBool() && !pendingRemote(d);
         for (const auto &receipt : pending)
           if (receipt.value("name") == n)
             ready = false;
         write->setEnabled(ready && !d["recover_pending"].toBool());
         submitBtn->setEnabled(ready);
-        kill->setEnabled(!running.isEmpty() && running == n &&
-                         (!remote || remote->canCancel()));
+        kill->setEnabled(canStop(n));
         result->setEnabled(hasResults(d));
         notice(w->active_model_name_ + "  ·  " + d["description"].toString() +
                "  " + d["job_id"].toString() + "  " + d["reason"].toString());
       };
       connect(table, &QTableWidget::currentCellChanged, box, update);
       update();
-      if (!running.isEmpty()) {
-        auto timer = new QTimer(box);
-        connect(timer, &QTimer::timeout, box, [=] {
-          if (!box || !box->property("jobManager").toBool())
-            return;
-          for (int i = 0; i < table->rowCount(); ++i)
-            if (table->item(i, 0)->text() == running)
-              table->item(i, 2)->setText(
-                  data(row("Jobs", running))["status"].toString());
-          update();
-        });
-        timer->start(400);
-      }
+      updateJobManager = [this, update] {
+        for (int i = 0; i < table->rowCount(); ++i) {
+          auto d = data(row("Jobs", table->item(i, 0)->text()));
+          table->item(i, 2)->setText(d.value("status").toString());
+          table->item(i, 3)->setText(QFileInfo(d.value("exodus").toString()).fileName());
+        }
+        update();
+      };
     } else
       notice("选择对象后编辑，取消操作不写入模型。");
     if (k == "InteractionProperties") {
@@ -4660,10 +4667,31 @@ class CaeWorkspace : public QObject {
     if (!old.isEmpty())
       updateDomain();
   }
+  std::function<void()> updateJobManager;
   QString running;
   int logStart = 0;
   bool terminating = false;
-  QPointer<CaeRemoteJob> remote;
+  // Local solver and delayed dispatch use the single MoosePanel / timer.
+  // Each submitted queue job owns an independent client and monitor window.
+  QHash<QString, QPointer<CaeRemoteJob>> remotes;
+  QHash<QString, QPointer<QDialog>> monitors;
+  bool activeJob(const QString &name) const {
+    return !name.isEmpty() && (running == name || remotes.value(name));
+  }
+  bool canStart(const QString &name, const Data &p) const {
+    return !name.isEmpty() && running.isEmpty() && !activeJob(name) &&
+           (remotes.isEmpty() || (p.value("queue").toBool() && !p.value("timing").toInt()));
+  }
+  bool canStop(const QString &name) const {
+    auto remote = remotes.value(name);
+    return remote ? remote->canCancel() : !name.isEmpty() && running == name;
+  }
+  void closeMonitor(const QString &name) {
+    if (auto dialog = monitors.take(name)) {
+      dialog->hide();
+      dialog->deleteLater();
+    }
+  }
 
   QTimer dispatchTimer;
   bool validServer(QString address, bool cloud) const {
@@ -4682,7 +4710,7 @@ class CaeWorkspace : public QObject {
   void jobEditor(QString old = {}, QString proposed = {}) {
     auto p = data(row("Jobs", old));
     if (!old.isEmpty() &&
-        (old == running || pendingRemote(p) || p["archived"].toBool())) {
+        (activeJob(old) || pendingRemote(p) || p["archived"].toBool())) {
       notice("运行中或已归档的作业不能修改");
       return;
     }
@@ -5121,7 +5149,7 @@ class CaeWorkspace : public QObject {
       return false;
     }
     if (!r || p["archived"].toBool() || pendingRemote(p) ||
-        !running.isEmpty() || w->active_ui_context_.job_running ||
+        !canStart(job, p) || w->active_ui_context_.job_running ||
         w->active_ui_context_.mesh_running) {
       notice("请选择可提交作业并等待当前任务结束");
       return false;
@@ -5211,12 +5239,10 @@ class CaeWorkspace : public QObject {
     return true;
   }
   void refreshJob(QString name) {
-    if (!box)
-      return;
-    if (box->property("jobMonitor") == name)
-      monitor(name);
-    else if (box->property("jobManager").toBool())
-      manager("Jobs", name);
+    if (monitors.value(name))
+      monitor(name, true);
+    if (updateJobManager)
+      updateJobManager();
   }
   static QString snapshotHash(const Data &p) {
     QStringList hashes;
@@ -5276,7 +5302,7 @@ class CaeWorkspace : public QObject {
     const auto settings = submittedSettings(p);
     auto cp = checkpoint(p);
     auto busy = [this] {
-      return !running.isEmpty() || w->active_ui_context_.job_running ||
+      return !running.isEmpty() || !remotes.isEmpty() || w->active_ui_context_.job_running ||
              w->active_ui_context_.mesh_running;
     };
     if (busy() || !canRecover(p, settings, cp) ||
@@ -5332,11 +5358,9 @@ class CaeWorkspace : public QObject {
       dispatch(name, true, cp.legacy ? QString() : cp.base);
   }
   void submit(QString name, bool reconnect = false) {
-    if (!running.isEmpty())
-      return;
-    if (reconnect && !pendingRemote(data(row("Jobs", name))))
-      return;
     auto config = data(row("Jobs", name));
+    if (reconnect ? (activeJob(name) || !pendingRemote(config)) : !canStart(name, config))
+      return;
     if (!reconnect && config.value("recover_pending").toBool()) {
       recoverJob(name);
       return;
@@ -5415,7 +5439,9 @@ class CaeWorkspace : public QObject {
           dispatch(name);
       });
       dispatchTimer.start(250);
-      monitor(name);
+      if (updateJobManager)
+        updateJobManager();
+      monitor(name, true);
       return;
     }
     dispatch(name);
@@ -5423,8 +5449,11 @@ class CaeWorkspace : public QObject {
   void dispatch(QString name, bool recover = false, QString base = {}) {
     auto r = row("Jobs", name);
     auto p = data(r);
-    running = name;
-    terminating = false;
+    const bool queued = p.value("queue").toBool();
+    if (!queued) {
+      running = name;
+      terminating = false;
+    }
     auto sid = w->model_session_.session_id();
     auto identity = id(r);
     const auto journal = jobJournal();
@@ -5438,17 +5467,22 @@ class CaeWorkspace : public QObject {
       auto item = row("Jobs", name);
       if (w->model_session_.session_id() != sid || id(item) != identity ||
           !item) {
-        if (remote)
-          remote->deleteLater();
-        remote = nullptr;
-        running.clear();
+        if (queued && w->model_session_.session_id() != sid)
+          return; // modelAboutToChange retired the old session's clients.
+        if (queued) {
+          if (auto client = remotes.take(name))
+            client->deleteLater();
+        } else
+          running.clear();
         return;
       }
       auto old = data(item), d = old;
       d.insert(patch);
       if (done) {
-        running.clear();
-        remote = nullptr;
+        if (queued)
+          remotes.remove(name);
+        else
+          running.clear();
         auto start =
             QDateTime::fromString(d["start_time"].toString(), Qt::ISODate);
         d["duration"] =
@@ -5480,14 +5514,20 @@ class CaeWorkspace : public QObject {
       if (done) {
         w->refresh_results_navigation();
         refreshJob(name);
-      }
+      } else if (updateJobManager)
+        updateJobManager();
     };
-    if (p["queue"].toBool()) {
-      remote = new CaeRemoteJob(this, p, report);
-      monitor(name);
-      remote->start();
+    if (queued) {
+      auto client = new CaeRemoteJob(this, p, report);
+      remotes.insert(name, client);
+      if (updateJobManager)
+        updateJobManager();
+      monitor(name, true);
+      client->start();
     } else {
       auto m = w->moose_panel_;
+      if (updateJobManager)
+        updateJobManager();
       logStart = m->log_text().size();
       w->cae_job_ = name;
       if (recover)
@@ -5499,11 +5539,12 @@ class CaeWorkspace : public QObject {
         report({{"status", "Failed"},
                 {"reason", "启动失败，请检查本地程序与网格。"}},
                true);
-      monitor(name);
+      monitor(name, true);
     }
   }
   void killJob(QString name) {
-    if (name.isEmpty() || name != running || (remote && !remote->canCancel()))
+    auto remote = remotes.value(name);
+    if (!canStop(name))
       return;
     if (QMessageBox::question(
             box, "终止作业",
@@ -5513,9 +5554,9 @@ class CaeWorkspace : public QObject {
                         : QString{}),
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No) != QMessageBox::Yes ||
-        name != running)
+        !canStop(name) || remote != remotes.value(name))
       return;
-    if (dispatchTimer.isActive()) {
+    if (!remote && dispatchTimer.isActive()) {
       dispatchTimer.stop();
       running.clear();
       auto state = data(row("Jobs", name));
@@ -5532,20 +5573,37 @@ class CaeWorkspace : public QObject {
       w->moose_panel_->stop_job();
     }
   }
-  void monitor(QString name) {
+  void monitor(QString name, bool rebuild = false) {
     auto item = row("Jobs", name);
     if (!item)
       return;
+    auto previous = monitors.value(name);
+    if (previous && !rebuild) {
+      previous->showNormal();
+      previous->raise();
+      previous->activateWindow();
+      return;
+    }
+    const auto position = previous ? previous->pos() : QPoint();
+    const int width = previous ? previous->width() : 790;
+    const bool background = previous && !previous->isActiveWindow();
+    closeMonitor(name);
     auto p = data(item);
-    if (running != name && pendingRemote(p)) {
+    if (!activeJob(name) && pendingRemote(p)) {
       p["status"] = "Disconnected";
       const auto path = monitor::LogStream::monitorPath(QFileInfo(p["input"].toString()).absoluteDir(),
                                                        p["job_id"].toString());
       if (QFileInfo(path).isFile())
         p["log"] = path;
     }
-    auto l = window("监控作业 · " + name, 790);
-    box->setProperty("jobMonitor", name);
+    auto dialog = new QDialog(w, Qt::Tool);
+    monitors.insert(name, dialog);
+    dialog->setProperty("jobMonitor", name);
+    connect(dialog, &QDialog::rejected, this, [this, name] { closeMonitor(name); });
+    QLabel *message = nullptr;
+    auto l = dialogLayout(dialog, "监控作业 · " + name, width, message);
+    dialog->setMinimumWidth(590);
+    dialog->setMaximumWidth(QWIDGETSIZE_MAX);
     if (p["queue"].toBool()) {
       auto destination = new QLabel;
       destination->setObjectName("jobEndpoint");
@@ -5557,7 +5615,7 @@ class CaeWorkspace : public QObject {
       destination->setWordWrap(true);
       l->addWidget(destination);
     }
-    auto progress = grid(l, {"分析步", "增量", "尝试", "迭代", "总时间", "步时间", "时间增量", "残差"});
+    auto progress = makeGrid(l, {"分析步", "增量", "尝试", "迭代", "总时间", "步时间", "时间增量", "残差"});
     progress->setFixedHeight(183);
     progress->horizontalHeaderItem(2)->setToolTip("同一增量的求解尝试，U 表示未收敛");
     progress->horizontalHeaderItem(3)->setToolTip("最近一次非线性迭代编号");
@@ -5664,6 +5722,7 @@ class CaeWorkspace : public QObject {
       active()->showPage(active()->page() + 1);
     });
     auto updatePage = [=] {
+      const auto remote = remotes.value(name);
       const auto view = active();
       const bool paged = view->pageCount() > 1;
       prev->setVisible(paged);
@@ -5672,7 +5731,7 @@ class CaeWorkspace : public QObject {
       next->setEnabled(view->page() + 1 < view->pageCount());
       pageLabel->setText(paged ? QString("%1 / %2").arg(view->page() + 1).arg(view->pageCount())
                          : view != log ? ""
-                         : running == name && remote
+                         : remote
                              ? (remote->usingCache() ? QString("正在重连 · 上次记录")
                                                      : ("实时 · 最近 2000 行 " + remote->logStatus()).trimmed())
                          : p["status"] == "Disconnected" ? "已断开 · 上次记录" : "");
@@ -5689,17 +5748,17 @@ class CaeWorkspace : public QObject {
     auto nextHit = button(search, "下一个", "caeLogNext", [=] { findText(false); });
     connect(term, &QLineEdit::returnPressed, nextHit, &QPushButton::click);
     for (auto b : {prev, next})
-      connect(b, &QPushButton::clicked, box, updatePage);
-    connect(tabs, &QTabWidget::currentChanged, box, updatePage);
+      connect(b, &QPushButton::clicked, dialog, updatePage);
+    connect(tabs, &QTabWidget::currentChanged, dialog, updatePage);
     if (attemptsBox)
-      connect(attemptsBox, &QComboBox::currentIndexChanged, box, updatePage);
-    connect(term, &QLineEdit::textChanged, box, updatePage);
-    connect(log, &QPlainTextEdit::textChanged, box, updatePage);
+      connect(attemptsBox, &QComboBox::currentIndexChanged, dialog, updatePage);
+    connect(term, &QLineEdit::textChanged, dialog, updatePage);
+    connect(log, &QPlainTextEdit::textChanged, dialog, updatePage);
     updatePage();
     auto a = line(l);
     auto kill = button(a, "终止…", "caeKill", [=] { killJob(name); });
     auto detach = button(a, "断开监控", "caeDetach", [this, name] {
-      if (remote && running == name)
+      if (auto remote = remotes.value(name))
         remote->detach();
     });
     if (!p["queue"].toBool() && !p["archived"].toBool() &&
@@ -5707,25 +5766,30 @@ class CaeWorkspace : public QObject {
       auto recover =
           button(a, "恢复分析…", "caeRecover", [=] { recoverJob(name); });
       auto cp = checkpoint(p);
-      recover->setEnabled(running.isEmpty() &&
+      recover->setEnabled(remotes.isEmpty() && running.isEmpty() &&
                           canRecover(p, submittedSettings(p), cp));
       recover->setToolTip(cp.description());
     }
     bool resume = pendingRemote(p);
     auto retry = button(a, resume ? "重新连接" : "重新提交", "caeRetry",
                         [=] { submit(name, resume); });
-    retry->setEnabled(running.isEmpty() && !p["archived"].toBool() &&
+    retry->setEnabled((resume ? !activeJob(name) : canStart(name, p)) && !p["archived"].toBool() &&
                       !p.value("recover_pending").toBool());
     button(a, "结果", "caeResults", [=] {
       results(name);
     })->setEnabled(hasResults(p));
-    button(a, "关闭", "caeBack", [=] { manager("Jobs", name); });
-    auto timer = new QTimer(box);
+    button(a, "关闭", "caeBack", [=] {
+      closeMonitor(name);
+      if (!box || box->property("jobManager").toBool())
+        manager("Jobs", name);
+    });
+    auto timer = new QTimer(dialog);
     auto refresh = [=] {
-      if (!box || box->property("jobMonitor") != name || progress != table)
+      if (monitors.value(name) != dialog)
         return;
       auto d = data(row("Jobs", name));
-      bool live = running == name;
+      bool live = activeJob(name);
+      const auto remote = remotes.value(name);
       if (!live && pendingRemote(d)) {
         d["status"] = "Disconnected";
         d["state"] = QString();
@@ -5740,10 +5804,10 @@ class CaeWorkspace : public QObject {
       kill->setEnabled(live && (!remote || remote->canCancel()) &&
                        state != "Downloading");
       if (state == "Waiting")
-        notice(live ? "等待提交 · " + d["scheduled_at"].toString()
+        message->setText(live ? "等待提交 · " + d["scheduled_at"].toString()
                     : "等待已中断，请核对时间后重新提交");
       else
-        notice(QString("%1   %2   %3   %4\n%5")
+        message->setText(QString("%1   %2   %3   %4\n%5")
                    .arg(state, d["state"].toString(), d["job_id"].toString(),
                         d["duration"].toString(), d["reason"].toString()));
       QString text;
@@ -5791,7 +5855,7 @@ class CaeWorkspace : public QObject {
       }
       auto current = submitted;
       for (const auto &entry : current.parse(text)) {
-        append(entry.cells());
+        appendRow(progress, entry.cells());
         const int index = progress->rowCount() - 1;
         if (!entry.name.isEmpty())
           progress->item(index, 0)->setToolTip(entry.name);
@@ -5811,11 +5875,19 @@ class CaeWorkspace : public QObject {
         tabs->setCurrentIndex(1);
     };
     refresh();
-    if (running == name) {
-      connect(timer, &QTimer::timeout, box, refresh);
+    if (activeJob(name)) {
+      connect(timer, &QTimer::timeout, dialog, refresh);
       timer->start(300);
     }
-    show();
+    dialog->adjustSize();
+    dialog->resize(width, dialog->height());
+    const int offset = (monitors.size() - 1) % 6;
+    dialog->move(previous ? position : w->mapToGlobal(QPoint(13 + 35 * offset, 65 + 30 * offset)));
+    if (background)
+      dialog->setAttribute(Qt::WA_ShowWithoutActivating);
+    dialog->show();
+    if (!background)
+      dialog->raise();
   }
   void qualityOverlay(QVBoxLayout *layout, QCheckBox *deform,
                       QComboBox *frame) {
@@ -6574,7 +6646,7 @@ class CaeWorkspace : public QObject {
     }
   }
   bool allowSwitch() {
-    if (w->active_sketch_doc_ || !running.isEmpty() || w->active_job_item_ ||
+    if (w->active_sketch_doc_ || !running.isEmpty() || !remotes.isEmpty() || w->active_job_item_ ||
         w->active_ui_context_.mesh_running ||
         w->transaction_manager_.inTransaction() || w->floating_property_form_) {
       notice("请先完成当前编辑、网格操作或作业");
@@ -9501,6 +9573,11 @@ public:
     connect(createGroup, &QAction::triggered, display, &QToolButton::click);
     v->vtk_widget_->setMouseTracking(true);
     connect(w, &MainWindow::modelAboutToChange, this, [this] {
+      for (const auto &name : monitors.keys())
+        closeMonitor(name);
+      for (auto client : std::exchange(remotes, {}))
+        if (client)
+          client->deleteLater();
       if (dispatchTimer.isActive()) {
         dispatchTimer.stop();
         running.clear();
@@ -9861,12 +9938,11 @@ public:
                     results(name);
                 });
                 if (title == "终止")
-                  action->setEnabled(running == name &&
-                                     (!remote || remote->canCancel()));
+                  action->setEnabled(canStop(name));
                 if (title == "结果")
                   action->setEnabled(hasResults(p));
                 if (title == "编辑" || title == "提交")
-                  action->setEnabled(running.isEmpty() &&
+                  action->setEnabled((title == "编辑" ? !activeJob(name) : canStart(name, p)) &&
                                      !p["archived"].toBool() &&
                                      !pendingRemote(p));
               }
@@ -9897,7 +9973,7 @@ public:
       stepSelector();
     });
     connect(w->moose_panel_, &MoosePanel::job_finished, this, [this] {
-      if (running.isEmpty() || remote || dispatchTimer.isActive())
+      if (running.isEmpty() || dispatchTimer.isActive())
         return;
       auto name = running;
       running.clear();

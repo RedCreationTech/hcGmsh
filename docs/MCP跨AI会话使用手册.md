@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BN · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -479,6 +479,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 我已在作业管理器恢复原作业。请只读调用 cae_session_get 和 cae_model_read，核对 Jobs 中服务器和 job_id 是否与我提供的记录一致，是否只有一条对应作业。查不到时请提示我检查原工程和恢复监控入口，不要再次提交。
 
 [第 29 步](p0-e06bm/index.html#E06BM-29) · [复测](p0-e06bm/verification.md)。桌面端恢复记录和重新连接后，由独立 MCP 验证模型和编号。MCP 不直接读取本机回执。
+
+**多作业监控（E06BN）**
+
+> 只读调用 cae_session_get 和 cae_model_read，列出当前模型 Jobs 中 Balance 和 Coarse 的名称、服务器编号、状态、输入与结果路径。若编号或目录相同，请列出冲突，不要重提或终止作业。
+
+[第 28 步](p0-e06bn/index.html#E06BN-28) · [离线复查](p0-e06bn/index.html#E06BN-34) · [复测](p0-e06bn/verification.md)。独立进程执行 MCP 只读自测，模型查询另核对两个编号及完成状态。进度表和下载内容由桌面用例及服务端比对验证。
+
 
 
 
