@@ -1,0 +1,45 @@
+cae_ui_e06_offline_monitor
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 26
+E06BL PASS real queue "job_20261229_160607_keb16j" live samples 17 24 increments, offline reload, retry, interrupted download and MCP
+cae_ui_e06_offline_monitor PASS
+E06BL PASS stdio 2025-03-26 54 tools
+E06BL PASS axis on draw, edit and revolve
+E06BL PASS construction_line on draw and axis_entity_id on revolve
+E06BL PASS keep_changes_for advertises failure details and exact IDs
+E06BL PASS machining parent IDs advertised
+E06BL PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BL PASS pitch, flip_pitch, normal_to_path optional
+E06BL PASS optional shape Solid/Shell
+E06BL PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BL PASS mixed face groups and shell area advertised
+E06BL PASS optional allow_shell_split and shell_face_count
+E06BL PASS stdio face identity, effective section and change map advertised
+E06BL PASS stdio regeneration shell region list and migration map advertised
+E06BL PASS shell conflict rule advertised
+E06BL PASS reference axis, additional rotation and linked feature advertised
+E06BL PASS pure shell query, normal and projected directions advertised
+E06BL PASS curved shell reference samples, local axes and material_error advertised
+E06BL PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BL PASS three datum system types and defining axes advertised
+E06BL PASS optional material_probe accepts 1 to 32 triples on read only
+E06BL PASS shell datum link, system and varying reference axes advertised
+E06BL PASS face-level polar contacts and segment endpoints advertised
+E06BL PASS effective shell normal and original geometry advertised
+E06BL PASS orphan shell metadata advertised
+E06BL PASS M3D membrane metadata advertised
+E06BL PASS mixed surfaces and solids metadata advertised
+E06BL PASS section fields and source units advertised
+E06BL PASS composite shell metadata advertised
+E06BL PASS preintegration metadata advertised
+E06BL PASS nodal thickness metadata advertised
+E06BL PASS element thickness metadata advertised
+E06BL PASS ply-specific thickness metadata advertised
+E06BL PASS ply rotation metadata advertised
+E06BL PASS named orientation metadata advertised
+E06BL PASS polar orientation metadata advertised
+E06BL PASS shared contact properties and reference metadata advertised
+E06BL PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.29 sec
+E06BL PASS offline progress, cutback and diagnostics, stale job, unsafe name, torn cache

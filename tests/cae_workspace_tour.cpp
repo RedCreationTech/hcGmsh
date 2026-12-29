@@ -73,7 +73,8 @@ namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool longJob = scenario == 153;
   const bool reconnectLog = scenario == 155;
-  const bool liveJob = scenario == 154 || reconnectLog;
+  const bool offlineJob = scenario == 156;
+  const bool liveJob = scenario == 154 || reconnectLog || offlineJob;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -226,7 +227,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
-                              "log_pages", "live_progress", "log_reconnect"}[scenario],
+                              "log_pages", "live_progress", "log_reconnect", "offline_monitor"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -258,7 +259,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (reconnectLog ? "E06BK"
+      qInfo().noquote() << (offlineJob ? "E06BL"
+                          : reconnectLog ? "E06BK"
                           : longJob || liveJob ? "E06BJ"
                           : scenario == 152   ? "E06BI"
                           : tornRanges       ? "E06BH"
@@ -20953,7 +20955,7 @@ $EndElements
     auto until = [&](auto condition, QString why) {
       QElapsedTimer deadline;
       deadline.start();
-      while (!condition() && deadline.elapsed() < 90000)
+      while (!condition() && deadline.elapsed() < (offlineJob ? 240000 : 90000))
         wait(120);
       check(condition(), why);
     };
@@ -21018,7 +21020,7 @@ $EndElements
         auto p = edit.params;
         if (k == "Steps") {
           p["type"] = "Transient";
-          p["dt"] = reconnectLog ? "0.5" : "1";
+          p["dt"] = offlineJob ? "0.25" : reconnectLog ? "0.5" : "1";
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
@@ -23782,7 +23784,7 @@ $EndElements
       if (liveJob) {
         mark("选择 LIMS 队列，检查远端求解服务");
         select("caeTarget", 1);
-        input("caeServer", qEnvironmentVariable("GMP_E06_LIMS"));
+        input("caeServer", qEnvironmentVariable(offlineJob ? "GMP_E06_OUTAGE" : "GMP_E06_LIMS"));
         button("queueCheck");
         until([&] { return get("queueCheck")->isEnabled(); }, "check queue");
         check(qobject_cast<QLabel *>(get("queueStatus"))->toolTip().contains("hc_moose-opt"),
@@ -23815,7 +23817,7 @@ $EndElements
         button("caeSubmit");
         QString original;
         bool restored = false;
-        const int perStep = reconnectLog ? 4 : 2;
+        const int perStep = offlineJob ? 8 : reconnectLog ? 4 : 2;
         auto verifyRows = [&](int last) {
           check(text(0, 1) == "0" && text(0, 4) == "0", "initial state");
           for (int i = 1; i <= last; ++i) {
@@ -23828,6 +23830,27 @@ $EndElements
           }
         };
         QSet<QString> samples;
+        bool downloadRetried = false;
+        auto signalRelay = [&](QString file) {
+          QFile marker(dir + "/" + file);
+          check(marker.open(QIODevice::WriteOnly), file);
+          marker.close();
+        };
+        auto disconnected = [&] {
+          return params("Jobs")["status"] == "Disconnected";
+        };
+        auto checkOffline = [&](int minLast) {
+          auto current = params("Jobs");
+          auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+          check(disconnected() && current["job_id"] == original && child_count("Jobs") == 1 &&
+                    table()->rowCount() > minLast && get("caeRetry")->isEnabled() &&
+                    !get("caeResults")->isEnabled() && !get("caeKill")->isEnabled() &&
+                    !tabs->tabText(1).startsWith("!") &&
+                    qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("上次记录"),
+                "offline record and actions");
+          verifyRows(table()->rowCount() - 1);
+          qInfo() << "E06BL offline" << original << table()->rowCount() - 1;
+        };
         until([&] {
           const auto state = params("Jobs")["status"].toString();
           if (state == "Running" && table()->rowCount() > 0) {
@@ -23837,8 +23860,51 @@ $EndElements
                     "live tail label");
               if (samples.isEmpty())
                 mark("求解中实时刷新，日志页标明最近两千行");
-              qInfo() << (reconnectLog ? "E06BK Running" : "E06BJ Running") << time;
+              qInfo() << (offlineJob ? "E06BL Running" : reconnectLog ? "E06BK Running" : "E06BJ Running") << time;
               samples.insert(time);
+            }
+            if (offlineJob && time.toDouble() >= 2.25 && original.isEmpty()) {
+              original = params("Jobs")["job_id"].toString();
+              check(!original.isEmpty(), "server job id");
+              const int before = table()->rowCount() - 1;
+              mark("中断本次作业的网络连接，等待三次查询失败");
+              signalRelay("offline");
+              until(disconnected, "expected sustained outage");
+              mark("离线查看最后进度，连接故障与求解错误分开");
+              checkOffline(before);
+              const int cached = table()->rowCount() - 1;
+              wait(1150);
+              button("caeBack");
+              button("caeClose");
+              mark("保持断网，保存并重开工程");
+              check(save_project(project) && load_project(project), "offline reload");
+              module(10);
+              button("caeJobs");
+              check(!get("caeSubmit")->isEnabled(), "duplicate submit during outage");
+              button("caeMonitorJob");
+              mark("核对重开的增量，再次尝试连接");
+              checkOffline(cached);
+              button("caeRetry");
+              until(disconnected, "offline retry");
+              checkOffline(cached);
+              mark("网络恢复，按原编号重新连接");
+              // A failed transfer must leave a previous local copy intact.
+              QFile prior(QFileInfo(params("Jobs")["input"].toString()).absoluteDir()
+                              .filePath("solve.log"));
+              check(prior.open(QIODevice::WriteOnly | QIODevice::NewOnly) &&
+                        prior.write("prior local log") == 15, "stage prior file");
+              prior.close();
+              signalRelay("online");
+              button("caeRetry");
+            } else if (offlineJob && !original.isEmpty() && !restored &&
+                       qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("历史已补齐")) {
+              const int last = table()->rowCount() - 1;
+              verifyRows(last);
+              check(params("Jobs")["job_id"] == original, "changed remote job");
+              mark("在线补齐断网期间的增量，作业编号不变");
+              qInfo() << "E06BL restored" << original << last;
+              restored = true;
+              wait(1200);
             }
             if (reconnectLog) {
               auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
@@ -23872,12 +23938,30 @@ $EndElements
               }
             }
           }
+          if (offlineJob && restored && !downloadRetried && state == "Disconnected") {
+            mark("下载最终日志时断线，已下载的部分结果不可打开");
+            checkOffline(9);
+            check(QFile::exists(dir + "/interrupted"), "expected log download failure");
+            const auto reason = params("Jobs")["reason"].toString();
+            check(reason.contains("solve.log") && !reason.contains("HTTP 200") &&
+                      (reason.contains("传输中断") || reason.contains("大小不一致")),
+                  "specific interruption reason " + reason);
+            check(read(QFileInfo(params("Jobs")["input"].toString()).absoluteDir()
+                           .filePath("solve.log")) == "prior local log", "prior log overwritten");
+            qInfo() << "E06BL prior log intact" << reason;
+            wait(1850);
+            signalRelay("download-again");
+            mark("重新获取同一作业的结果，核对文件完整性");
+            downloadRetried = true;
+            button("caeRetry");
+            return false;
+          }
           return state == "Completed" || state == "Failed" || state == "Disconnected" ||
                  state == "Terminated";
         }, "queue timeout");
         const auto job = params("Jobs");
         const auto id = job["job_id"].toString();
-        qInfo() << (reconnectLog ? "E06BK remote" : "E06BJ remote") << id << job["status"] << job["reason"] << job["solver_id"];
+        qInfo() << (offlineJob ? "E06BL remote" : reconnectLog ? "E06BK remote" : "E06BJ remote") << id << job["status"] << job["reason"] << job["solver_id"];
         check(job["status"] == "Completed" && !id.isEmpty() &&
                   job["solver_id"] == "hc_moose-opt", "remote completion");
         wait(850);
@@ -23887,6 +23971,11 @@ $EndElements
                   !qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("2000"),
               QString("final progress %1 samples %2").arg(last + 1).arg(samples.size()));
         verifyRows(last);
+        if (offlineJob)
+          check(restored && downloadRetried && id == original && child_count("Jobs") == 1 &&
+                    QFileInfo(job["log"].toString()).fileName() == "solve.log" &&
+                    QFileInfo(job["csv"].toString()).isFile() && QFileInfo(job["exodus"].toString()).isFile() &&
+                    get("caeResults")->isEnabled(), "complete download and original id");
         if (reconnectLog)
           check(restored && original == id && child_count("Jobs") == 1,
                 "running snapshot and same job id");
@@ -23895,6 +23984,12 @@ $EndElements
         button("caeBack");
         button("caeClose");
         bridge();
+        if (offlineJob) {
+          qInfo() << "E06BL PASS real queue" << id << "live samples" << samples.size()
+                  << "24 increments, offline reload, retry, interrupted download and MCP";
+          qInfo("cae_ui_e06_offline_monitor PASS");
+          return;
+        }
         if (reconnectLog) {
           qInfo() << "E06BK PASS real queue" << id << "live samples" << samples.size()
                   << "12 increments, 3 steps, same job after detach, rolling window, MCP";

@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06BL · 断网期间保留作业进度与恢复下载 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06BL</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06BL · 断网期间保留作业进度与恢复下载</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06BL.mp4", "sha256": "81bda7cba4ef673b982882ea40e32d76f3ba043d4c408cd5aba85b275284aee0", "groups": [{"id": "offline_monitor", "title": "断网保留进度与恢复下载", "start": 0.0}], "rows": [{"id": "E06BL-01", "group": "offline_monitor", "title": "三步各两秒，开启连续求解和按步切换载荷", "start": 0.0, "end": 3.45}, {"id": "E06BL-02", "group": "offline_monitor", "title": "在第一步创建全分量压力，选择右端面", "start": 3.45, "end": 8.4}, {"id": "E06BL-03", "group": "offline_monitor", "title": "总力设为一百牛，选择步时间幅值 Ramp", "start": 8.4, "end": 10.8}, {"id": "E06BL-04", "group": "offline_monitor", "title": "从第二步停用压力，核对第三步也已停用", "start": 10.8, "end": 13.35}, {"id": "E06BL-05", "group": "offline_monitor", "title": "恢复传递，检查压力跨三步连续生效", "start": 13.35, "end": 15.75}, {"id": "E06BL-06", "group": "offline_monitor", "title": "再次停用，保留第一步的端面压力", "start": 15.75, "end": 18.15}, {"id": "E06BL-07", "group": "offline_monitor", "title": "在第二步选择节点七，创建集中力", "start": 18.15, "end": 23.4}, {"id": "E06BL-08", "group": "offline_monitor", "title": "三个分量为一百二十、负二十和三十牛", "start": 23.4, "end": 25.9}, {"id": "E06BL-09", "group": "offline_monitor", "title": "从第三步开始卸去集中力", "start": 25.9, "end": 28.3}, {"id": "E06BL-10", "group": "offline_monitor", "title": "回到第二步，创建绕 Z 轴的力矩", "start": 28.3, "end": 33.15}, {"id": "E06BL-11", "group": "offline_monitor", "title": "选节点七和五，施加零点五牛米的变幅力偶", "start": 33.15, "end": 35.7}, {"id": "E06BL-12", "group": "offline_monitor", "title": "第三步卸去力矩，检查三种载荷的状态", "start": 35.7, "end": 38.4}, {"id": "E06BL-13", "group": "offline_monitor", "title": "保存并重开，复查三步载荷和时间窗口", "start": 38.4, "end": 43.05}, {"id": "E06BL-14", "group": "offline_monitor", "title": "创建完整分析作业，指定求解程序", "start": 43.05, "end": 45.45}, {"id": "E06BL-15", "group": "offline_monitor", "title": "选择 LIMS 队列，检查远端求解服务", "start": 45.45, "end": 48.8}, {"id": "E06BL-16", "group": "offline_monitor", "title": "提交三步作业，查看队列分配的作业编号", "start": 48.8, "end": 53.55}, {"id": "E06BL-17", "group": "offline_monitor", "title": "求解中实时刷新，日志页标明最近两千行", "start": 53.55, "end": 76.6}, {"id": "E06BL-18", "group": "offline_monitor", "title": "中断本次作业的网络连接，等待三次查询失败", "start": 76.6, "end": 79.0}, {"id": "E06BL-19", "group": "offline_monitor", "title": "离线查看最后进度，连接故障与求解错误分开", "start": 79.0, "end": 81.5}, {"id": "E06BL-20", "group": "offline_monitor", "title": "保持断网，保存并重开工程", "start": 81.5, "end": 83.9}, {"id": "E06BL-21", "group": "offline_monitor", "title": "核对重开的增量，再次尝试连接", "start": 83.9, "end": 86.3}, {"id": "E06BL-22", "group": "offline_monitor", "title": "网络恢复，按原编号重新连接", "start": 86.3, "end": 88.7}, {"id": "E06BL-23", "group": "offline_monitor", "title": "在线补齐断网期间的增量，作业编号不变", "start": 88.7, "end": 119.25}, {"id": "E06BL-24", "group": "offline_monitor", "title": "下载最终日志时断线，已下载的部分结果不可打开", "start": 119.25, "end": 121.65}, {"id": "E06BL-25", "group": "offline_monitor", "title": "重新获取同一作业的结果，核对文件完整性", "start": 121.65, "end": 124.05}, {"id": "E06BL-26", "group": "offline_monitor", "title": "结果下载完成，核对第三步末尾总时间六秒", "start": 124.05, "end": 127.5}, {"id": "E06BL-27", "group": "offline_monitor", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 127.5, "end": 132.8}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "eea3800197120b25b0d6bf28ff283967b63bcfa46296a058ff4aba6aae5a561f", "cues": [[0.1, 2.04, "每步两秒，连续求解"], [3.55, 4.81, "选择右端面"], [8.5, 10.11, "压力按幅值变化"], [10.9, 12.18, "从第二步停用"], [13.45, 14.88, "恢复载荷传递"], [15.85, 17.35, "只保留首步压力"], [18.25, 19.59, "在节点七加载"], [23.5, 24.83, "填写三个分量"], [26.0, 27.17, "第三步卸载"], [28.4, 30.01, "绕竖轴施加力矩"], [33.25, 34.6, "选择力偶节点"], [35.8, 37.22, "检查载荷状态"], [38.5, 39.89, "重开工程复查"], [43.15, 44.54, "创建分析作业"], [45.55, 46.92, "检查远端服务"], [48.9, 50.47, "提交并查看编号"], [53.65, 55.41, "实时显示最新进度"], [76.7, 78.12, "中断查询连接"], [79.1, 80.44, "查看离线记录"], [81.6, 83.18, "保存并重开工程"], [84.0, 85.51, "断网中再次尝试"], [86.4, 88.7, "网络恢复，按原编号重连"], [88.8, 90.26, "补齐缺失的增量"], [119.35, 120.73, "日志下载中断"], [121.75, 123.43, "按原编号恢复下载"], [124.15, 125.69, "核对总时间六秒"], [127.6, 129.26, "核对远端作业编号"]], "supporting": {}}}, docs={"offline_monitor": "<h1 id=\"e06bl--断网期间保留作业进度与恢复下载\">E06BL · 断网期间保留作业进度与恢复下载<\/h1>\n<p><a href=\"index.html\">实录与定位<\/a> · <a href=\"checks.txt\">自测输出<\/a> · <a href=\"relay.json\">代理记录<\/a> · <a href=\"solver.txt\">求解摘要<\/a> · <a href=\"model.i\">输入文件<\/a> · <a href=\"bar.msh\">网格<\/a> · <a href=\"history.csv\">时程<\/a><\/p>\n<h2 id=\"复测方式\">复测方式<\/h2>\n<p>在作业模块选择 LIMS，检查服务后提交 Balance。三步依次施加压力、改用集中力和力矩、卸载。每步 2 秒，增量为 0.25 秒。以下测试通过本地回环代理连接真实 LIMS 和 hc_moose-opt。故障只作用于这次作业的客户端连接，未修改 LIMS、求解节点或系统网络配置。<\/p>\n<table>\n<thead>\n<tr>\n<th>操作<\/th>\n<th>现场核对<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>在第二步中断查询连接<\/td>\n<td>状态轮询连续失败三次后显示断开，进度表保留到求解器第 9 个增量。下方标明“上次记录”，断线原因不会计入求解器错误。<\/td>\n<\/tr>\n<tr>\n<td>断网中保存并重开工程<\/td>\n<td>提交按钮不可用。打开监控仍能读取相同的历史行和编号。再次连接失败，原记录仍在。<\/td>\n<\/tr>\n<tr>\n<td>恢复网络，点“重新连接”<\/td>\n<td>历史补齐后进度已到第 11 个增量。比对从初始状态开始的每行总时间、步内增量和步时间。<\/td>\n<\/tr>\n<tr>\n<td>中断最终日志下载<\/td>\n<td>代理只发送该文件前半部分。此时“结果”按钮不可用，仍可查看到第 24 个增量的记录。提示标明 solve.log 和传输中断原因，本地原文件保持不变。<\/td>\n<\/tr>\n<tr>\n<td>再次点“重新连接”<\/td>\n<td>同一编号重新取得结果。进度表共 25 行，最后一行第三步第八个增量，步时间 2 秒，总时间 6 秒。独立 MCP 查询 Jobs 读回相同编号。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"如何核实\">如何核实<\/h2>\n<p>真实作业 job_20261229_160607_keb16j 只提交一次。查询中断持续约 8.24 秒，代理丢弃 8 个请求，包含网络层重试。最终日志共 7,451 行。重新下载后将 solve.log、场文件和 CSV 与服务端逐字节比较，另核对输入、网格的 SHA-256 及 25 行时程。左端反力按各分量绝对误差小于 0.001 N 判断，2 秒应为 (100, 0, 0)，4 秒为 (−120, 20, −30)，6 秒为 (0, 0, 0)。<\/p>\n<p>首次试跑发现服务器已返回 HTTP 200 但传输随后中断，旧提示只显示状态码。现在先写临时文件，传输和清单大小校验通过后再替换目标。复跑在独立测试目录放入一份已知内容的 solve.log，检查失败时旧内容完整保留，成功后替换为实际日志。<\/p>\n<p>离线记录包含已移出窗口的进度和诊断，以及最近 2,000 行日志。重新连接并获得当前数据前不把旧记录标为实时。定向 CTest 另验编号不符、记录截断、空响应、缩步重试及警告恢复。<\/p>\n<p>对照 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm\">Abaqus/CAE 作业监控<\/a> 中关闭模型数据库后作业仍继续和监控信息更新的行为。离线缓存及远端重新下载属于 LIMS 扩展。此次在 macOS 的同一桌面进程中保存并重开工程。未覆盖系统断电、客户端崩溃、服务重启、Windows 与 Abaqus 双端签收。<\/p>\n<h2 id=\"重跑\">重跑<\/h2>\n<p>在仓库根目录构建后执行。第二条命令使用本机 8200 端口的 LIMS，会创建一个远端作业。测试代理仅在当前用例运行期间有效。<\/p>\n<pre class=\"bash\"><code>ctest --test-dir build -R &#39;^gmp_native_input$&#39; --output-on-failure\nGMP_PART_RECORD=1 python3 tests/e06_offline_monitor.py &quot;$(mktemp -d)/tour&quot;<\/code><\/pre>\n<p>Windows 自动巡览依赖本机编译时的 tests/fixtures/cae/bar.msh。请用保留同版源码的本机编译目录，将 gmp_ise.exe、gmp_mcp.exe 与运行依赖置于仓库的 build 目录。在仓库根目录用 PowerShell 执行以下命令。不要在生产队列注入故障。<\/p>\n<pre class=\"powershell\"><code>$dest = Join-Path $env:TEMP (&quot;gmp-offline-&quot; + [guid]::NewGuid().ToString())\npy -3 .\\tests\\e06_offline_monitor.py $dest\nif ($LASTEXITCODE -ne 0) { throw &quot;请保留 $dest 中的日志与失败截图&quot; }\nGet-Content (Join-Path $dest &quot;relay.json&quot;)<\/code><\/pre>\n<p>GitHub 免安装版单独复查。使用测试服务和等价算例，在作业管理器检查断开后结果入口、保存重开、重新连接与作业编号。只在隔离的测试代理上中断查询或文件传输。如果只能手动点“断开监控”，请记录为手动断开，不能替代本项的网络与下载故障测试。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

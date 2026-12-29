@@ -35,11 +35,26 @@ class CaeRemoteJob final : public QObject {
   Report report;
   int errors = 0;
   bool done = false, cancelling = false, fetchingLog = false;
+  bool cached = false;
 
   void finish(QString state, QString reason = {}) {
     if (done)
       return;
     done = true;
+    if (state == "Disconnected") {
+      files["state"] = QString();
+      // On a second outage before any reply, keep the original saved file.
+      if (!cached && !files.contains("log") && !stream.visible().isEmpty()) {
+        const auto path = stream.saveMonitor(folder, id);
+        if (path.isEmpty())
+          reason += " · 无法保存监控记录";
+        else
+          files["log"] = path;
+      }
+    } else if (!files.contains("log")) {
+      // Never promote a cached monitoring window to a final solver log.
+      files["log"] = QString();
+    }
     files["status"] = state;
     files["reason"] = reason;
     report(files, true);
@@ -56,7 +71,7 @@ class CaeRemoteJob final : public QObject {
     }
     const auto &file = pending.first();
     client.download_job_file(id, file.path,
-                             folder.filePath(QFileInfo(file.path).fileName()));
+                             folder.filePath(QFileInfo(file.path).fileName()), file.size);
   }
 
 public:
@@ -80,11 +95,13 @@ public:
   QString liveLog() const { return stream.visible(); }
   QString progressLog() const { return stream.records(); }
   QString logStatus() const { return syncMessage; }
+  bool usingCache() const { return cached; }
   quint64 logRevision() const { return revision; }
   CaeRemoteJob(QObject *parent, const QVariantMap &p, Report onChange)
       : QObject(parent),
         folder(QFileInfo(p.value("input").toString()).absoluteDir()),
         id(p.value("job_id").toString()), report(std::move(onChange)) {
+    cached = stream.loadMonitor(p.value("log").toString(), id);
     client.set_base_url(p.value("server").toString());
     snapshots.set_base_url(p.value("server").toString());
     connect(&snapshots, &SimClient::job_file_downloaded, this,
@@ -93,6 +110,7 @@ public:
               if (done || !finalState.isEmpty())
                 return;
               if (ok && stream.restore(dest)) {
+                cached = false;
                 syncMessage = "历史已补齐";
                 retrySnapshot.invalidate();
               } else {
@@ -132,8 +150,17 @@ public:
                 syncMessage = "日志更新失败";
                 return;
               }
-              if (stream.accept(std::move(log))) {
-                if (syncMessage != "历史已补齐")
+              // Never splice a new connection into a stale window. If the
+              // tail is full, require a new snapshot before resuming.
+              monitor::LogStream fresh;
+              if (!(cached && log.trimmed().isEmpty()) &&
+                  (cached ? fresh : stream).accept(std::move(log))) {
+                if (cached) {
+                  stream = std::move(fresh);
+                  cached = false;
+                  syncMessage = "历史已补齐";
+                  ++revision;
+                } else if (syncMessage != "历史已补齐")
                   syncMessage.clear();
                 return;
               }

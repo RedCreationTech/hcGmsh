@@ -182,6 +182,7 @@
 | A176 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) · [接触重试](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-cntrunninganl.htm) | 从作业管理器打开监控，多步编号与步时间、同一增量的多次尝试、续算。 | [E06BI](p0-e06bi/verification.md) 已验四步日志回放，实机与实时队列待验 |
 | A177 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 文件标签内前后查找、区分大小写、错误和警告提示、运行中进度。 | [E06BJ](p0-e06bj/verification.md) 已验长日志与 LIMS 三步实算，双端待验 |
 | A178 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 下方日志移动时保留上方进度，重新打开监控后核对原作业。 | [E06BK](p0-e06bk/verification.md) 已验 LIMS 滚动与手动重连，双端与多监控待验 |
+| A179 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 监控中断与求解状态分离，关闭模型后服务端继续运行。 | [E06BL](p0-e06bl/verification.md) 已验 LIMS 离线缓存与中断下载恢复，双端、服务重启待验 |
 
 ## 后续核验范围
 

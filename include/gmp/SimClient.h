@@ -59,8 +59,9 @@ class SimClient : public QObject {
   // 取消任务（202/404/409 透传）。
   void cancel_job(const QString& job_id);
   // 下载作业工作区单文件（运行中为实时快照，不做 sha256 校验）。
+  // 已有清单时先核对大小，再原子替换本地文件。
   void download_job_file(const QString& job_id, const QString& file_path,
-                         const QString& dest_path);
+                         const QString& dest_path, qint64 expected_size = -1);
 
   // ---- TASK-E2E-12：制品包 ----
   void fetch_bundles();

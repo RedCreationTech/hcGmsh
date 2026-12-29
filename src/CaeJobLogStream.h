@@ -1,5 +1,7 @@
 #pragma once
 #include <QFile>
+#include <QDir>
+#include <QSaveFile>
 #include <QRegularExpression>
 #include <QStringList>
 #include <utility>
@@ -37,12 +39,56 @@ public:
   QString visible() const { return window.join('\n'); }
   QString records() const { return prefix + visible(); }
 
+  // A local monitor snapshot is not a solver log. Bind it to this job,
+  // keep the raw window separate from the compact history, and reject torn
+  // files before replacing the last known progress.
+  QString saveMonitor(const QDir &folder, const QString &id) const {
+    static const QRegularExpression safeId("^[A-Za-z0-9_-]{1,120}$");
+    if (!safeId.match(id).hasMatch() || window.isEmpty() || visible().isEmpty())
+      return {};
+    const auto path = folder.filePath("gmp-monitor-" + id + ".log");
+    QSaveFile file(path);
+    const auto history = prefix.toUtf8(), tail = visible().toUtf8();
+    const auto header = "GMP-ISE monitor " + id.toUtf8() + "\n" +
+                        QByteArray::number(history.size()) + " " + QByteArray::number(tail.size()) + "\n";
+    if (!file.open(QIODevice::WriteOnly) || file.write(header) != header.size() ||
+        file.write(history) != history.size() || file.write(tail) != tail.size() || !file.commit())
+      return {};
+    return path;
+  }
+
+  bool loadMonitor(const QString &path, const QString &id) {
+    QFile file(path);
+    if (path.isEmpty() || id.isEmpty() || !file.open(QIODevice::ReadOnly) ||
+        file.readLine(256) != "GMP-ISE monitor " + id.toUtf8() + "\n")
+      return false;
+    const auto sizes = file.readLine(64).trimmed().split(' ');
+    if (sizes.size() != 2)
+      return false;
+    bool ok = false;
+    const auto n = sizes[0].toLongLong(&ok);
+    const auto m = sizes[1].toLongLong();
+    if (!ok || n < 0 || m <= 0 || file.size() - file.pos() - n != m)
+      return false;
+    const auto history = file.read(n), tail = file.read(m);
+    if (history.size() != n || tail.size() != m)
+      return false;
+    const auto lines = QString::fromUtf8(tail).split('\n');
+    if (lines.size() > limit)
+      return false;
+    prefix = QString::fromUtf8(history);
+    window = lines;
+    return true;
+  }
+
   // Commit only a verifiable overlap. A reply may end midway through a line
   // even though the service always adds a trailing newline.
   bool accept(QString reply) {
     auto text = cleanLog(std::move(reply));
     if (text.endsWith('\n'))
       text.chop(1);
+    if (text.isEmpty() && !window.isEmpty())
+      return false;
     auto lines = text.split('\n');
     if (lines.size() < limit) {
       prefix.clear();

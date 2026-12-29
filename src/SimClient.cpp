@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -410,10 +411,10 @@ void SimClient::cancel_job(const QString& job_id) {
 
 void SimClient::download_job_file(const QString& job_id,
                                   const QString& file_path,
-                                  const QString& dest_path) {
+                                  const QString& dest_path, qint64 expected_size) {
   QDir().mkpath(QFileInfo(dest_path).absolutePath());
-  auto* out = new QFile(dest_path, this);
-  if (!out->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+  auto* out = new QSaveFile(dest_path, this);
+  if (!out->open(QIODevice::WriteOnly)) {
     delete out;
     emit job_file_downloaded(false, dest_path, file_path,
                              "无法写入本地缓存: " + dest_path);
@@ -427,25 +428,27 @@ void SimClient::download_job_file(const QString& job_id,
   connect(reply, &QNetworkReply::readyRead, this,
           [reply, out]() { out->write(reply->readAll()); });
   connect(reply, &QNetworkReply::finished, this,
-          [this, reply, out, dest_path, file_path]() {
-            const bool written = out->flush() && out->error() == QFileDevice::NoError;
-            out->close();
+          [this, reply, out, dest_path, file_path, expected_size]() {
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            QString error;
+            if (status == 0)
+              error = "网络错误（LIMS Facade 不可达？）: " + reply->errorString();
+            else if (status != 200)
+              error = QString("下载失败 (HTTP %1)").arg(status);
+            else if (out->error() != QFileDevice::NoError)
+              error = "无法写入本地缓存";
+            else if (reply->error() != QNetworkReply::NoError)
+              error = "传输中断，请重新获取";
+            else if (expected_size >= 0 && out->size() != expected_size)
+              error = QString("文件大小不一致，收到 %1 / %2 字节，请重新获取")
+                          .arg(out->size()).arg(expected_size);
+            else if (!out->commit())
+              error = "无法保存本地缓存";
+            // QSaveFile discards the staging file if commit was skipped.
             delete out;
-            const int status =
-                reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
-                    .toInt();
-            if (!written || reply->error() != QNetworkReply::NoError || status < 200 ||
-                status >= 300) {
-              QFile::remove(dest_path);
-              emit job_file_downloaded(
-                  false, dest_path, file_path,
-                  !written ? QStringLiteral("无法写入本地缓存") : status == 0
-                      ? "网络错误（LIMS Facade 不可达？）: " +
-                            reply->errorString()
-                      : QString("下载失败 (HTTP %1)").arg(status));
-            } else {
-              emit job_file_downloaded(true, dest_path, file_path, QString());
-            }
+            if (!error.isEmpty())
+              error = QFileInfo(file_path).fileName() + " · " + error;
+            emit job_file_downloaded(error.isEmpty(), dest_path, file_path, error);
             reply->deleteLater();
           });
 }

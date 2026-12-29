@@ -5373,7 +5373,9 @@ class CaeWorkspace : public QObject {
             QDateTime::fromString(d["start_time"].toString(), Qt::ISODate);
         d["duration"] =
             QString::number(start.secsTo(QDateTime::currentDateTime())) + "s";
-        if (d["log"].toString().isEmpty()) {
+        if (d["status"] == "Disconnected") {
+          d.remove("duration");
+        } else if (d["log"].toString().isEmpty()) {
           QFile file(QFileInfo(d["input"].toString())
                          .absoluteDir()
                          .filePath("run.log"));
@@ -5582,8 +5584,11 @@ class CaeWorkspace : public QObject {
       prev->setEnabled(view->page() > 0);
       next->setEnabled(view->page() + 1 < view->pageCount());
       pageLabel->setText(paged ? QString("%1 / %2").arg(view->page() + 1).arg(view->pageCount())
-                         : view == log && running == name && remote
-                             ? ("实时 · 最近 2000 行 " + remote->logStatus()).trimmed() : "");
+                         : view != log ? ""
+                         : running == name && remote
+                             ? (remote->usingCache() ? QString("正在重连 · 上次记录")
+                                                     : ("实时 · 最近 2000 行 " + remote->logStatus()).trimmed())
+                         : p["status"] == "Disconnected" ? "已断开 · 上次记录" : "");
     };
     auto findText = [=](bool back) {
       auto view = active();
@@ -5651,7 +5656,16 @@ class CaeWorkspace : public QObject {
                         d["duration"].toString(), d["reason"].toString()));
       QString text;
       if (!live && state != "Waiting") {
-        text = log->load(d["log"].toString());
+        if (state == "Disconnected") {
+          gmp::monitor::LogStream saved;
+          if (saved.loadMonitor(d["log"].toString(), d["job_id"].toString())) {
+            log->setPlainText(saved.visible());
+            log->moveCursor(QTextCursor::End);
+            text = saved.records();
+          } else
+            log->setPlainText("暂无可核实的监控记录，请按原编号重新连接");
+        } else
+          text = log->load(d["log"].toString());
         updatePage();
       } else {
         text = state == "Waiting" ? QString("输入快照已就绪，尚未启动求解。")
@@ -5673,7 +5687,7 @@ class CaeWorkspace : public QObject {
       }
       progress->setRowCount(0);
       QStringList err, warn;
-      if (!d["reason"].toString().isEmpty())
+      if (!d["reason"].toString().isEmpty() && state != "Disconnected" && !(live && remote))
         err << d["reason"].toString();
       for (auto s : text.split('\n')) {
         if (s.contains("error", Qt::CaseInsensitive) ||

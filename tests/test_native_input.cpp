@@ -107,6 +107,20 @@ int main(int argc, char** argv) {
     CHECK(recovered.size() == 4 && recovered[2].attempt == "2" &&
           recovered[3].step == "2" && recovered[3].increment == "2");
     CHECK(stream.accept("Time Step 0, time = 0\n") && !stream.records().contains("WARNING"));
+    const auto saved = stream.saveMonitor(QDir(logs.path()), "job_AB-123");
+    CHECK(!saved.isEmpty());
+    monitor::LogStream offline;
+    CHECK(offline.loadMonitor(saved, "job_AB-123") && offline.records() == stream.records());
+    CHECK(!offline.loadMonitor(saved, "job_other") && !offline.accept(QString()));
+    CHECK(stream.saveMonitor(QDir(logs.path()), "../other").isEmpty());
+    CHECK(stream.restore(full.fileName()));
+    CHECK(stream.saveMonitor(QDir(logs.path()), "job_AB-123") == saved);
+    CHECK(offline.loadMonitor(saved, "job_AB-123") && offline.visible() == stream.visible() &&
+          offline.records() == stream.records() && !offline.visible().contains("WARNING"));
+    CHECK(monitor::Progress(snapshot).parse(offline.records())[2].attempt == "2");
+    CHECK(QFile::resize(saved, QFileInfo(saved).size() - 1));
+    CHECK(!offline.loadMonitor(saved, "job_AB-123") && offline.records() == stream.records());
+    qInfo("E06BL PASS offline progress, cutback and diagnostics, stale job, unsafe name, torn cache");
     qInfo("E06BK PASS rolling cutback 1U/2, partial line, repeated reply, missing snapshot, gap restore, reset");
     qInfo("E06BI PASS boundaries, cutback, resumed and missing history, invalid snapshot, steady log");
   }

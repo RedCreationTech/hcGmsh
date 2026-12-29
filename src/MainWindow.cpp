@@ -22595,6 +22595,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e06_live_progress", [this, dir] { run_cae_contract(dir, 154); }, this});
     steps.append({"cae_ui_e06_log_reconnect", [this, dir] { run_cae_contract(dir, 155); }, this});
   }
+  if (!qEnvironmentVariableIsEmpty("GMP_E06_OUTAGE"))
+    steps.append({"cae_ui_e06_offline_monitor", [this, dir] { run_cae_contract(dir, 156); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MESH_SOLVER"))
     steps.append({"cae_ui_e06_mesh_checkpoint", [this, dir] { run_cae_contract(dir, 107); }, this});
     steps.append({"cae_ui_e06_repeat_checkpoint", [this, dir] { run_cae_contract(dir, 149); }, this});
