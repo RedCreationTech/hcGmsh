@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bn/E06BN.mp4">E06BN　并排监控两份队列作业</a><small><a href="p0-e06bn/index.html" aria-label="E06BN 分章播放">分章播放</a></small></span><span><a href="p0-e06bm/E06BM.mp4">E06BM　客户端异常退出后找回未保存的作业</a><small><a href="p0-e06bm/index.html" aria-label="E06BM 分章播放">分章播放</a></small></span><span><a href="p0-e06bl/E06BL.mp4">E06BL　断网期间保留作业进度与恢复下载</a><small><a href="p0-e06bl/index.html" aria-label="E06BL 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e06bo/E06BO.mp4">E06BO　多份作业排期与独立终止</a><small><a href="p0-e06bo/index.html" aria-label="E06BO 分章播放">分章播放</a></small></span><span><a href="p0-e06bn/E06BN.mp4">E06BN　并排监控两份队列作业</a><small><a href="p0-e06bn/index.html" aria-label="E06BN 分章播放">分章播放</a></small></span><span><a href="p0-e06bm/E06BM.mp4">E06BM　客户端异常退出后找回未保存的作业</a><small><a href="p0-e06bm/index.html" aria-label="E06BM 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 262 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06bn/index.html">E06 作业与结果 · 66 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 952 行本机通过、待双端复核和签收。E01 手册按操作整理了 256 项复测。
+E02～E07 共 263 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05be/index.html">E05 分析与载荷 · 57 批</a><a href="p0-e06bo/index.html">E06 作业与结果 · 67 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 959 行本机通过、待双端复核和签收。E01 手册按操作整理了 257 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1344,6 +1344,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e06bn/verification.md">E06BN 复测</a> · <a href="p0-e06bn/index.html#E06BN-01">00:00.00～02:58.80</a></td>
 <td>Windows 和 Abaqus 各提交两份不同增量的测试作业，从作业管理器选中各行并打开监控。并排核对窗口标题、步号和增量。关闭其中一个再重开，检查另一个窗口和管理器的状态。Windows 另验 LIMS 断开与重连，分别核对 24 和 6 个增量。关闭管理器并在两份日志分别查找末行，确认查找选区互不影响。</td>
 </tr>
+<tr>
+<td>257</td>
+<td><a href="p0-e06bo/verification.md">E06BO 复测</a> · <a href="p0-e06bo/index.html#E06BO-01">00:00.00～02:17.45</a></td>
+<td>分别记录 Windows 和 Abaqus 的提交时间选项、平台和队列配置。若不支持 Wait 或 At，记录禁用条件。用测试作业分别在管理器和监控中选择终止，先拒绝再确认，仅选中项应终止。Windows 另按实录验证三份 LIMS 本机排期、两份编号和最后一份结果，重开后比对 MCP。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1360,7 +1365,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～256 逐行复制</td>
+<td>01～257 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2168,7 +2173,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e06bm/E06BM.mp4">整片播放</a>　<a href="p0-e06bm/timeline.json">时间索引</a></small></article><article><span>E06BN</span><h2>并排监控两份队列作业</h2>
         <small>2 章　·　34 段　·　约 02:59</small>
         <p>保留第一份监控，修改增量后再提交。单独断开、重连和关闭一个窗口，核对两份作业的编号、进度、结果与 MCP。</p><a href="p0-e06bn/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e06bn/E06BN.mp4">整片播放</a>　<a href="p0-e06bn/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e06bn/E06BN.mp4">整片播放</a>　<a href="p0-e06bn/timeline.json">时间索引</a></small></article><article><span>E06BO</span><h2>多份作业排期与独立终止</h2>
+        <small>1 章　·　28 段　·　约 02:17</small>
+        <p>分别按等待时长和指定时刻提交。取消一份等待，再终止一份正在计算的作业，复查第三份结果与 MCP 记录。</p><a href="p0-e06bo/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e06bo/E06BO.mp4">整片播放</a>　<a href="p0-e06bo/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3397,6 +3405,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>同一模型并排查看两份 LIMS 队列作业，单独断开、重连和关闭一个监控窗口。比较各自的步号、增量和结果。</td>
 </tr>
 <tr>
+<td>E06</td>
+<td><a href="p0-e06bo/index.html">E06BO 实录</a> · <a href="p0-e06bo/verification.md">复测</a></td>
+<td>三份作业分别排期，在管理器取消等待，在监控窗口终止运行。第三份继续求解，重开后用 MCP 比对编号与终态。</td>
+</tr>
+<tr>
 <td>E05</td>
 <td><a href="p0-e05q/index.html">E05Q 实录</a> · <a href="p0-e05q/verification.md">复测</a> · <a href="p0-e05q/balance.txt">平衡</a></td>
 <td>三步连续求解。端面压力、变幅集中力和力偶、完全卸载。138 上单进程核对七帧节点力、支座反力和力矩。重开与 MCP 回读通过。</td>
@@ -3669,7 +3682,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E06</td>
-<td>真实 ODB 读取及多步帧切换、超长单行及大日志扫描性能、服务重启后的日志补齐、多作业终止与延迟提交、MOOSE 整片缺失、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
+<td>真实 ODB 读取及多步帧切换、超长单行及大日志扫描性能、服务重启后的日志补齐、同刻到期和服务端持久排期、MOOSE 整片缺失、跨节点并行、其他版本布局、非线性历史变量和大检查点性能、队列续算、Explicit 恢复与 Restart 实机对照、材料方向的真实库及其他单元对照、壳与铺层 SORIENT、积分点场值、截面点包络的真实库与并列值、派生量、复数及密集标签、真实铺层名称与异构截面联动、同类别内逐单元缺样、连续壳及复合实体双面、真实壳截面点节点外推、膜及翘曲和非流形壳特征边界、各绘图状态共用特征角、超大模型探查性能、单元面探查、原始与变换坐标系读数、包络与复数探查、标注样式、报告格式和路径报告、真实库缺项及不同单元对照、复数张量的重根方向和包络双端复核、真实 ODB 工程剪切和局部方向复核、节点预定义方向的 ODB 内嵌四元数直读、超出 E06AE 范围的参数语法和输入文件、复数随动、刚体变换的多轴叠加与非 U 变形、曲线轴的极点与球心规则、曲线轴随动及壳面投影、角度变换的随动与奇点规则、其他距离场、视口拾取在遮挡和多屏缩放下的双端容差、坐标系写回、Windows 关闭真实 ODB 后文件占用、真实 ODB 显示组和大库性能复测、混合拓扑共享节点与空集行为、结果值筛选的真实复数 ODB、谐波动画复杂分区与大库性能、近重根包络、壳及截面点、方向退化、随动轴参考点隐藏的实机对照、不同缩放下俯视重合点的选择容差、曲线轴单元矢量的真实库双端对照、单元材料局部矢量及复数合量相位规则、复杂平均分区、混合对象反转与历史行为的双端核对、表面选择、重叠指派与复合铺层筛选、分组样式、模型库与结果库混合联动、部分失效的已保存组、被遮挡和隐藏成员的高亮、表面拾取、复杂遮挡下的候选消歧与框选边界、符号标签密集遮挡及限值与图例双端差异、叠加层边线分类与标签法向、跨库叠图</td>
 <td>有许可的 ODB、同网格完整与恢复两套实算输出逐帧对照、双端绘图状态及偏移方向对照</td>
 </tr>
 <tr>
@@ -4777,6 +4790,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>可同时显示多个作业监控窗口，管理器持续更新状态。</td>
 <td><a href="p0-e06bn/verification.md">E06BN</a> 已验同一模型两份队列作业和独立窗口，双端待验</td>
 </tr>
+<tr>
+<td>A182</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobeditorsubmittime.htm">提交时间</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anajobmankillbtn.htm">终止作业</a></td>
+<td>按平台和队列配置检查 Wait 与 At，管理器或监控终止时核对所选作业并确认。</td>
+<td><a href="p0-e06bo/verification.md">E06BO</a> 已验 LIMS 本机排期与独立终止，秒级输入属扩展，双端待验</td>
+</tr>
 </tbody>
 </table>
 <h2 id="后续核验范围">后续核验范围</h2>
@@ -4856,7 +4875,8 @@ python3 -B tools/verify_cae_narration.py</code></pre>
 </tr>
 </tbody>
 </table>
-<p>历史单稿 E02K 保持原样，去重时计入历史回执。后续草图视频追加到 02 主稿。专题 05 的首批追加示例为原有 41 P，新增 E05AP～E05BE 共 16 个文件，预期追加为 P42～P57。实际进度以创作中心和系列回查为准。</p>
+<p><a href="https://www.bilibili.com/video/BV1Cp2NzREo8/?p=11">E02K 大批量草图自动约束</a> 已并入专题 02 的 P11。原 P1～P10 的 CID 和顺序保持不变。确认 P11 公开可播放后，已按用户要求删除单稿 <code>BV1M72NzFEMP</code>。保留本地成片与退役回执，视频清单指向主稿 P11。后续草图视频从主稿最新末尾继续追加。</p>
+<p>专题 05 的首批追加示例为原有 41 P，新增 E05AP～E05BE 共 16 个文件，预期追加为 P42～P57。实际进度以创作中心和系列回查为准。</p>
 <h3 id="视频范围">视频范围</h3>
 <table>
 <thead>

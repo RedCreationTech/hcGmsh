@@ -1,0 +1,66 @@
+[
+  {
+    "job_id": "job_20261229_170331_65z5w5",
+    "state": "canceled",
+    "started_at": "2026-12-29T09:03:34Z",
+    "solver_finished_at": "2026-12-29T09:03:45Z",
+    "finished_at": "2026-12-29T09:03:45Z",
+    "name": "RunStop",
+    "due_ms": 1798535011000,
+    "dispatch_ms": 1798535011075,
+    "delay_ms": 75,
+    "input_sha256": "23a0b79073557ee3273cd73c5fa742c334687881b33f4cdcf7912c39aa544d71",
+    "solver": "hc_moose-opt",
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed"
+  },
+  {
+    "job_id": "job_20261229_170339_jrjir1",
+    "state": "succeeded",
+    "started_at": "2026-12-29T09:03:46Z",
+    "solver_finished_at": "2026-12-29T09:04:20Z",
+    "finished_at": "2026-12-29T09:04:20Z",
+    "name": "Finish",
+    "due_ms": 1798535018928,
+    "dispatch_ms": 1798535019071,
+    "delay_ms": 143,
+    "input_sha256": "23a0b79073557ee3273cd73c5fa742c334687881b33f4cdcf7912c39aa544d71",
+    "solver": "hc_moose-opt",
+    "mesh_sha256": "8b567f564b3c3f7131acd1987e3e3e312fcb0000f3c5ea19f3af92649aa54aed",
+    "reactions_N": [
+      [
+        100.00005333337,
+        7.3329149508083e-07,
+        4.7042649709006e-07
+      ],
+      [
+        -119.99999999998,
+        19.999999999733,
+        -29.999999999912
+      ],
+      [
+        -1.557403088089e-10,
+        3.0254425580817e-10,
+        4.2823007740078e-10
+      ]
+    ],
+    "increments": 12,
+    "logs/solve.log": "cc8d03bdd6e348ed1001a3c94ae0efc3197c189ac0814c07b7b224df0dd6c66d",
+    "input/model_field_exodus.e": "70b33428130ada77fa67915aa48908419a9422dba1b0e9ff12f744f1e0adf07c",
+    "input/model_history_csv.csv": "3d732cd48a67e8d10f639fa1716b318aa70707a989d05b1c2ad74b1b5d4752ff",
+    "steps": [
+      "Time Step 0, time = 0",
+      "Time Step 1, time = 0.5, dt = 0.5",
+      "Time Step 2, time = 1, dt = 0.5",
+      "Time Step 3, time = 1.5, dt = 0.5",
+      "Time Step 4, time = 2, dt = 0.5",
+      "Time Step 5, time = 2.5, dt = 0.5",
+      "Time Step 6, time = 3, dt = 0.5",
+      "Time Step 7, time = 3.5, dt = 0.5",
+      "Time Step 8, time = 4, dt = 0.5",
+      "Time Step 9, time = 4.5, dt = 0.5",
+      "Time Step 10, time = 5, dt = 0.5",
+      "Time Step 11, time = 5.5, dt = 0.5",
+      "Time Step 12, time = 6, dt = 0.5"
+    ]
+  }
+]

@@ -79,7 +79,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool crashSubmit = scenario == 157;
   const bool crashRestore = scenario == 158;
   const bool multiMonitor = scenario == 159;
-  const bool liveJob = multiMonitor || scenario == 154 || reconnectLog || offlineJob || crashSubmit;
+  const bool multiSchedule = scenario == 160;
+  const bool liveJob = multiSchedule || multiMonitor || scenario == 154 || reconnectLog || offlineJob || crashSubmit;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -233,7 +234,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
                               "log_pages", "live_progress", "log_reconnect", "offline_monitor",
-                              "crash_dispatch", "crash_restore", "multi_monitor"}[scenario],
+                              "crash_dispatch", "crash_restore", "multi_monitor", "multi_schedule"}[scenario],
           clip = dir + "/" + stage;
   if (multiMonitor && !qEnvironmentVariableIsEmpty("GMP_E06_REVIEW"))
     clip = dir + "/multi_review";
@@ -267,7 +268,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (multiMonitor ? "E06BN"
+      qInfo().noquote() << (multiSchedule ? "E06BO"
+                          : multiMonitor ? "E06BN"
                           : crashSubmit || crashRestore ? "E06BM"
                           : offlineJob ? "E06BL"
                           : reconnectLog ? "E06BK"
@@ -20019,7 +20021,9 @@ $EndElements
             "schedule guard");
       mark("等待提交，核对快照并在启动前取消");
       select("caeWhen", 1);
-      qobject_cast<QSpinBox *>(get("caeDelay"))->setValue(60);
+      qobject_cast<QSpinBox *>(get("caeDelayMinutes"))->setValue(1);
+      check(qobject_cast<QSpinBox *>(get("caeDelayHours"))->value() == 0 &&
+                !qobject_cast<QSpinBox *>(get("caeDelaySeconds"))->value(), "one minute");
       input("caeExec", dir + "/missing-solver");
       button("caeOK");
       button("caeSubmit");
@@ -20040,7 +20044,10 @@ $EndElements
       mark("短时延迟后启动失败，保留输入和失败记录");
       button("caeBack");
       button("caeEdit");
-      qobject_cast<QSpinBox *>(get("caeDelay"))->setValue(2);
+      qobject_cast<QSpinBox *>(get("caeDelayMinutes"))->setValue(0);
+      button("caeOK");
+      check(message().contains("大于零"), "zero delay");
+      qobject_cast<QSpinBox *>(get("caeDelaySeconds"))->setValue(2);
       button("caeOK");
       button("caeSubmit");
       check(params("Jobs")["status"] == "Waiting", "delay");
@@ -20973,7 +20980,7 @@ $EndElements
     auto until = [&](auto condition, QString why) {
       QElapsedTimer deadline;
       deadline.start();
-      while (!condition() && deadline.elapsed() < (multiMonitor || offlineJob || crashRestore ? 240000 : 90000))
+      while (!condition() && deadline.elapsed() < (multiSchedule || multiMonitor || offlineJob || crashRestore ? 240000 : 90000))
         wait(120);
       check(condition(), why);
     };
@@ -20995,6 +21002,16 @@ $EndElements
                         .toObject()["job_id"]
                         .toString() == params("Jobs")["job_id"].toString(),
             "MCP job");
+      if (multiSchedule) {
+        check(jobs.size() == 3, "MCP schedule count");
+        for (int i = 0; i < 3; ++i) {
+          const auto job = jobs[i].toObject()["params"].toObject();
+          check(job["status"].toString() == (i == 2 ? "Completed" : "Terminated") &&
+                    job["job_id"].toString() == params("Jobs", i)["job_id"].toString() &&
+                    job["scheduled_at"].toString() == params("Jobs", i)["scheduled_at"].toString(),
+                "MCP schedule identity " + QString::number(i));
+        }
+      }
       if (multiMonitor) {
         check(jobs.size() == 2, "MCP job count");
         QSet<QString> actual;
@@ -21220,7 +21237,7 @@ $EndElements
         auto p = edit.params;
         if (k == "Steps") {
           p["type"] = "Transient";
-          p["dt"] = (multiMonitor || offlineJob || crashSubmit) ? "0.25" : reconnectLog ? "0.5" : "1";
+          p["dt"] = (multiMonitor || offlineJob || crashSubmit) ? "0.25" : (multiSchedule || reconnectLog) ? "0.5" : "1";
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
@@ -23984,7 +24001,8 @@ $EndElements
       if (liveJob) {
         mark("选择 LIMS 队列，检查远端求解服务");
         select("caeTarget", 1);
-        input("caeServer", qEnvironmentVariable(crashSubmit ? "GMP_E06_CRASH"
+        input("caeServer", qEnvironmentVariable(multiSchedule ? "GMP_E06_SCHEDULE"
+                                              : crashSubmit ? "GMP_E06_CRASH"
                                               : offlineJob ? "GMP_E06_OUTAGE" : "GMP_E06_LIMS"));
         button("queueCheck");
         until([&] { return get("queueCheck")->isEnabled(); }, "check queue");
@@ -24011,6 +24029,146 @@ $EndElements
           click(multi, {8, multi->height() / 2});
         qobject_cast<QSpinBox *>(get("caeMpiRanks"))->setValue(2);
         wait(1300);
+      }
+      if (multiSchedule) {
+        auto spin = [&](QString key, int value) {
+          qobject_cast<QSpinBox *>(get(key))->setValue(value);
+          wait(280);
+        };
+        auto start = [&](QString name, int index) {
+          button("caeOK");
+          button("caeSubmit");
+          const auto p = params("Jobs", index);
+          check(p["status"] == "Waiting" && p["job_id"].toString().isEmpty() &&
+                    QFileInfo(p["input"].toString()).isFile() &&
+                    panel(name)->findChild<QLabel *>("caeMessage")->text().contains("本机等待"),
+                "wait " + name);
+          tap(panel(name), "caeBack");
+        };
+        auto create = [&](QString name) {
+          button("caeNew");
+          input("caeName", name);
+          button("caeContinue");
+          select("caeTarget", 1);
+          input("caeServer", qEnvironmentVariable("GMP_E06_SCHEDULE"));
+        };
+        auto stop = [&](QString name, bool yes, bool fromManager) {
+          bool seen = false;
+          auto key = get("caeMonitorJob")->window();
+          auto owner = fromManager ? key : panel(name);
+          auto kill = owner->findChild<QPushButton *>("caeKill");
+          check(kill && kill->isEnabled(), "kill disabled " + name);
+          QTimer reply;
+          reply.setSingleShot(true);
+          connect(&reply, &QTimer::timeout, this, [&] {
+            auto prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!prompt)
+              return;
+            seen = prompt->text().startsWith("确定终止 " + name + "？") &&
+                   prompt->defaultButton() == prompt->button(QMessageBox::No) &&
+                   (fromManager ? prompt->text().contains("尚未提交")
+                                : prompt->text().contains(params("Jobs", 1)["job_id"].toString()));
+            prompt->button(seen && yes ? QMessageBox::Yes : QMessageBox::No)->click();
+          });
+          reply.start(recording ? 1400 : 160);
+          click(kill, kill->rect().center());
+          check(seen, "wrong termination confirmation " + name);
+        };
+        mark("设置等待一小时两分三秒，先写入独立快照");
+        select("caeWhen", 1);
+        spin("caeDelayHours", 1);
+        spin("caeDelayMinutes", 2);
+        spin("caeDelaySeconds", 3);
+        start("Balance", 0);
+        check(params("Jobs")["wait_seconds"].toInt() == 3723, "delay units");
+        mark("第二份作业指定本机提交时刻");
+        create("RunStop");
+        select("caeWhen", 2);
+        auto at = qobject_cast<QDateTimeEdit *>(get("caeAt"));
+        at->setDateTime(QDateTime::currentDateTime().addSecs(20));
+        wait(900);
+        start("RunStop", 1);
+        mark("第三份作业等待二十秒，保留前两份排期");
+        create("Finish");
+        select("caeWhen", 1);
+        spin("caeDelayMinutes", 0);
+        spin("caeDelaySeconds", 20);
+        start("Finish", 2);
+        mark("管理器并列显示三份等待记录");
+        check(table()->rowCount() == 3 && text(0, 2) == "Waiting" &&
+                  text(1, 2) == "Waiting" && text(2, 2) == "Waiting" && receipts().empty(),
+              "waiting list");
+        const auto first = params("Jobs");
+        const auto second = params("Jobs", 1);
+        const auto third = params("Jobs", 2);
+        check(first["input"] != second["input"] && first["input"] != third["input"] &&
+                  second["input"] != third["input"], "snapshot collision");
+        cell(0, 0);
+        check(!get("caeSubmit")->isEnabled() && !get("caeWrite")->isEnabled(), "duplicate wait");
+        mark("第一次选择否，三份排期不变");
+        stop("Balance", false, true);
+        check(params("Jobs") == first && params("Jobs", 1) == second &&
+                  params("Jobs", 2) == third, "decline changed jobs");
+        mark("确认取消第一份等待，不向服务器发送请求");
+        stop("Balance", true, true);
+        check(text(0, 2) == "Terminated" && params("Jobs")["job_id"].toString().isEmpty() &&
+                  params("Jobs", 1) == second && params("Jobs", 2) == third,
+              "waiting cancel affected other jobs");
+        mark("等待第二份先提交，第三份仍在本机计时");
+        until([&] { return !params("Jobs", 1)["job_id"].toString().isEmpty(); }, "second submit");
+        check(params("Jobs", 2) == third && !monitor("RunStop"), "due dispatch reopened monitor");
+        const auto a = params("Jobs", 1)["job_id"].toString();
+        cell(1, 0);
+        button("caeMonitorJob");
+        arrange("RunStop", true);
+        mark("第三份按时提交，核对运行和排队编号");
+        until([&] { return params("Jobs", 1)["status"] == "Running" &&
+                           params("Jobs", 2)["state"] == "queued"; }, "running and queued");
+        const auto b = params("Jobs", 2)["job_id"].toString();
+        check(a != b && !b.isEmpty() && receipts().size() == 2, "remote identities");
+        qInfo() << "E06BO jobs" << a << b;
+        for (int index : {1, 2}) {
+          const auto job = params("Jobs", index);
+          auto due = QDateTime::fromString(job["scheduled_at"].toString(), Qt::ISODateWithMs);
+          auto actual = QDateTime::fromString(job["start_time"].toString(), Qt::ISODateWithMs);
+          check(due.isValid() && actual.isValid() && actual >= due, "early dispatch");
+          qInfo() << "E06BO timing" << index << due.toMSecsSinceEpoch() << actual.toMSecsSinceEpoch();
+        }
+        wait(1300);
+        mark("在监控窗口只终止运行中的第二份作业");
+        stop("RunStop", true, false);
+        until([&] { return params("Jobs", 1)["status"] == "Terminated"; }, "remote cancel");
+        check(!panel("RunStop")->findChild<QPushButton *>("caeResults")->isEnabled() &&
+                  params("Jobs", 1)["job_id"] == a && params("Jobs", 2)["job_id"] == b,
+              "cancel mixed results");
+        mark("确认服务器已终止，第三份继续计算");
+        wait(1500);
+        tap(panel("RunStop"), "caeBack");
+        cell(2, 0);
+        button("caeMonitorJob");
+        arrange("Finish", true);
+        until([&] { return params("Jobs", 2)["status"] == "Running"; }, "remaining run");
+        wait(1000);
+        mark("检查第三份结果，十二个增量到六秒");
+        until([&] { return params("Jobs", 2)["status"] == "Completed"; }, "remaining complete");
+        auto final = params("Jobs", 2);
+        check(progress("Finish")->rowCount() == 13 &&
+                  progress("Finish")->item(12, 4)->text().toDouble() == 6 &&
+                  final["job_id"] == b && QFileInfo(final["csv"].toString()).isFile() &&
+                  QFileInfo(final["exodus"].toString()).isFile(), "remaining results");
+        wait(2100);
+        tap(panel("Finish"), "caeBack");
+        mark("两份已终止，一份已完成，保存后重开核对");
+        check(text(0, 2) == "Terminated" && text(1, 2) == "Terminated" && text(2, 2) == "Completed",
+              "final states");
+        wait(1400);
+        button("caeClose");
+        check(save_project(project) && receipts().empty() && load_project(project) &&
+                  params("Jobs", 1)["job_id"] == a && params("Jobs", 2)["job_id"] == b, "reopen");
+        bridge();
+        qInfo() << "E06BO PASS two terminated one completed, timing, isolated snapshots and MCP" << a << b;
+        qInfo("cae_ui_e06_multi_schedule PASS");
+        return;
       }
       button("caeOK");
       if (liveJob) {

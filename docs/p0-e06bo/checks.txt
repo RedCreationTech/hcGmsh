@@ -1,0 +1,46 @@
+cae_ui_e06_multi_schedule
+MCP 只读自测通过 · 握手、工具清单、会话和 26 个对象一致 · 版本 26
+E06BO PASS two terminated one completed, timing, isolated snapshots and MCP "job_20261229_170331_65z5w5" "job_20261229_170339_jrjir1"
+cae_ui_e06_multi_schedule PASS
+R13 PASS schedule waiting cancelled failed
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 1
+cae_ui_r13_schedule PASS
+E06BO PASS stdio 2025-03-26 54 tools
+E06BO PASS axis on draw, edit and revolve
+E06BO PASS construction_line on draw and axis_entity_id on revolve
+E06BO PASS keep_changes_for advertises failure details and exact IDs
+E06BO PASS machining parent IDs advertised
+E06BO PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BO PASS pitch, flip_pitch, normal_to_path optional
+E06BO PASS optional shape Solid/Shell
+E06BO PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BO PASS mixed face groups and shell area advertised
+E06BO PASS optional allow_shell_split and shell_face_count
+E06BO PASS stdio face identity, effective section and change map advertised
+E06BO PASS stdio regeneration shell region list and migration map advertised
+E06BO PASS shell conflict rule advertised
+E06BO PASS reference axis, additional rotation and linked feature advertised
+E06BO PASS pure shell query, normal and projected directions advertised
+E06BO PASS curved shell reference samples, local axes and material_error advertised
+E06BO PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BO PASS three datum system types and defining axes advertised
+E06BO PASS optional material_probe accepts 1 to 32 triples on read only
+E06BO PASS shell datum link, system and varying reference axes advertised
+E06BO PASS face-level polar contacts and segment endpoints advertised
+E06BO PASS effective shell normal and original geometry advertised
+E06BO PASS orphan shell metadata advertised
+E06BO PASS M3D membrane metadata advertised
+E06BO PASS mixed surfaces and solids metadata advertised
+E06BO PASS section fields and source units advertised
+E06BO PASS composite shell metadata advertised
+E06BO PASS preintegration metadata advertised
+E06BO PASS nodal thickness metadata advertised
+E06BO PASS element thickness metadata advertised
+E06BO PASS ply-specific thickness metadata advertised
+E06BO PASS ply rotation metadata advertised
+E06BO PASS named orientation metadata advertised
+E06BO PASS polar orientation metadata advertised
+E06BO PASS shared contact properties and reference metadata advertised
+E06BO PASS paired pressure and friction columns advertised

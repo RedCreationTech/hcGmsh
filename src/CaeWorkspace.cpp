@@ -1275,8 +1275,14 @@ class CaeWorkspace : public QObject {
         submitBtn->setEnabled(ready);
         kill->setEnabled(canStop(n));
         result->setEnabled(hasResults(d));
+        QString detail = d["job_id"].toString();
+        if (d["status"] == "Waiting")
+          detail = waiting(n) ? "本机等待提交 · " +
+              QDateTime::fromString(d["scheduled_at"].toString(), Qt::ISODateWithMs)
+                  .toLocalTime().toString("yyyy-MM-dd HH:mm:ss")
+                             : "等待已中断，请核对时间后重新提交";
         notice(w->active_model_name_ + "  ·  " + d["description"].toString() +
-               "  " + d["job_id"].toString() + "  " + d["reason"].toString());
+               "  " + detail + "  " + d["reason"].toString());
       };
       connect(table, &QTableWidget::currentCellChanged, box, update);
       update();
@@ -4671,20 +4677,31 @@ class CaeWorkspace : public QObject {
   QString running;
   int logStart = 0;
   bool terminating = false;
-  // Local solver and delayed dispatch use the single MoosePanel / timer.
-  // Each submitted queue job owns an independent client and monitor window.
+  // running identifies only the local MoosePanel process. Waiting jobs hold
+  // independent snapshots and do not occupy either a solver or a queue slot.
+  struct ScheduledJob {
+    QString name, session, identity;
+    QDateTime due;
+    Data snapshot;
+  };
+  QList<ScheduledJob> scheduled;
+  bool waiting(const QString &name) const {
+    return std::any_of(scheduled.cbegin(), scheduled.cend(),
+                       [&](const ScheduledJob &job) { return job.name == name; });
+  }
   QHash<QString, QPointer<CaeRemoteJob>> remotes;
   QHash<QString, QPointer<QDialog>> monitors;
   bool activeJob(const QString &name) const {
-    return !name.isEmpty() && (running == name || remotes.value(name));
+    return !name.isEmpty() && (running == name || waiting(name) || remotes.value(name));
   }
   bool canStart(const QString &name, const Data &p) const {
     return !name.isEmpty() && running.isEmpty() && !activeJob(name) &&
-           (remotes.isEmpty() || (p.value("queue").toBool() && !p.value("timing").toInt()));
+           (remotes.isEmpty() || p.value("queue").toBool() || p.value("timing").toInt() > 0);
   }
   bool canStop(const QString &name) const {
     auto remote = remotes.value(name);
-    return remote ? remote->canCancel() : !name.isEmpty() && running == name;
+    return remote ? remote->canCancel() : waiting(name) ||
+                                          (!name.isEmpty() && running == name && !terminating);
   }
   void closeMonitor(const QString &name) {
     if (auto dialog = monitors.take(name)) {
@@ -4694,6 +4711,42 @@ class CaeWorkspace : public QObject {
   }
 
   QTimer dispatchTimer;
+  void dispatchDue() {
+    if (scheduled.isEmpty() || QApplication::activeModalWidget() ||
+        w->active_ui_context_.mesh_running)
+      return;
+    // Keep the original submission order for equal times. A busy local
+    // solver must not delay a due remote submission.
+    const auto now = QDateTime::currentDateTime();
+    for (int i = 0; i < scheduled.size(); ++i) {
+      const auto &next = scheduled.at(i);
+      if (next.due > now)
+        break;
+      if (!next.snapshot.value("queue").toBool() &&
+          (!running.isEmpty() || w->active_ui_context_.job_running))
+        continue;
+      const auto job = scheduled.takeAt(i);
+      if (scheduled.isEmpty())
+        dispatchTimer.stop();
+      auto item = row("Jobs", job.name);
+      if (!item || job.session != w->model_session_.session_id() ||
+          id(item) != job.identity || data(item) != job.snapshot) {
+        closeMonitor(job.name);
+        if (updateJobManager)
+          updateJobManager();
+        notice("等待中的作业已变化，未提交 · " + job.name);
+        return;
+      }
+      auto state = job.snapshot;
+      state["status"] = "Submitted";
+      state["start_time"] = now.toString(Qt::ISODateWithMs);
+      if (save("Jobs", job.name, job.name, state))
+        dispatch(job.name, false, {}, true);
+      else
+        refreshJob(job.name);
+      return;
+    }
+  }
   bool validServer(QString address, bool cloud) const {
     auto url = QUrl(address, QUrl::StrictMode);
     return url.isValid() && (url.path().isEmpty() || url.path() == "/") &&
@@ -5005,11 +5058,20 @@ class CaeWorkspace : public QObject {
     });
     auto timing =
         choice(f, "提交时间", "caeWhen", {"立即", "等待", "指定时间"});
-    auto delay = new QSpinBox;
-    delay->setObjectName("caeDelay");
-    delay->setRange(1, 604800);
-    delay->setSuffix(" 秒");
-    delay->setValue(p.value("wait_seconds", 60).toInt());
+    auto delay = new QHBoxLayout;
+    const int seconds = p.value("wait_seconds", 60).toInt();
+    auto interval = [delay](QString key, int limit, int value, QString unit) {
+      auto spin = new QSpinBox;
+      spin->setObjectName(key);
+      spin->setRange(0, limit);
+      spin->setSuffix(unit);
+      spin->setValue(value);
+      delay->addWidget(spin);
+      return spin;
+    };
+    auto hours = interval("caeDelayHours", 168, seconds / 3600, " 小时");
+    auto minutes = interval("caeDelayMinutes", 59, seconds / 60 % 60, " 分钟");
+    auto extra = interval("caeDelaySeconds", 59, seconds % 60, " 秒");
     f->addRow("等待时长", delay);
     auto at = new QDateTimeEdit(QDateTime::currentDateTime().addSecs(300));
     at->setDisplayFormat("yyyy-MM-dd HH:mm:ss");
@@ -5070,7 +5132,7 @@ class CaeWorkspace : public QObject {
         return;
       }
       notice(w->active_model_name_ + "  ·  完整分析  ·  " +
-             (timing->currentIndex() ? "等待期间请保持当前工程打开"
+             (timing->currentIndex() ? "本机计时，到时提交。请保持当前工程打开"
               : local                ? "本地立即提交"
                                      : "每个队列使用独立的 LIMS 服务地址"));
     };
@@ -5119,8 +5181,13 @@ class CaeWorkspace : public QObject {
         notice("指定时间必须晚于当前时间");
         return;
       }
+      const int interval = hours->value() * 3600 + minutes->value() * 60 + extra->value();
+      if (timing->currentIndex() == 1 && (interval < 1 || interval > 604800)) {
+        notice("等待时长应大于零且不超过七天");
+        return;
+      }
       p["timing"] = timing->currentIndex();
-      p["wait_seconds"] = delay->value();
+      p["wait_seconds"] = interval;
       p["submit_at"] = at->dateTime().toString(Qt::ISODate);
       p["queue"] = location->currentIndex() != 0;
       p["cloud"] = cloud;
@@ -5373,6 +5440,11 @@ class CaeWorkspace : public QObject {
     int mode = reconnect ? 0 : config["timing"].toInt();
     auto due =
         QDateTime::fromString(config["submit_at"].toString(), Qt::ISODate);
+    if (mode < 0 || mode > 2 || (mode == 1 &&
+        (config.value("wait_seconds").toInt() < 1 || config.value("wait_seconds").toInt() > 604800))) {
+      notice("请编辑作业并核对提交时间和等待时长");
+      return;
+    }
     if (mode == 2 && (!due.isValid() || due <= QDateTime::currentDateTime())) {
       notice("指定时间已过，请编辑提交时间");
       return;
@@ -5408,37 +5480,13 @@ class CaeWorkspace : public QObject {
     if (!save("Jobs", name, name, p))
       return;
     if (mode) {
-      auto key = id(row("Jobs", name));
-      auto sid = w->model_session_.session_id();
-      running = name;
-      dispatchTimer.disconnect();
-      connect(&dispatchTimer, &QTimer::timeout, this, [=] {
-        auto item = row("Jobs", name);
-        if (sid != w->model_session_.session_id() || !item || id(item) != key ||
-            running != name) {
-          dispatchTimer.stop();
-          running.clear();
-          return;
-        }
-        if (QDateTime::currentDateTime() < due ||
-            QApplication::activeModalWidget() ||
-            w->active_ui_context_.mesh_running ||
-            w->active_ui_context_.job_running)
-          return;
-        dispatchTimer.stop();
-        running.clear();
-        auto state = data(item);
-        if (state["status"] != "Waiting") {
-          refreshJob(name);
-          return;
-        }
-        state["status"] = "Submitted";
-        state["start_time"] =
-            QDateTime::currentDateTime().toString(Qt::ISODate);
-        if (save("Jobs", name, name, state))
-          dispatch(name);
-      });
-      dispatchTimer.start(250);
+      const auto item = row("Jobs", name);
+      ScheduledJob job{name, w->model_session_.session_id(), id(item), due, data(item)};
+      const auto pos = std::find_if(scheduled.cbegin(), scheduled.cend(),
+                                    [&](const ScheduledJob &other) { return due < other.due; });
+      scheduled.insert(pos - scheduled.cbegin(), job);
+      if (!dispatchTimer.isActive())
+        dispatchTimer.start(250);
       if (updateJobManager)
         updateJobManager();
       monitor(name, true);
@@ -5446,7 +5494,8 @@ class CaeWorkspace : public QObject {
     }
     dispatch(name);
   }
-  void dispatch(QString name, bool recover = false, QString base = {}) {
+  void dispatch(QString name, bool recover = false, QString base = {},
+                bool scheduledStart = false) {
     auto r = row("Jobs", name);
     auto p = data(r);
     const bool queued = p.value("queue").toBool();
@@ -5522,7 +5571,8 @@ class CaeWorkspace : public QObject {
       remotes.insert(name, client);
       if (updateJobManager)
         updateJobManager();
-      monitor(name, true);
+      if (!scheduledStart || monitors.value(name))
+        monitor(name, true);
       client->start();
     } else {
       auto m = w->moose_panel_;
@@ -5539,26 +5589,37 @@ class CaeWorkspace : public QObject {
         report({{"status", "Failed"},
                 {"reason", "启动失败，请检查本地程序与网格。"}},
                true);
-      monitor(name, true);
+      if (!scheduledStart || monitors.value(name))
+        monitor(name, true);
     }
   }
   void killJob(QString name) {
     auto remote = remotes.value(name);
     if (!canStop(name))
       return;
-    if (QMessageBox::question(
-            box, "终止作业",
+    const auto before = data(row("Jobs", name));
+    const auto sessionId = w->model_session_.session_id();
+    const auto jobId = before.value("job_id").toString();
+    const bool pending = waiting(name);
+    QMessageBox confirmation(QMessageBox::Question, "终止作业",
             "确定终止 " + name + "？" +
-                (remote ? "\n" + data(row("Jobs", name))["job_id"].toString() +
-                              "\n关闭监控不会终止计算。"
-                        : QString{}),
-            QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::No) != QMessageBox::Yes ||
-        !canStop(name) || remote != remotes.value(name))
+                (pending ? "\n仅取消这份作业的等待，尚未提交。"
+                 : remote ? "\n" + jobId + "\n关闭监控不会终止计算。"
+                          : QString{}),
+            QMessageBox::Yes | QMessageBox::No, w);
+    confirmation.setDefaultButton(QMessageBox::No);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    confirmation.setOption(QMessageBox::Option::DontUseNativeDialog);
+#endif
+    if (confirmation.exec() != QMessageBox::Yes ||
+        sessionId != w->model_session_.session_id() || !canStop(name) ||
+        remote != remotes.value(name) || pending != waiting(name) ||
+        jobId != data(row("Jobs", name)).value("job_id").toString())
       return;
-    if (!remote && dispatchTimer.isActive()) {
-      dispatchTimer.stop();
-      running.clear();
+    if (pending) {
+      scheduled.removeIf([&](const ScheduledJob &job) { return job.name == name; });
+      if (scheduled.isEmpty())
+        dispatchTimer.stop();
       auto state = data(row("Jobs", name));
       state["status"] = "Terminated";
       state["reason"] = "已取消等待，尚未提交";
@@ -5572,6 +5633,8 @@ class CaeWorkspace : public QObject {
       terminating = true;
       w->moose_panel_->stop_job();
     }
+    if (updateJobManager)
+      updateJobManager();
   }
   void monitor(QString name, bool rebuild = false) {
     auto item = row("Jobs", name);
@@ -5801,11 +5864,12 @@ class CaeWorkspace : public QObject {
       detach->setVisible(live && remote);
       detach->setEnabled(!d["job_id"].toString().isEmpty() &&
                          state != "Downloading");
-      kill->setEnabled(live && (!remote || remote->canCancel()) &&
-                       state != "Downloading");
+      kill->setEnabled(canStop(name) && state != "Downloading");
       if (state == "Waiting")
-        message->setText(live ? "等待提交 · " + d["scheduled_at"].toString()
-                    : "等待已中断，请核对时间后重新提交");
+        message->setText(live ? "本机等待提交 · " +
+                                    QDateTime::fromString(d["scheduled_at"].toString(), Qt::ISODateWithMs)
+                                        .toLocalTime().toString("yyyy-MM-dd HH:mm:ss")
+                              : "等待已中断，请核对时间后重新提交");
       else
         message->setText(QString("%1   %2   %3   %4\n%5")
                    .arg(state, d["state"].toString(), d["job_id"].toString(),
@@ -6646,7 +6710,8 @@ class CaeWorkspace : public QObject {
     }
   }
   bool allowSwitch() {
-    if (w->active_sketch_doc_ || !running.isEmpty() || !remotes.isEmpty() || w->active_job_item_ ||
+    if (w->active_sketch_doc_ || !running.isEmpty() || !remotes.isEmpty() ||
+        !scheduled.isEmpty() || w->active_job_item_ ||
         w->active_ui_context_.mesh_running ||
         w->transaction_manager_.inTransaction() || w->floating_property_form_) {
       notice("请先完成当前编辑、网格操作或作业");
@@ -9559,6 +9624,7 @@ class CaeWorkspace : public QObject {
 
 public:
   CaeWorkspace(MainWindow *host) : QObject(host), w(host), v(host->viewer_) {
+    connect(&dispatchTimer, &QTimer::timeout, this, &CaeWorkspace::dispatchDue);
     qApp->installEventFilter(this);
     w->end_display_group_ = [this] {
       if (groupView)
@@ -9578,10 +9644,8 @@ public:
       for (auto client : std::exchange(remotes, {}))
         if (client)
           client->deleteLater();
-      if (dispatchTimer.isActive()) {
-        dispatchTimer.stop();
-        running.clear();
-      }
+      dispatchTimer.stop();
+      scheduled.clear();
       close();
     });
     connect(display, &QToolButton::clicked, this, [this] {
@@ -9973,7 +10037,7 @@ public:
       stepSelector();
     });
     connect(w->moose_panel_, &MoosePanel::job_finished, this, [this] {
-      if (running.isEmpty() || dispatchTimer.isActive())
+      if (running.isEmpty())
         return;
       auto name = running;
       running.clear();

@@ -22601,6 +22601,8 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   }
   if (!qEnvironmentVariableIsEmpty("GMP_E06_LIMS") || !qEnvironmentVariableIsEmpty("GMP_E06_REVIEW"))
     steps.append({"cae_ui_e06_multi_monitor", [this, dir] { run_cae_contract(dir, 159); }, this});
+  if (!qEnvironmentVariableIsEmpty("GMP_E06_SCHEDULE"))
+    steps.append({"cae_ui_e06_multi_schedule", [this, dir] { run_cae_contract(dir, 160); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_CRASH")) {
     steps.append({"cae_ui_e06_crash_dispatch", [this, dir] { run_cae_contract(dir, 157); }, this});
     steps.append({"cae_ui_e06_crash_restore", [this, dir] { run_cae_contract(dir, 158); }, this});
