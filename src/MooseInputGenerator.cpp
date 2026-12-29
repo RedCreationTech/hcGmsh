@@ -1797,6 +1797,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   // Check projected definitions too, including step overrides and inherited
   // surfaces.
   const auto beforeSideChecks = out.errors.size();
+  QMap<QPair<QString, QString>, QString> contactPairs;
   auto oriented = source.oriented_surfaces;
   for (const auto &e : source.entries)
     if (e.kind == "Selections" && e.params.value("type") == "InstanceSurface" &&
@@ -1819,6 +1820,24 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
     if (e.kind == "Interactions") {
       checkSide("primary", "接触");
       checkSide("secondary", "接触");
+      if (type == "Contact") {
+        const auto pair =
+            qMakePair(p.value("primary").toString().simplified(),
+                      p.value("secondary").toString().simplified());
+        if (!pair.first.isEmpty() && !pair.second.isEmpty()) {
+          if (contactPairs.contains(pair))
+            out.errors << e.name + " · 主从面与 " + contactPairs.value(pair) +
+                              " 重复";
+          contactPairs.insert(pair, e.name);
+        }
+        if (p.contains("normalize_penalty")) {
+          auto scale =
+              p.value("normalize_penalty").toString().trimmed().toLower();
+          if (scale != "true" && scale != "false" && scale != "1" &&
+              scale != "0")
+            out.errors << e.name + " · 罚刚度归一化选项无效";
+        }
+      }
     }
     if (e.kind != "Loads")
       continue;

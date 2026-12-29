@@ -3054,6 +3054,12 @@ class CaeWorkspace : public QObject {
     mode->setCurrentIndex(p["formulation"] == "penalty");
     auto penalty = edit(options, "罚刚度", "caePenalty",
                         p.value("penalty", "1e12").toString());
+    auto normalize = new QCheckBox("按节点分摊面积归一化罚刚度");
+    normalize->setObjectName("caeNormalizePenalty");
+    normalize->setChecked(p.value("normalize_penalty", "true").toBool());
+    normalize->setToolTip("节点到面接触。勾选后节点刚度为罚刚度乘以节点分摊面积"
+                          "，取消后各节点直接使用输入值。");
+    options->addRow(normalize);
     auto slide =
         choice(options, "滑移", "caeSliding", {"有限滑移", "小滑移 · 仅定义"});
     slide->setCurrentIndex(p["sliding"] == "small");
@@ -3122,6 +3128,8 @@ class CaeWorkspace : public QObject {
       options->setRowVisible(friction, !constraint && law->currentIndex());
       options->setRowVisible(mode, !constraint && !general());
       options->setRowVisible(penalty,
+                             !constraint && !general() && mode->currentIndex());
+      options->setRowVisible(normalize,
                              !constraint && !general() && mode->currentIndex());
       options->setRowVisible(slide, !constraint && !general());
       options->setRowVisible(definition, !constraint && !general() &&
@@ -3505,6 +3513,21 @@ class CaeWorkspace : public QObject {
         notice("罚刚度必须为正数");
         return;
       }
+      if (!p.value("_cae_disabled").toBool()) {
+        const auto sid = stepId(step->currentText());
+        for (auto other : rows(k)) {
+          if (other->text(0) == old)
+            continue;
+          const auto active = step_view::at(data(other), keys, sid);
+          if (active.value("type") == "Contact" &&
+              !active.value("_cae_disabled").toBool() &&
+              active.value("primary") == a->currentText() &&
+              active.value("secondary") == b->currentText()) {
+            notice("主从面与 " + other->text(0) + " 重复，请重新选择");
+            return;
+          }
+        }
+      }
       patch["type"] = "Contact";
       patch["sliding"] = slide->currentIndex() ? QVariant("small") : QVariant();
       patch["formulation"] = mode->currentIndex() ? "penalty" : "kinematic";
@@ -3514,13 +3537,20 @@ class CaeWorkspace : public QObject {
           law->currentIndex() ? QVariant(friction->text()) : QVariant();
       patch["penalty"] =
           mode->currentIndex() ? QVariant(penalty->text()) : QVariant();
-      patch["normalize_penalty"] = mode->currentIndex()
-                                       ? p.value("normalize_penalty", "true")
-                                       : QVariant();
+      patch["normalize_penalty"] =
+          mode->currentIndex()
+              ? QVariant(normalize->isChecked() ? "true" : "false")
+              : QVariant();
       storeAt(k, old, n, base, patch, stepId(step->currentText()));
     });
     button(actions, "取消", "caeCancel", [=] { manager(k, old); });
     auto stage = std::make_shared<int>(0);
+    if (!constraint)
+      for (auto surface : {a, b})
+        connect(surface, &QComboBox::currentTextChanged, box, [=] {
+          if (*stage == 3 && !general())
+            notice("当前主从面 · " + a->currentText() + " → " + b->currentText());
+        });
     auto display = [=](int i) {
       *stage = i;
       kind->setEnabled(!i);
@@ -3685,6 +3715,46 @@ class CaeWorkspace : public QObject {
     types->addWidget(recovery);
     types->addStretch();
     f->addRow("作业类型", types);
+    const auto steps = rows("Steps");
+    const auto keys = ids(steps);
+    QString firstStep = "Initial", firstName = "Initial";
+    for (auto r : steps)
+      if (!data(r).value("_cae_disabled").toBool()) {
+        firstStep = id(r);
+        firstName = r->text(0);
+        break;
+      }
+    QStringList pairs;
+    for (auto r : rows("Interactions")) {
+      const auto active = step_view::at(data(r), keys, firstStep);
+      if (active.value("type") != "Contact" ||
+          active.value("_cae_disabled").toBool())
+        continue;
+      QString method = "运动学";
+      if (active.value("formulation") == "penalty") {
+        auto scale = !active.contains("normalize_penalty")        ? "求解器默认"
+                     : active.value("normalize_penalty").toBool() ? "按面积"
+                                                                  : "逐节点";
+        method = QString("罚刚度 %1 · %2")
+                     .arg(active.value("penalty").toString(), scale);
+      }
+      pairs << QString("%1 · %2 → %3 · %4")
+                   .arg(r->text(0), active.value("primary").toString(),
+                        active.value("secondary").toString(), method);
+    }
+    if (!pairs.empty()) {
+      auto summary = new QLabel;
+      summary->setObjectName("caeContactPairs");
+      summary->setTextFormat(Qt::PlainText);
+      summary->setWordWrap(true);
+      summary->setText(
+          pairs.mid(0, 2).join("\n") +
+          (pairs.size() > 2
+               ? QString("\n共 %1 对，悬停查看全部").arg(pairs.size())
+               : QString()));
+      summary->setToolTip(pairs.join("\n"));
+      f->addRow(firstName + " · 主面 → 从面", summary);
+    }
     if (w->mesh_snapshot_.has_second_order_elements) {
       const auto generated = w->generator_input();
       const auto &layout = generated.mixed_order;

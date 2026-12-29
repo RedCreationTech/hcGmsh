@@ -22547,8 +22547,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_tied_balance", [this, dir] { run_cae_contract(dir, 111); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E05_MIXED_SOLVER"))
     steps.append({"cae_ui_e05_mixed_balance", [this, dir] { run_cae_contract(dir, 110); }, this});
-  if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER"))
+  if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER")) {
+    steps.append({"cae_ui_e05_contact_pairs", [this, dir] { run_cae_contract(dir, 130); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});
+  }
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MESH_SOLVER"))
     steps.append({"cae_ui_e06_mesh_checkpoint", [this, dir] { run_cae_contract(dir, 107); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_WRITE_SOLVER"))

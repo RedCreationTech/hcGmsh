@@ -92,6 +92,38 @@ int main(int argc, char** argv) {
     qInfo("E05P PASS recompute signed pressure, reject stale mesh, invalid "
           "area and oriented pressure/contact preview");
   }
+  {
+    MooseInputGenerator::Input in;
+    for (QString key : {"A", "B"}) {
+      ProjectModelEntry contact;
+      contact.name = "Pair" + key;
+      contact.kind = "Interactions";
+      contact.params = {{"type", "Contact"},
+                        {"primary", "Main" + key},
+                        {"secondary", "Secondary" + key},
+                        {"formulation", "penalty"},
+                        {"penalty", "1e8"},
+                        {"normalize_penalty", key == "A"}};
+      in.entries << contact;
+    }
+    auto preview = [&] { return InputWorkflow::preview(in, {}, {}); };
+    auto deck = preview();
+    CHECK(deck.errors.empty() &&
+          deck.generated.interactions.contains("normalize_penalty = true") &&
+          deck.generated.interactions.contains("normalize_penalty = false"));
+    auto &b = in.entries[1].params;
+    b["normalize_penalty"] = "bad";
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("归一化"));
+    b = in.entries.first().params;
+    CHECK(preview().text.isEmpty() &&
+          preview().errors.join("").contains("重复"));
+    b["_cae_disabled"] = true;
+    CHECK(preview().errors.empty() &&
+          !preview().generated.interactions.contains("PairB"));
+    qInfo(
+        "E05AM PASS independent contact penalties, duplicate and suppression");
+  }
   MooseMappingRegistry mapping;
   CHECK(mapping.load("templates/moose/mapping-hcmoose-v1.json"));
   CHECK(mapping.version() == "1.4.0" && mapping.has_object_type("Postprocessors", "SideAverageValue"));

@@ -4,6 +4,9 @@
 
 ## 1　准备与启动
 
+**复核 Windows 编译修复（2026-12-29）**　日志 `logs_141725816697.zip` 对应提交 `f9481b3`。OCCT 8.0.2 下 `OccBridge.cpp` 第 862 行未识别旧列表类型，引发后续语法错误。[修复 de59367](https://github.com/RedCreationTech/hcGmsh/commit/de5936732e18fff2927a9400fffe09f9831b0c80) 在布尔和切分路径显式使用 `NCollection_List<TopoDS_Shape>`。本机用同版头文件复现并通过语法检查，旋转特征定向巡览通过。请从 [windows-build](https://github.com/RedCreationTech/hcGmsh/actions/workflows/windows-build.yml) 对 main 新建运行。原失败运行的 [Re-run jobs 会沿用旧提交](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)。待补新运行编号、两份 EXE 的启动结果和双端记录。
+
+
 1. 登录 GitHub，选择 hcGmsh → Actions → windows-build → Run workflow，分支 main。记录运行号、提交 SHA。推送 main 本身不会触发打包。等待绿色通过，下载 gmp_ise-windows-x64，解开外层 Artifact 和内部 ZIP。每次用空目录，保留全部 DLL 与 plugins，避免混用上次安装。建议用没有开发环境的 Windows x64 普通账户。
 2. 复制客户工程和配套 .work、外部几何、结果到独立目录。保留只读原件。准备版本和单位已知的等价 Abaqus 工程。不要把 GMP 工程当作 .cae 直接打开。
 3. 在同版源码根目录运行 PowerShell。以下示例把双 EXE 所在目录设为 D:\CAE 验收\dist-windows，按实际位置修改。检查脚本仅用 Python 3 标准库，临时目录运行无界面 MCP 的 initialize 和 tools/list，不接生产队列。没有 Python 时可跳到图形自测，并标注独立握手未验。
@@ -264,6 +267,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 226 | [E05AJ 复测](p0-e05aj/verification.md) · [网格](p0-e05aj/bar.msh) · [00:00.00～01:54.85](p0-e05aj/index.html#E05AJ-01) | Standard 节点到面，Lower 为主面。容差 0.014 全部超差，0.015625 全部绑定。关闭调整，0.015 仅两点满足，增至 0.0154 后为 10 点。重新开启调整，1、12、22 号保持自由。复查内部集、三帧反力和半载复用。相同容差下另算保留间隙副本。 |
 | 227 | [E05AK 复测](p0-e05ak/verification.md) · [网格](p0-e05ak/bar.msh) · [00:00.00～01:50.55](p0-e05ak/index.html#E05AK-01) | Standard 节点到面，Lower 为主面。容差 0.014 全部超差，0.019 全部绑定，另测 0.015625 时仅 12 号超差。关闭调整，0.015 仅两点满足，增至 0.0154 后为 10 点。重新开启调整，1、12、22 号保持自由。复查内部集、三帧反力和半载复用。相同容差下另算保留间隙副本。 |
 | 228 | [E05AL 复测](p0-e05al/verification.md) · [网格](p0-e05al/bar.msh) · [00:00.00～01:34.00](p0-e05al/index.html#E05AL-01) | Standard 节点到面，Lower 四片主面，Upper 两片从面。核对初始间隙为零，6 点共享、7 点投影。12 号斜共边点由 43、3 号节点按 0.8、0.2 插值。比较三帧反力、竖向位移、显示组合并及半载复用。记录双端操作和提示差异。 |
+| 229 | [E05AM 复测](p0-e05am/verification.md) · [网格](p0-e05am/bar.msh) · [00:00.00～01:12.25](p0-e05am/index.html#E05AM-01) | Standard 节点到面。先选 MainA、SecondaryA，再建 MainB、SecondaryB。检查重复提示、交换取消和重开。按有效刚度匹配，比较五帧压力、支座峰值 1492.537313 和 499.375780、分离及回零。记录双端差异。 |
 
 ## 3　交付记录
 
@@ -271,4 +275,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～228 逐行复制 | | | | 待验 |
+| 01～229 逐行复制 | | | | 待验 |

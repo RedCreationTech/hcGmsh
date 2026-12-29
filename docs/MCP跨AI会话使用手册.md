@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AL · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AM · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -561,6 +561,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 用 cae_session_get 确认当前工程，通过 cae_model_read 只读核对 Constraints、Loads 和 Jobs。确认 Bond 以 Lower 为主面、Upper 为从面，选择节点到面和默认容差。核对 Roof 总力 100 N、幅值 Ramp 及作业状态。若可访问本轮验收包，再验证斜共边上的位移连续性和界面传力。缺少文件时说明未验证的项目。
 
 [实录](p0-e05al/index.html#E05AL-06) · [复算](p0-e05al/verification.md)。模型定义不含完整的面片连接与求解权重。使用 tests/verify_diagonal_tie.py 核对斜共边上的 12 号节点、16 个求解编号、39 条方程及视口读数。本轮沿用 54 项工具。
+
+**核对两对接触和卸载（E05AM）**
+
+> 请用 cae_session_get 确认当前工程，使用 cae_model_read 只读检查 Interactions 和 Jobs。核对 PairA 从 MainA 指向 SecondaryA，PairB 从 MainB 指向 SecondaryB。两对均为 frictionless、penalty、1e8，normalize_penalty 应分别为 true、false。报告作业编号和状态。能访问验收文件时读取 history.csv，核对两条支座反力曲线的峰值和回零。若只有模型定义，请明确结果尚未验证。
+
+[实录](p0-e05am/index.html#E05AM-25) · [复算](p0-e05am/verification.md)。本轮沿用 54 项工具，场值和历史值由 tests/verify_contact_pairs.py 独立复核。
+
 
 
 

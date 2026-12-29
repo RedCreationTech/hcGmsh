@@ -253,6 +253,7 @@ VOLUMES = [
     ("p0-e05aj", "E05AJ", "带间隙马鞍面的最近点与传力", "核对面内、边、角点投影及相同容差下的初始调整、三帧传力和显示组。"),
     ("p0-e05ak", "E05AK", "斜向分区曲面的间隙检查与传力", "核对斜向分区的最近点、容差和初始调整、三帧传力和显示组。"),
     ("p0-e05al", "E05AL", "零间隙斜分区曲面的共边绑定与传力", "四片主面与两片从面吻合，检查斜共边投影、传力、竖向位移和显示组。"),
+    ("p0-e05am", "E05AM", "两对接触的压缩、卸载和分离", "按顺序创建两对主从面，核对罚刚度、五帧接触压力和两条支座反力曲线。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -302,7 +303,7 @@ E02～E07 共 {len(batches)} 批实录。下列链接直达各模块最近一批
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
-<li>用客户多实例工程修改几何并重新划分网格，检查集合、截面和载荷引用。复算多对接触和非线性连续步，比较反力与时程。</li>
+<li>用客户多实例工程修改几何并重新划分网格，检查集合、截面和载荷引用。复算摩擦接触和非线性连续步，比较反力与时程。</li>
 <li>对照真实 ODB 文件逐帧复核场值。对同一作业执行完整求解和中断续算，再在独立队列验证断网、重连与结果回传。</li></ol>
 <nav><a href="CAE交互改造剩余任务清单.md">客户需求与剩余项</a>
 <a href="CAE下一阶段Abaqus交互优化清单.md">逐项对照表</a></nav></div>"""
@@ -476,6 +477,7 @@ def build():
                   ROOT / "tests/verify_saddle_gap_tie.py", ROOT / "tests/fixtures/cae/saddle-gap-pressure.msh",
                   ROOT / "tests/verify_skew_gap_tie.py", ROOT / "tests/fixtures/cae/skew-gap-pressure.msh",
                   ROOT / "tests/verify_diagonal_tie.py", ROOT / "tests/fixtures/cae/diagonal-pressure.msh",
+                  ROOT / "tests/verify_contact_pairs.py", ROOT / "tests/fixtures/cae/contact-pairs.msh",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ai/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),

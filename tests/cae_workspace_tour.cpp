@@ -198,7 +198,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "ridge_gap_tie",
                               "saddle_gap_tie",
                               "skew_gap_tie",
-                              "diagonal_tie"}[scenario],
+                              "diagonal_tie",
+                              "contact_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -230,7 +231,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 129   ? "E05AL"
+      qInfo().noquote() << (scenario == 130   ? "E05AM"
+                            : scenario == 129 ? "E05AL"
                             : scenario == 128 ? "E05AK"
                             : scenario == 127 ? "E05AJ"
                             : scenario == 126 ? "E05AI"
@@ -441,7 +443,12 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  if (variableGap) {
+  const bool contactPairs = scenario == 130;
+  if (contactPairs) {
+    mesh = dir + "/bar.msh";
+    check(QFile::copy(src + "contact-pairs.msh", mesh),
+          "contact pairs fixture");
+  } else if (variableGap) {
     mesh = dir + "/bar.msh";
     check(QFile::copy(src + (skewGap     ? "skew-gap-pressure.msh"
                              : saddleGap ? "saddle-gap-pressure.msh"
@@ -1258,7 +1265,7 @@ $EndElements
       mesh_snapshot_.mesh_sha256 = sha256_file_hex(mesh, &ok);
       check(ok, "mesh fingerprint");
     }
-    if (mixed || scenario == 108 || scenario == 109) {
+    if (contactPairs || mixed || scenario == 108 || scenario == 109) {
       check(SpecimenMeshBuilder::parse_msh2_manifest(mesh, &mesh_snapshot_),
             "read pressure mesh groups");
       mesh_snapshot_.mesh_path = mesh;
@@ -1350,7 +1357,8 @@ $EndElements
     module_tabs_->setCurrentIndex(i);
     wait();
   };
-  module(mixed || scenario == 43 || scenario == 108 || scenario == 109 ? 6
+  module(contactPairs                                                    ? 7
+         : mixed || scenario == 43 || scenario == 108 || scenario == 109 ? 6
          : scenario == 13 || scenario == 97 || scenario == 104 ||
                  scenario == 105 || scenario == 106 || scenario == 107
              ? 10
@@ -20094,9 +20102,9 @@ $EndElements
     qInfo("cae_ui_r13_%s PASS", qPrintable(stage));
     return;
   }
-  if (scenario >= 10 && scenario != 43 && scenario != 97 && scenario != 104 &&
-      scenario != 105 && scenario != 106 && scenario != 107 && !mixed &&
-      scenario != 108 && scenario != 109) {
+  if (!contactPairs && scenario >= 10 && scenario != 43 && scenario != 97 &&
+      scenario != 104 && scenario != 105 && scenario != 106 &&
+      scenario != 107 && !mixed && scenario != 108 && scenario != 109) {
     auto message = [&] {
       return qobject_cast<QLabel *>(get("caeMessage"))->text();
     };
@@ -20719,7 +20727,7 @@ $EndElements
       });
       button(key);
     };
-    if (scenario == 108 || mixed) {
+    if (scenario == 108 || mixed || contactPairs) {
       const auto solver =
           qEnvironmentVariable(nodeTie      ? "GMP_E05_NODE_TIE_SOLVER"
                                : tieSets    ? "GMP_E05_TIE_SETS_SOLVER"
@@ -20745,7 +20753,9 @@ $EndElements
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
-          if (mixed)
+          if (contactPairs)
+            p["end_time"] = "4";
+          if (mixed || contactPairs)
             add(k, "Push", p);
           else
             for (auto name : {"Push", "Tip", "Release"})
@@ -20755,12 +20765,36 @@ $EndElements
         if (k == "Materials") {
           p.remove("region_section");
           p["block"] = mixed ? "Curved Flat" : "concrete";
+          if (contactPairs && edit.name == "elasticity") {
+            p["youngs_modulus"] = "1000000";
+            p["poissons_ratio"] = "0";
+          }
         } else if (k == "Variables")
           p["initial_condition"] = "293.15";
         else if (k == "Physics") {
           if (mixed)
             p["block"] = "Curved Flat";
           p["save_in_resid"] = true;
+        } else if (contactPairs && k == "BC") {
+          for (QString face : {"FixedA", "FixedB", "Roof"}) {
+            auto bc = p;
+            bc["boundary"] = face;
+            if (face == "Roof" && p["variable"] == "disp_z") {
+              bc.remove("value");
+              bc["type"] = "FunctionDirichletBC";
+              bc["function"] = "Travel";
+            }
+            add(k, face + "_" + p["variable"].toString(), bc);
+          }
+          continue;
+        } else if (contactPairs && k == "Outputs") {
+          if (p.value("output_csv").toBool())
+            for (QString face : {"FixedA", "FixedB"}) {
+              p["hist_boundary"] = face;
+              p["hist_reaction_force"] = true;
+              add(k, "History" + face, p);
+            }
+          continue;
         } else if (k == "BC")
           p["boundary"] = mixed ? "Fixed" : "left";
         else if (k == "Outputs") {
@@ -20774,11 +20808,15 @@ $EndElements
           continue;
         add(k, edit.name, p);
       }
-      add("Functions", "Ramp",
-          {{"type", "PiecewiseLinear"},
-           {"x", "0 2"},
-           {"y", "0 1"},
-           {"_cae_time", "step"}});
+      if (contactPairs)
+        add("Functions", "Travel",
+            {{"type", "PiecewiseLinear"}, {"x", "0 2 4"}, {"y", "0 -0.004 0"}});
+      else
+        add("Functions", "Ramp",
+            {{"type", "PiecewiseLinear"},
+             {"x", "0 2"},
+             {"y", "0 1"},
+             {"_cae_time", "step"}});
       push_context_to_moose_panel();
       refresh_module_pages();
       auto choose = [&](QString key, QString name) {
@@ -20786,8 +20824,80 @@ $EndElements
         check(i >= 0, key + " " + name);
         select(key, i);
       };
-      module(6);
-      if (mixed) {
+      module(contactPairs ? 7 : 6);
+      if (contactPairs) {
+        mark("打开相互作用管理器，新建表面与表面接触");
+        button("caeInteractions");
+        for (QString key : {"A", "B"}) {
+          const bool second = key == "B";
+          mark(second ? "创建第二对接触 PairB"
+                      : "命名 PairA，创建步选 Initial");
+          button("caeNew");
+          input("caeName", "Pair" + key);
+          choose("caeStep", "Initial");
+          button("caeContinue");
+          mark(second ? "先复选第一对主从面" : "主面选择下方实体顶面 MainA");
+          choose("caePrimary", "MainA");
+          button("caeContinue");
+          if (!second)
+            mark("从面选择上方实体底面 SecondaryA");
+          choose("caeSecondary", "SecondaryA");
+          button("caeContinue");
+          if (second) {
+            mark("拒绝重复的主从面，保留编辑内容");
+            button("caeOK");
+            check(qobject_cast<QLabel *>(get("caeMessage"))
+                      ->text()
+                      .contains("重复"),
+                  "duplicate pair");
+            wait(1300);
+            mark("改选 MainB 与 SecondaryB");
+            choose("caePrimary", "MainB");
+            choose("caeSecondary", "SecondaryB");
+            check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains(
+                      "MainB → SecondaryB"),
+                  "updated surface feedback");
+          }
+          mark(second ? "第二对同样采用无摩擦罚函数"
+                      : "选择有限滑移、无摩擦和罚函数");
+          select("caeLaw", 0);
+          select("caeSliding", 0);
+          select("caeFormulation", 1);
+          input("caePenalty", "1e8");
+          input("caeTolerance", "0.001");
+          auto normalize =
+              qobject_cast<QCheckBox *>(get("caeNormalizePenalty"));
+          mark(second ? "取消面积归一化，逐节点施加罚刚度"
+                      : "按节点分摊面积归一化罚刚度");
+          if (second)
+            click(normalize, {9, normalize->height() / 2});
+          check(normalize->isVisible() && normalize->isChecked() != second,
+                "area normalization");
+          wait(1400);
+          button("caeOK");
+        }
+        mark("编辑第二对，交换主从面后取消");
+        button("caeEdit");
+        button("caeSwap");
+        wait(1150);
+        button("caeCancel");
+        button("caeClose");
+        mark("保存并重开，核对两个独立接触定义");
+        check(save_project(project) && load_project(project), "reopen");
+        viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+        viewer_->apply_stage_view(4);
+        module(7);
+        button("caeInteractions");
+        auto deck = preview_input();
+        check(deck.errors.empty() &&
+                  deck.text.count("normalize_penalty = true") == 1 &&
+                  deck.text.count("normalize_penalty = false") == 1 &&
+                  deck.text.contains("primary = MainB") &&
+                  deck.text.contains("secondary = SecondaryB"),
+              "contact deck " + deck.errors.join(",") + deck.text);
+        wait(1100);
+        button("caeClose");
+      } else if (mixed) {
         if (tied) {
           module(7);
           auto message = [&] {
@@ -21496,6 +21606,15 @@ $EndElements
       button("caeNew");
       input("caeName", "Balance");
       button("caeContinue");
+      if (contactPairs) {
+        mark("核对主从面、罚刚度与两种归一化设置");
+        auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
+        check(summary.contains("MainA → SecondaryA") &&
+                  summary.contains("MainB → SecondaryB") &&
+                  summary.contains("按面积") && summary.contains("逐节点"),
+              summary);
+        wait(2200);
+      }
       if (mixed) {
         mark(nodeTie ? "复核节点到面、编号检查与求解设置"
              : tied  ? "确认面到面绑定和直接求解设置"
@@ -21536,8 +21655,9 @@ $EndElements
       }
       input("caeExec", solver);
       button("caeOK");
-      mark(mixed ? "提交混阶作业，监控两秒加载过程"
-                 : "提交并监控六个增量的求解");
+      mark(contactPairs ? "提交压缩和卸载作业，监控求解"
+           : mixed      ? "提交混阶作业，监控两秒加载过程"
+                        : "提交并监控六个增量的求解");
       button("caeSubmit");
       until([&] { return !active_job_item_; }, "analysis");
       auto job = params("Jobs");
@@ -21552,6 +21672,62 @@ $EndElements
                         .value(key);
         check(QFile::copy(job[key].toString(), dir + "/" + dest),
               "copy " + key + " " + job[key].toString());
+      }
+      if (contactPairs) {
+        mark("查看初始帧与四个加载、卸载增量");
+        button("caeBack");
+        button("caeResults");
+        wait(950);
+        check(qobject_cast<QComboBox *>(get("caeFrame"))->count() == 5,
+              "contact frames");
+        auto field = qobject_cast<QComboBox *>(get("caePrimaryField"));
+        int pressure = field->findData("P:contact_pressure");
+        check(pressure >= 0, "pressure field");
+        field->setCurrentIndex(pressure);
+        field->activated(pressure);
+        for (int frame : {1, 2, 3, 4}) {
+          mark(QStringList{"", "第一秒，PairA 闭合",
+                           "第二秒，两对接触共同承压", "第三秒，PairB 先分离",
+                           "第四秒，完全卸载，接触压力归零"}[frame]);
+          select("caeFrame", frame);
+          wait(1750);
+          check(field->currentData() == "P:contact_pressure",
+                "contact pressure selected");
+        }
+        for (QString key : {"FixedA", "FixedB"}) {
+          mark(key == "FixedA" ? "FixedA 反力，第二秒达到峰值"
+                               : "FixedB 仅在第二秒承压");
+          choose("caeCurve", key + "_reaction_z");
+          check(get("caeHistoryCurve")->property("samples").toInt() == 5,
+                "support history");
+          wait(1900);
+        }
+        button("caeBack");
+        button("caeClose");
+        module(10);
+        bridge();
+        auto request = scope();
+        request["kind"] = "Interactions";
+        auto pairs =
+            native_model_rpc("cae_model_read", request)["objects"].toArray();
+        check(pairs.size() == 2, "MCP pair count");
+        for (auto item : pairs) {
+          auto obj = item.toObject();
+          auto p = obj["params"].toObject().toVariantMap();
+          auto key = obj["name"].toString().right(1);
+          check(p["primary"] == "Main" + key &&
+                    p["secondary"] == "Secondary" + key &&
+                    p["model"] == "frictionless" &&
+                    p["formulation"] == "penalty" &&
+                    p["penalty"].toDouble() == 1e8 &&
+                    p.contains("normalize_penalty") &&
+                    p["normalize_penalty"].toBool() == (key == "A"),
+                "MCP pair " + key);
+        }
+        qInfo("E05AM PASS two contact pairs, independent penalties, unload, "
+              "field, history, MCP");
+        qInfo("cae_ui_e05_contact_pairs PASS");
+        return;
       }
       if (mixed) {
         mark("查看初始帧和两个加载增量");

@@ -1,0 +1,321 @@
+{
+  "movie": "E05AM.mp4",
+  "sha256": "5738f36eace74e8b6af76e7c8c66d95bb652d6c815440160c60b38d1a45a6677",
+  "groups": [
+    {
+      "id": "contact_pairs",
+      "title": "两对接触的压缩、卸载和分离",
+      "start": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "E05AM-01",
+      "group": "contact_pairs",
+      "title": "打开相互作用管理器，新建表面与表面接触",
+      "start": 0.0,
+      "end": 2.4
+    },
+    {
+      "id": "E05AM-02",
+      "group": "contact_pairs",
+      "title": "命名 PairA，创建步选 Initial",
+      "start": 2.4,
+      "end": 4.9
+    },
+    {
+      "id": "E05AM-03",
+      "group": "contact_pairs",
+      "title": "主面选择下方实体顶面 MainA",
+      "start": 4.9,
+      "end": 7.3
+    },
+    {
+      "id": "E05AM-04",
+      "group": "contact_pairs",
+      "title": "从面选择上方实体底面 SecondaryA",
+      "start": 7.3,
+      "end": 9.7
+    },
+    {
+      "id": "E05AM-05",
+      "group": "contact_pairs",
+      "title": "选择有限滑移、无摩擦和罚函数",
+      "start": 9.7,
+      "end": 12.3
+    },
+    {
+      "id": "E05AM-06",
+      "group": "contact_pairs",
+      "title": "按节点分摊面积归一化罚刚度",
+      "start": 12.3,
+      "end": 14.7
+    },
+    {
+      "id": "E05AM-07",
+      "group": "contact_pairs",
+      "title": "创建第二对接触 PairB",
+      "start": 14.7,
+      "end": 17.1
+    },
+    {
+      "id": "E05AM-08",
+      "group": "contact_pairs",
+      "title": "先复选第一对主从面",
+      "start": 17.1,
+      "end": 19.75
+    },
+    {
+      "id": "E05AM-09",
+      "group": "contact_pairs",
+      "title": "拒绝重复的主从面，保留编辑内容",
+      "start": 19.75,
+      "end": 22.15
+    },
+    {
+      "id": "E05AM-10",
+      "group": "contact_pairs",
+      "title": "改选 MainB 与 SecondaryB",
+      "start": 22.15,
+      "end": 24.55
+    },
+    {
+      "id": "E05AM-11",
+      "group": "contact_pairs",
+      "title": "第二对同样采用无摩擦罚函数",
+      "start": 24.55,
+      "end": 27.2
+    },
+    {
+      "id": "E05AM-12",
+      "group": "contact_pairs",
+      "title": "取消面积归一化，逐节点施加罚刚度",
+      "start": 27.2,
+      "end": 30.0
+    },
+    {
+      "id": "E05AM-13",
+      "group": "contact_pairs",
+      "title": "编辑第二对，交换主从面后取消",
+      "start": 30.0,
+      "end": 33.85
+    },
+    {
+      "id": "E05AM-14",
+      "group": "contact_pairs",
+      "title": "保存并重开，核对两个独立接触定义",
+      "start": 33.85,
+      "end": 38.1
+    },
+    {
+      "id": "E05AM-15",
+      "group": "contact_pairs",
+      "title": "创建完整分析作业，指定求解程序",
+      "start": 38.1,
+      "end": 40.75
+    },
+    {
+      "id": "E05AM-16",
+      "group": "contact_pairs",
+      "title": "核对主从面、罚刚度与两种归一化设置",
+      "start": 40.75,
+      "end": 44.0
+    },
+    {
+      "id": "E05AM-17",
+      "group": "contact_pairs",
+      "title": "提交压缩和卸载作业，监控求解",
+      "start": 44.0,
+      "end": 47.95
+    },
+    {
+      "id": "E05AM-18",
+      "group": "contact_pairs",
+      "title": "查看初始帧与四个加载、卸载增量",
+      "start": 47.95,
+      "end": 50.8
+    },
+    {
+      "id": "E05AM-19",
+      "group": "contact_pairs",
+      "title": "第一秒，PairA 闭合",
+      "start": 50.8,
+      "end": 53.3
+    },
+    {
+      "id": "E05AM-20",
+      "group": "contact_pairs",
+      "title": "第二秒，两对接触共同承压",
+      "start": 53.3,
+      "end": 55.75
+    },
+    {
+      "id": "E05AM-21",
+      "group": "contact_pairs",
+      "title": "第三秒，PairB 先分离",
+      "start": 55.75,
+      "end": 58.25
+    },
+    {
+      "id": "E05AM-22",
+      "group": "contact_pairs",
+      "title": "第四秒，完全卸载，接触压力归零",
+      "start": 58.25,
+      "end": 60.75
+    },
+    {
+      "id": "E05AM-23",
+      "group": "contact_pairs",
+      "title": "FixedA 反力，第二秒达到峰值",
+      "start": 60.75,
+      "end": 63.25
+    },
+    {
+      "id": "E05AM-24",
+      "group": "contact_pairs",
+      "title": "FixedB 仅在第二秒承压",
+      "start": 63.25,
+      "end": 67.7
+    },
+    {
+      "id": "E05AM-25",
+      "group": "contact_pairs",
+      "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本",
+      "start": 67.7,
+      "end": 72.25
+    }
+  ],
+  "voice": {
+    "name": "zh-CN-XiaoxiaoNeural",
+    "rate": "+20%",
+    "source": "057d9ec6a597932cd9ba82e9502e5796e5866d4f551c6e359c3a1af11b0cbac1",
+    "cues": [
+      [
+        0.1,
+        1.94,
+        "打开相互作用管理器"
+      ],
+      [
+        2.5,
+        4.44,
+        "第一对，在初始步创建"
+      ],
+      [
+        5.0,
+        6.8,
+        "先选下方实体顶面"
+      ],
+      [
+        7.4,
+        9.11,
+        "再选上方实体底面"
+      ],
+      [
+        9.8,
+        11.56,
+        "选择无摩擦罚函数"
+      ],
+      [
+        12.4,
+        14.02,
+        "按节点面积归一化"
+      ],
+      [
+        14.8,
+        16.29,
+        "创建第二对接触"
+      ],
+      [
+        17.2,
+        18.86,
+        "重复选择第一对面"
+      ],
+      [
+        19.85,
+        21.39,
+        "重复定义被拦截"
+      ],
+      [
+        22.25,
+        23.89,
+        "改选第二组主从面"
+      ],
+      [
+        24.65,
+        26.08,
+        "同样使用罚函数"
+      ],
+      [
+        27.3,
+        28.78,
+        "取消面积归一化"
+      ],
+      [
+        30.1,
+        31.71,
+        "交换后取消编辑"
+      ],
+      [
+        33.95,
+        36.29,
+        "保存重开，检查两对接触"
+      ],
+      [
+        38.2,
+        39.91,
+        "创建完整分析作业"
+      ],
+      [
+        40.85,
+        42.82,
+        "核对主从面与罚刚度"
+      ],
+      [
+        44.1,
+        46.07,
+        "提交作业，监控求解"
+      ],
+      [
+        48.05,
+        49.38,
+        "查看五帧结果"
+      ],
+      [
+        50.9,
+        52.22,
+        "第一对先接触"
+      ],
+      [
+        53.4,
+        54.85,
+        "两侧共同承压"
+      ],
+      [
+        55.85,
+        57.12,
+        "第二对先分离"
+      ],
+      [
+        58.35,
+        60.35,
+        "卸载，接触压力归零"
+      ],
+      [
+        60.85,
+        63.25,
+        "第一组峰值约一千四百九十三"
+      ],
+      [
+        63.35,
+        65.24,
+        "第二组只在第二秒承压"
+      ],
+      [
+        67.8,
+        70.05,
+        "独立进程核对工程和作业"
+      ]
+    ],
+    "supporting": {}
+  }
+}

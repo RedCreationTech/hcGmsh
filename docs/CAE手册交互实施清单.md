@@ -157,6 +157,7 @@
 | A151 | P1 [带间隙马鞍面的最近点与传力](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对照面内、有限边和角点投影，检查容差等号和初始调整。 | [E05AJ](p0-e05aj/verification.md) 固定容差两组实算通过。任意裁剪及双端待验 |
 | A152 | P1 [斜向分区曲面的间隙检查与传力](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对照斜分区的最近点，检查局部交叉和初始调整。 | [E05AK](p0-e05ak/verification.md) 固定容差两组实算通过。任意裁剪及双端待验 |
 | A153 | P1 [零间隙斜分区曲面与节点到面](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 核对斜共边上唯一投影、主从面片不同切分、共享角点和传力。 | [E05AL](p0-e05al/verification.md) 四片对两片、完全吻合通过。部分吻合、折回和双端待验 |
+| A154 | P1 [接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEITNRefMap/simaitn-c-contactpair.htm) | 依次指定两组主从面，检查取消、重开、压力和分离次序。 | [E05AM](p0-e05am/verification.md) 已验 HC 节点到面无摩擦罚函数，面积归一化为 HC 选项。实际摩擦滑移、共享面与双端待验 |
 
 ## 后续核验范围
 
