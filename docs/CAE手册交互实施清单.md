@@ -181,6 +181,7 @@
 | A175 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) · [历史输出](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) | 从提交页选恢复分析，核对检查点、实际输出范围与重算时刻。 | [E06BH](p0-e06bh/verification.md) 已验 MOOSE 同机双进程。重算记录为 GMP 补充，双端待验 |
 | A176 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) · [接触重试](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-cntrunninganl.htm) | 从作业管理器打开监控，多步编号与步时间、同一增量的多次尝试、续算。 | [E06BI](p0-e06bi/verification.md) 已验四步日志回放，实机与实时队列待验 |
 | A177 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 文件标签内前后查找、区分大小写、错误和警告提示、运行中进度。 | [E06BJ](p0-e06bj/verification.md) 已验长日志与 LIMS 三步实算，双端待验 |
+| A178 | P1 [作业监控](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-anaconcmonitor.htm) | 下方日志移动时保留上方进度，重新打开监控后核对原作业。 | [E06BK](p0-e06bk/verification.md) 已验 LIMS 滚动与手动重连，双端与多监控待验 |
 
 ## 后续核验范围
 

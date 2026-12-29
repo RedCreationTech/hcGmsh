@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BJ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BK · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -461,6 +461,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 分别在两次桌面巡览的当前会话中调用 cae_session_get 与 cae_model_read，只读查询 Jobs。第一章核对三份作业的 step_times 和 recoveries。第二章读出 Balance 的 job_id、status 和 solver_id，与监控中的作业编号、完成状态及求解器比对。不要重提作业。
 
 [第 15 步](p0-e06bj/index.html#E06BJ-15) · [第 34 步](p0-e06bj/index.html#E06BJ-34) · [复测](p0-e06bj/verification.md)。桌面巡览对照远端作业编号。日志分页和查找在监控窗口中完成。
+
+**按原编号核对重连结果（E06BK）**
+
+> 调用 cae_session_get 后只读调用 cae_model_read 查询 Jobs。对比 Balance 的 job_id 与断开前的记录，核对同名作业只有一份。不要重提作业。另从下载的时程检查 0 到 6 秒每隔 0.5 秒的一行数据。
+
+[第 23 步](p0-e06bk/index.html#E06BK-23) · [复测](p0-e06bk/verification.md)。独立 MCP 核对作业编号，界面用例检查重连和进度表，CSV 单独比对支座反力。
+
 
 
 

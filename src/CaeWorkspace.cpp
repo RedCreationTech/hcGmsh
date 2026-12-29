@@ -5582,7 +5582,8 @@ class CaeWorkspace : public QObject {
       prev->setEnabled(view->page() > 0);
       next->setEnabled(view->page() + 1 < view->pageCount());
       pageLabel->setText(paged ? QString("%1 / %2").arg(view->page() + 1).arg(view->pageCount())
-                         : view == log && running == name && remote ? "实时 · 最近 2000 行" : "");
+                         : view == log && running == name && remote
+                             ? ("实时 · 最近 2000 行 " + remote->logStatus()).trimmed() : "");
     };
     auto findText = [=](bool back) {
       auto view = active();
@@ -5655,11 +5656,20 @@ class CaeWorkspace : public QObject {
       } else {
         text = state == "Waiting" ? QString("输入快照已就绪，尚未启动求解。")
                : remote ? remote->liveLog() : w->moose_panel_->log_text().mid(logStart);
-        text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
-        if (log->toPlainText() == text && !text.isEmpty())
+        const bool queued = remote && state != "Waiting";
+        const auto version = queued ? remote->logRevision() : 0;
+        if (!queued)
+          text = gmp::monitor::cleanLog(std::move(text));
+        else if (tabs->currentWidget() == log)
+          updatePage();
+        if (log->toPlainText() == text && !text.isEmpty() &&
+            log->property("logRevision").toULongLong() == version)
           return;
+        log->setProperty("logRevision", QVariant::fromValue(version));
         log->setPlainText(text);
         log->moveCursor(QTextCursor::End);
+        if (queued)
+          text = remote->progressLog();
       }
       progress->setRowCount(0);
       QStringList err, warn;

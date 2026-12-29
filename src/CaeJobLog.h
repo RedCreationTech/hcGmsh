@@ -1,8 +1,8 @@
 #pragma once
+#include "CaeJobLogStream.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QPlainTextEdit>
-#include <QRegularExpression>
 #include <QTextCursor>
 
 namespace gmp::monitor {
@@ -15,8 +15,7 @@ class LogView : public QPlainTextEdit {
   int pageIndex = 0;
 
   static QString plain(QByteArray bytes) {
-    static const QRegularExpression ansi("\x1b\\[[0-9;]*m");
-    return QString::fromUtf8(bytes).remove(ansi).replace("\r\n", "\n").replace('\r', '\n');
+    return cleanLog(QString::fromUtf8(bytes));
   }
   QString pageText(int index) const {
     QFile file(fileName);
@@ -48,11 +47,7 @@ public:
         pages->append(file.pos());
       const auto text = plain(bytes);
       for (const auto line : QStringView(text).split('\n')) {
-        if (line.contains(u"Time Step", Qt::CaseInsensitive) ||
-            line.contains(u"Nonlinear |R|") || line.contains(u"Solve Converged!") ||
-            line.contains(u"DIVERGED") || line.contains(u"did not converge", Qt::CaseInsensitive) ||
-            line.contains(u"error", Qt::CaseInsensitive) || line.contains(u"fail", Qt::CaseInsensitive) ||
-            line.contains(u"status=Crash") || line.contains(u"warn", Qt::CaseInsensitive)) {
+        if (isMonitorRecord(line)) {
           summary += line;
           summary += '\n';
         }

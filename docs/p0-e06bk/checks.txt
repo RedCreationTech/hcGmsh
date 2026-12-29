@@ -1,0 +1,45 @@
+cae_ui_e06_log_reconnect
+MCP 只读自测通过 · 握手、工具清单、会话和 24 个对象一致 · 版本 26
+E06BK PASS real queue "job_20261229_155225_xk7uc7" live samples 9 12 increments, 3 steps, same job after detach, rolling window, MCP
+cae_ui_e06_log_reconnect PASS
+E06BK PASS stdio 2025-03-26 54 tools
+E06BK PASS axis on draw, edit and revolve
+E06BK PASS construction_line on draw and axis_entity_id on revolve
+E06BK PASS keep_changes_for advertises failure details and exact IDs
+E06BK PASS machining parent IDs advertised
+E06BK PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BK PASS pitch, flip_pitch, normal_to_path optional
+E06BK PASS optional shape Solid/Shell
+E06BK PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BK PASS mixed face groups and shell area advertised
+E06BK PASS optional allow_shell_split and shell_face_count
+E06BK PASS stdio face identity, effective section and change map advertised
+E06BK PASS stdio regeneration shell region list and migration map advertised
+E06BK PASS shell conflict rule advertised
+E06BK PASS reference axis, additional rotation and linked feature advertised
+E06BK PASS pure shell query, normal and projected directions advertised
+E06BK PASS curved shell reference samples, local axes and material_error advertised
+E06BK PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BK PASS three datum system types and defining axes advertised
+E06BK PASS optional material_probe accepts 1 to 32 triples on read only
+E06BK PASS shell datum link, system and varying reference axes advertised
+E06BK PASS face-level polar contacts and segment endpoints advertised
+E06BK PASS effective shell normal and original geometry advertised
+E06BK PASS orphan shell metadata advertised
+E06BK PASS M3D membrane metadata advertised
+E06BK PASS mixed surfaces and solids metadata advertised
+E06BK PASS section fields and source units advertised
+E06BK PASS composite shell metadata advertised
+E06BK PASS preintegration metadata advertised
+E06BK PASS nodal thickness metadata advertised
+E06BK PASS element thickness metadata advertised
+E06BK PASS ply-specific thickness metadata advertised
+E06BK PASS ply rotation metadata advertised
+E06BK PASS named orientation metadata advertised
+E06BK PASS polar orientation metadata advertised
+E06BK PASS shared contact properties and reference metadata advertised
+E06BK PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.52 sec
+E06BK PASS rolling cutback 1U/2, partial line, repeated reply, missing snapshot, gap restore, reset

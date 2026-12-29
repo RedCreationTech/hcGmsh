@@ -72,7 +72,8 @@
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool longJob = scenario == 153;
-  const bool liveJob = scenario == 154;
+  const bool reconnectLog = scenario == 155;
+  const bool liveJob = scenario == 154 || reconnectLog;
   const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
@@ -225,7 +226,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
                               "history_ranges", "history_replay", "job_progress",
-                              "log_pages", "live_progress"}[scenario],
+                              "log_pages", "live_progress", "log_reconnect"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -257,7 +258,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (longJob || liveJob ? "E06BJ"
+      qInfo().noquote() << (reconnectLog ? "E06BK"
+                          : longJob || liveJob ? "E06BJ"
                           : scenario == 152   ? "E06BI"
                           : tornRanges       ? "E06BH"
                           : scenario == 150   ? "E06BG"
@@ -21016,7 +21018,7 @@ $EndElements
         auto p = edit.params;
         if (k == "Steps") {
           p["type"] = "Transient";
-          p["dt"] = "1";
+          p["dt"] = reconnectLog ? "0.5" : "1";
           p["end_time"] = "2";
           p["num_steps"] = "10";
           p["_cae_disabled"] = false;
@@ -23811,6 +23813,20 @@ $EndElements
       if (liveJob) {
         mark("提交三步作业，查看队列分配的作业编号");
         button("caeSubmit");
+        QString original;
+        bool restored = false;
+        const int perStep = reconnectLog ? 4 : 2;
+        auto verifyRows = [&](int last) {
+          check(text(0, 1) == "0" && text(0, 4) == "0", "initial state");
+          for (int i = 1; i <= last; ++i) {
+            const int inc = (i - 1) % perStep + 1;
+            check(text(i, 0).toInt() == (i - 1) / perStep + 1 && text(i, 1).toInt() == inc &&
+                      text(i, 4).toDouble() == i * 2. / perStep &&
+                      text(i, 5).toDouble() == inc * 2. / perStep &&
+                      text(i, 6).toDouble() == 2. / perStep,
+                  "step and increment " + QString::number(i));
+          }
+        };
         QSet<QString> samples;
         until([&] {
           const auto state = params("Jobs")["status"].toString();
@@ -23821,8 +23837,39 @@ $EndElements
                     "live tail label");
               if (samples.isEmpty())
                 mark("求解中实时刷新，日志页标明最近两千行");
-              qInfo() << "E06BJ Running" << time;
+              qInfo() << (reconnectLog ? "E06BK Running" : "E06BJ Running") << time;
               samples.insert(time);
+            }
+            if (reconnectLog) {
+              auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+              auto log = qobject_cast<QPlainTextEdit *>(tabs->widget(0));
+              const int last = table()->rowCount() - 1;
+              if (log->document()->blockCount() == 2000 &&
+                  !log->toPlainText().contains("Time Step 0,")) {
+                verifyRows(last);
+                if (original.isEmpty()) {
+                  mark("日志首段已移出窗口，进度表仍保留初始行");
+                  original = params("Jobs")["job_id"].toString();
+                  check(!original.isEmpty() && last >= 5, "rolling job");
+                  qInfo() << "E06BK before detach" << original << last;
+                  table()->scrollToTop();
+                  wait(850);
+                  mark("断开监控，保留服务器上的求解任务");
+                  button("caeDetach");
+                  check(params("Jobs")["status"] == "Disconnected", "detach");
+                  wait(1050);
+                  mark("使用原编号重新连接，补齐已滚出的历史");
+                  button("caeRetry");
+                } else if (!restored &&
+                           qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("历史已补齐")) {
+                  check(params("Jobs")["job_id"] == original && child_count("Jobs") == 1,
+                        "reattached to original job");
+                  qInfo() << "E06BK restored" << original << last;
+                  restored = true;
+                  mark("核对恢复后的步内增量与步时间");
+                  wait(1050);
+                }
+              }
             }
           }
           return state == "Completed" || state == "Failed" || state == "Disconnected" ||
@@ -23830,28 +23877,30 @@ $EndElements
         }, "queue timeout");
         const auto job = params("Jobs");
         const auto id = job["job_id"].toString();
-        qInfo() << "E06BJ remote" << id << job["status"] << job["reason"] << job["solver_id"];
+        qInfo() << (reconnectLog ? "E06BK remote" : "E06BJ remote") << id << job["status"] << job["reason"] << job["solver_id"];
         check(job["status"] == "Completed" && !id.isEmpty() &&
                   job["solver_id"] == "hc_moose-opt", "remote completion");
         wait(850);
         mark("结果下载完成，核对第三步末尾总时间六秒");
         const int last = table()->rowCount() - 1;
-        // hc_moose reports the initial state before the six solved increments.
-        check(last == 6 && text(0, 1) == "0" && text(0, 4) == "0" &&
-                  text(last, 0) == "3" && text(last, 1) == "2" &&
-                  text(last, 4).toDouble() == 6 && text(last, 5).toDouble() == 2 &&
-                  text(last, 7) != "—" && samples.size() >= 2 &&
+        check(last == 3 * perStep && text(last, 7) != "—" && samples.size() >= 2 &&
                   !qobject_cast<QLabel *>(get("caeLogPage"))->text().contains("2000"),
               QString("final progress %1 samples %2").arg(last + 1).arg(samples.size()));
-        for (int i = 1; i <= last; ++i)
-          check(text(i, 0).toInt() == (i + 1) / 2 && text(i, 1).toInt() == (i - 1) % 2 + 1 &&
-                    text(i, 4).toDouble() == i && text(i, 5).toDouble() == (i - 1) % 2 + 1 &&
-                    text(i, 6).toDouble() == 1, "step and increment " + QString::number(i));
+        verifyRows(last);
+        if (reconnectLog)
+          check(restored && original == id && child_count("Jobs") == 1,
+                "running snapshot and same job id");
         cell(last, 0);
         wait(1500);
         button("caeBack");
         button("caeClose");
         bridge();
+        if (reconnectLog) {
+          qInfo() << "E06BK PASS real queue" << id << "live samples" << samples.size()
+                  << "12 increments, 3 steps, same job after detach, rolling window, MCP";
+          qInfo("cae_ui_e06_log_reconnect PASS");
+          return;
+        }
         qInfo() << "E06BJ PASS real queue" << id << "live samples" << samples.size()
                 << "6 increments 3 steps t=6 MCP";
         qInfo("cae_ui_e06_live_progress PASS");

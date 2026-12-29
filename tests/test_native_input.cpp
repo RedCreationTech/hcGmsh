@@ -4,6 +4,7 @@
 #include "../src/CaeHistory.h"
 #include "../src/CaeHistoryReplay.h"
 #include "../src/CaeJobProgress.h"
+#include "../src/CaeJobLogStream.h"
 #include "../src/CaeResultProjection.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
@@ -75,6 +76,38 @@ int main(int argc, char** argv) {
     CHECK(monitor::Progress("invalid").parse(resume).first().local == "—");
     CHECK(monitor::Progress(QByteArray{}).parse(resume).first().increment == "6");
     CHECK(monitor::Progress(QByteArray{}).parse("0 Nonlinear |R| = 4\n1 Nonlinear |R| = 5e-8").size() == 2);
+    // Move a failed attempt and its step boundary out of the 2000-line
+    // tail. Retrying at a smaller time must not turn it into attempt one.
+    monitor::LogStream stream;
+    const QString start =
+        "WARNING: first\nTime Step 4, time = 4, dt = 1\nSolve Converged!\n"
+        "Time Step 5, time = 5, dt = 1\n50 Nonlinear |R| = 7.2e+03\nDIVERGED\n";
+    const QString retry = "Time Step 5, time = 4.5, dt = 0.5\n";
+    const QString common = QString("iteration\n").repeated(1000);
+    CHECK(stream.accept(start + retry + common + "2 Nonlinear |R| = 9"));
+    const QString second = retry + common + "2 Nonlinear |R| = 9e-12\nSolve Converged!\n" +
+                           QString("next\n").repeated(997);
+    CHECK(stream.accept(second) && stream.accept(second));
+    CHECK(!stream.visible().contains("WARNING") && stream.records().count("WARNING") == 1);
+    auto recovered = monitor::Progress(snapshot).parse(stream.records());
+    CHECK(recovered.size() == 3 && recovered[1].cells()[2] == "1U" &&
+          recovered[2].attempt == "2" && recovered[2].increment == "1" &&
+          recovered[2].residual == "9e-12");
+    const auto intact = stream.records();
+    const QString gap = "Time Step 6, time = 5.5, dt = 1\n" + QString("linear\n").repeated(1999);
+    CHECK(!stream.accept(gap) && stream.records() == intact);
+    QTemporaryDir logs;
+    QFile full(logs.filePath("solve.log"));
+    CHECK(!stream.restore(full.fileName()) && stream.records() == intact);
+    CHECK(full.open(QIODevice::WriteOnly));
+    full.write((start + second + gap).toUtf8());
+    full.close();
+    CHECK(stream.restore(full.fileName()) && stream.accept(gap));
+    recovered = monitor::Progress(snapshot).parse(stream.records());
+    CHECK(recovered.size() == 4 && recovered[2].attempt == "2" &&
+          recovered[3].step == "2" && recovered[3].increment == "2");
+    CHECK(stream.accept("Time Step 0, time = 0\n") && !stream.records().contains("WARNING"));
+    qInfo("E06BK PASS rolling cutback 1U/2, partial line, repeated reply, missing snapshot, gap restore, reset");
     qInfo("E06BI PASS boundaries, cutback, resumed and missing history, invalid snapshot, steady log");
   }
   {

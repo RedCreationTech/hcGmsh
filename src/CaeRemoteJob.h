@@ -1,5 +1,8 @@
 #pragma once
 #include "gmp/SimClient.h"
+#include "CaeJobLogStream.h"
+#include <QElapsedTimer>
+#include <QTemporaryDir>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -13,7 +16,15 @@ namespace gmp {
 class CaeRemoteJob final : public QObject {
   SimClient client;
   QDir folder;
-  QString id, tail, finalState;
+  QString id, finalState;
+  monitor::LogStream stream;
+  // Independent of final downloads. Destruction closes the snapshot client
+  // before removing its staging directory, including on detach.
+  QTemporaryDir staging;
+  SimClient snapshots;
+  QElapsedTimer retrySnapshot;
+  QString syncMessage;
+  quint64 revision = 0;
   struct Artifact {
     QString path, key;
     qint64 size;
@@ -66,12 +77,31 @@ public:
   bool canCancel() const {
     return !done && !cancelling && !id.isEmpty() && finalState.isEmpty();
   }
-  QString liveLog() const { return tail; }
+  QString liveLog() const { return stream.visible(); }
+  QString progressLog() const { return stream.records(); }
+  QString logStatus() const { return syncMessage; }
+  quint64 logRevision() const { return revision; }
   CaeRemoteJob(QObject *parent, const QVariantMap &p, Report onChange)
       : QObject(parent),
         folder(QFileInfo(p.value("input").toString()).absoluteDir()),
         id(p.value("job_id").toString()), report(std::move(onChange)) {
     client.set_base_url(p.value("server").toString());
+    snapshots.set_base_url(p.value("server").toString());
+    connect(&snapshots, &SimClient::job_file_downloaded, this,
+            [this](bool ok, QString dest, QString, QString) {
+              fetchingLog = false;
+              if (done || !finalState.isEmpty())
+                return;
+              if (ok && stream.restore(dest)) {
+                syncMessage = "历史已补齐";
+                retrySnapshot.invalidate();
+              } else {
+                syncMessage = "进度待补齐";
+                retrySnapshot.start();
+              }
+              QFile::remove(dest);
+              ++revision;
+            });
     connect(&client, &SimClient::submit_finished, this,
             [this](bool ok, QJsonObject body, QString error) {
               id = body["job_id"].toString();
@@ -96,8 +126,26 @@ public:
     connect(&client, &SimClient::job_log_fetched, this,
             [this](bool ok, QString log, QString) {
               fetchingLog = false;
-              if (ok && !done && finalState.isEmpty())
-                tail = log;
+              if (done || !finalState.isEmpty())
+                return;
+              if (!ok) {
+                syncMessage = "日志更新失败";
+                return;
+              }
+              if (stream.accept(std::move(log))) {
+                if (syncMessage != "历史已补齐")
+                  syncMessage.clear();
+                return;
+              }
+              if (retrySnapshot.isValid() && retrySnapshot.elapsed() < 5000)
+                return;
+              if (!staging.isValid()) {
+                syncMessage = "进度待补齐";
+                return;
+              }
+              syncMessage = "正在补齐历史";
+              fetchingLog = true;
+              snapshots.download_job_file(id, "logs/solve.log", staging.filePath("live.log"));
             });
     connect(&client, &SimClient::job_fetched, this,
             [this](bool ok, QJsonObject body, QString error) {
@@ -146,7 +194,7 @@ public:
                 // roll progress backwards. Poll job status independently.
                 if (!fetchingLog) {
                   fetchingLog = true;
-                  client.fetch_job_log(id, 2000);
+                  client.fetch_job_log(id, monitor::LogStream::limit);
                 }
               }
               QTimer::singleShot(750, this, [this] { poll(); });

@@ -412,7 +412,7 @@ void SimClient::download_job_file(const QString& job_id,
                                   const QString& file_path,
                                   const QString& dest_path) {
   QDir().mkpath(QFileInfo(dest_path).absolutePath());
-  auto* out = new QFile(dest_path);
+  auto* out = new QFile(dest_path, this);
   if (!out->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
     delete out;
     emit job_file_downloaded(false, dest_path, file_path,
@@ -428,18 +428,18 @@ void SimClient::download_job_file(const QString& job_id,
           [reply, out]() { out->write(reply->readAll()); });
   connect(reply, &QNetworkReply::finished, this,
           [this, reply, out, dest_path, file_path]() {
-            out->flush();
+            const bool written = out->flush() && out->error() == QFileDevice::NoError;
             out->close();
             delete out;
             const int status =
                 reply->attribute(QNetworkRequest::HttpStatusCodeAttribute)
                     .toInt();
-            if (reply->error() != QNetworkReply::NoError || status < 200 ||
+            if (!written || reply->error() != QNetworkReply::NoError || status < 200 ||
                 status >= 300) {
               QFile::remove(dest_path);
               emit job_file_downloaded(
                   false, dest_path, file_path,
-                  status == 0
+                  !written ? QStringLiteral("无法写入本地缓存") : status == 0
                       ? "网络错误（LIMS Facade 不可达？）: " +
                             reply->errorString()
                       : QString("下载失败 (HTTP %1)").arg(status));
