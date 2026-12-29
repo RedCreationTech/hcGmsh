@@ -326,14 +326,32 @@ int main(int argc, char** argv) {
     CHECK(laws.value("Pair").rampEnds.empty());
     entries[1].params["_cae_force_ramp"] = true;
     project(reverse);
-    CHECK(errors.join(" ").contains("压力表") && laws.empty());
+    const auto frozen = laws.value("Pair").previousPressureLaws;
+    CHECK(errors.empty() && frozen.size() == 1 && frozen.value(4).contains("z-") &&
+          !frozen.value(4).contains("x-") && laws.value("Pair").laws == cycle &&
+          laws.value("Pair").rampEnds.value(4) == 6);
+    auto &glide = entries[4].params;
+    const auto constant = glide;
+    glide.remove("friction_coefficient");
+    glide["friction_pressures"] = "0 1200";
+    glide["friction_coefficients"] = "0.05 0.1";
+    entries[2].params["_cae_force_ramp"] = true;
+    project(reverse);
+    const auto tables = laws.value("Pair");
+    CHECK(errors.empty() && tables.previousPressureLaws.size() == 2 &&
+          tables.previousPressureLaws.value(4) == frozen.value(4) &&
+          tables.previousPressureLaws.value(6).contains("(z-0)/1200") &&
+          tables.laws.value(4).contains("(x-0)/1200") && tables.laws.value(6) == cycle.value(0));
+    glide = constant;
     entries[1].params["_cae_force_ramp"] = false;
     entries[2].params["_cae_force_ramp"] = true;
     project(reverse);
     CHECK(errors.empty() && laws.value("Pair").rampEnds.size() == 1 &&
           laws.value("Pair").rampEnds.value(6) == 9 && laws.value("Pair").laws == cycle);
     entries[2].params["_cae_force_ramp"] = false;
-    qInfo("E05BA PASS immediate, ramp into pressure table, previous nodal pressure guard");
+    CHECK(laws.value("Pair").previousPressureLaws.empty());
+    qInfo("E05BA PASS immediate and ramp into pressure table");
+    qInfo("E05BC PASS saved pressure for table to constant and consecutive table ramps");
     project({{"contact_property_id", "Steel"}});
     CHECK(errors.empty() && laws.empty());
     for (auto change : QList<QVariantMap>{{{"_active", false}}, {{"secondary", "Right"}},

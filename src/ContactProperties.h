@@ -37,7 +37,7 @@ inline bool hasTable(const QVariantMap &p) {
          p.contains("friction_coefficients");
 }
 
-inline QString frictionExpression(const QVariantMap &p) {
+inline QString frictionExpression(const QVariantMap &p, bool previousPressure = false) {
   if (p.value("model") != "coulomb")
     return {};
   constexpr auto number = [](double v) { return QString::number(v, 'g', 17); };
@@ -65,14 +65,14 @@ inline QString frictionExpression(const QVariantMap &p) {
     const double mu = y[i].toDouble(&ok);
     if (!ok || !std::isfinite(mu) || mu < 0.)
       return {};
-    // MOOSE passes local LM pressure in x. Clamp each ramp outside its
+    // x is current LM pressure, z is the saved pressure in GmpStepFriction. Clamp each ramp outside its
     // interval, keeping the first/last coefficient beyond the data range.
     if (i == 0)
       expr = number(mu);
     else
-      expr += QString("+(%1)*min(1,max(0,(x-%2)/%3))")
+      expr += QString("+(%1)*min(1,max(0,(%4-%2)/%3))")
                   .arg(number(mu - lastMu), number(previous),
-                       number(pressure - previous));
+                       number(pressure - previous), previousPressure ? "z" : "x");
     previous = pressure;
     lastMu = mu;
   }

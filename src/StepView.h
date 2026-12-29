@@ -753,6 +753,8 @@ struct StepRange {
 struct FrictionSchedule {
   QMap<double, QString> laws;
   QMap<double, double> rampEnds;
+  // Only a ramp from a pressure-dependent law needs the previous nodal field.
+  QMap<double, QString> previousPressureLaws;
 };
 using FrictionSchedules = QMap<QString, FrictionSchedule>;
 
@@ -760,7 +762,7 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
                             const QStringList &live, const QList<double> &time,
                             const contact::Properties &properties,
                             const QSet<QString> &rampSteps,
-                            FrictionSchedules &schedules, QStringList *issues) {
+                            FrictionSchedules &schedules) {
   const auto &source = pair.params;
   if (pair.id.isEmpty() || source.value("_cae_disabled").toBool() ||
       source.value("type") != "Contact" || !source.contains("_cae_start") ||
@@ -772,7 +774,7 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
       return false;
   QVariantMap geometry, first;
   FrictionSchedule schedule;
-  bool previousTable = false;
+  QString previousTable;
   for (qsizetype i = 0; i < live.size(); ++i) {
     auto current = at(source, all, live[i]);
     if (current.value("type") != "Contact" || !contact::resolve(current, properties) ||
@@ -784,7 +786,8 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
       return false;
     if (!i)
       first = current;
-    const bool usesTable = contact::hasTable(current);
+    const auto savedLaw = contact::hasTable(current)
+                              ? contact::frictionExpression(current, true) : QString();
     for (auto field : {"friction_coefficient", "friction_coefficients", "friction_pressures"})
       current.remove(field);
     if (!i)
@@ -793,19 +796,13 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
       return false;
     if (!i || schedule.laws.last() != mu) {
       if (i && rampSteps.contains(live[i])) {
-        // Pressure in the function is the current iterate. The preceding
-        // step's nodal values cannot be reconstructed from that pressure.
-        if (previousTable) {
-          if (issues)
-            *issues << pair.name + " · 摩擦斜坡需要上一步末各点的摩擦系数。"
-                                   "前一步使用压力表，请改用瞬时变化。";
-          return false;
-        }
+        if (!previousTable.isEmpty())
+          schedule.previousPressureLaws.insert(time[i], previousTable);
         schedule.rampEnds.insert(time[i], time[i + 1]);
       }
       schedule.laws.insert(time[i], mu);
     }
-    previousTable = usesTable;
+    previousTable = savedLaw;
   }
   // The same multiplier variables remain live across all periods. An
   // inactive period or a different interface must never take this path.
@@ -1095,7 +1092,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
   FrictionSchedules schedules;
   for (auto e : prepared) {
     if (e.kind == "Interactions")
-      compileFriction(e, all, live, time, definitions, rampSteps, schedules, issues);
+      compileFriction(e, all, live, time, definitions, rampSteps, schedules);
     if ((e.kind != "Loads" && e.kind != "BC") ||
         !e.params.contains("_cae_start") ||
         !all.contains(e.params.value("_cae_start").toString())) {

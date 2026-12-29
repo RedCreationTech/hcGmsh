@@ -851,7 +851,9 @@ class CaeWorkspace : public QObject {
       pages[3]->setPlainText(out.executioner);
       notice(out.errors.empty()
                  ? combined->isChecked()
-                       ? (out.mortar_contact.contains("symbol_names = 'clock now'")
+                       ? (out.mortar_contact.contains("type = GmpStepContact")
+                              ? "连续输入 · 线性变化从上一步末节点压力开始，求解端需加载 GmpContact 扩展。"
+                          : out.mortar_contact.contains("symbol_names = 'clock now'")
                               ? "连续输入 · 摩擦按分析步线性变化，在输出请求页核对起止时刻。"
                           : out.mortar_contact.contains("TimePostprocessor")
                               ? "连续输入 · 摩擦在换步后首个增量立即切换，在输出请求页核对同步时刻。"
@@ -1293,7 +1295,7 @@ class CaeWorkspace : public QObject {
     variation->addWidget(instantaneous);
     variation->addWidget(ramp);
     solver->addRow("默认载荷随时间的变化", variation);
-    ramp->setToolTip("设置新建集中力和力矩的默认幅值，并控制连续接触对的摩擦变化。摩擦斜坡要求上一步为常数。");
+    ramp->setToolTip("设置新建集中力和力矩的默认幅值，并控制连续接触对的摩擦变化。上一步使用压力表时，线性变化需要求解端加载 GmpContact 扩展。");
     auto setVariation = [=] {
       const bool enabled = type->currentIndex() != 2;
       instantaneous->setEnabled(enabled);
@@ -4692,6 +4694,7 @@ class CaeWorkspace : public QObject {
         method = properties.value(ref).name + " · " + method;
       if (active.value("formulation") == "mortar" && !steps.empty()) {
         QString previous = contact::frictionExpression(active);
+        bool previousTable = contact::hasTable(active);
         bool switching = false;
         for (auto step : steps) {
           const auto params = data(step);
@@ -4712,8 +4715,10 @@ class CaeWorkspace : public QObject {
               method += properties.value(prop).name + " · ";
             method += contact::hasTable(next) ? propertyBehavior(next).label()
                                              : "μ = " + next.value("friction_coefficient").toString();
-            method += params.value("_cae_force_ramp").toBool() ? "（线性变化）" : "（瞬时）";
+            method += !params.value("_cae_force_ramp").toBool() ? "（瞬时）"
+                      : previousTable ? "（线性变化，需 GmpContact）" : "（线性变化）";
           }
+          previousTable = contact::hasTable(next);
           previous = law;
         }
       }

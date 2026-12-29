@@ -24,6 +24,11 @@ InputWorkflow::Preview InputWorkflow::preview(const Generator::Input& model, QSt
   Preview result;
   result.generated = Generator::generate(model);
   result.errors = result.generated.errors;
+  // Replace only the exact generated registration, preserving custom Problem blocks.
+  source.remove(Generator::pressureHistoryProblem);
+  if (result.generated.mortar_contact.contains(Generator::pressureHistoryProblem) &&
+      source.contains(QRegularExpression(R"((?m)^\s*\[Problem\])")))
+    result.errors << "已有自定义 Problem 块，请先核对 GmpContact 扩展注册，避免覆盖。";
   if (ThermalPrism::active(model.entries)) {
     for (const auto& issue : issues) {
       const auto fields = issue.toMap();
@@ -196,6 +201,7 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   static const QRegularExpression mortarContact(
       R"((?m)^\[(?:Mesh|Functions|Variables|Constraints|UserObjects|Postprocessors)/gmp_mortar_[0-9]+_[A-Za-z0-9]+\]\r?\n(?:  [^\r\n]*\r?\n)+\[\]\r?(?:\n|$))");
   input.remove(mortarContact);
+  input.remove(Generator::pressureHistoryProblem);
   if (!model.mesh_path.isEmpty()) input = inject_mesh_block(input, model.mesh_path);
   // Suppressing or reselecting the tie must not leave any old multipliers.
   // Keep manual constraints outside the reserved generated namespace.

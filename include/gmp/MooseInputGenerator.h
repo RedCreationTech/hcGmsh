@@ -21,6 +21,10 @@ namespace gmp {
 
 class MooseInputGenerator {
  public:
+  static constexpr auto pressureHistoryProblem =
+      "# GMP-ISE generated nodal pressure history\n"
+      "[Problem]\n  register_objects_from = GmpContactApp\n"
+      "  library_name = libgmp_contact-opt.la\n[]\n";
   struct Input {
     QList<ProjectModelEntry> entries;  // 全部模型条目，保持模型树顺序
     QString displacements;             // [GlobalParams]（档案解析结果注入）

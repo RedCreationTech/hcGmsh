@@ -217,7 +217,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "step_pairs",
                               "friction_steps",
                               "friction_ramp",
-                              "pressure_ramp"}[scenario],
+                              "pressure_ramp", "pressure_start"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -249,7 +249,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 145   ? "E05BB"
+      qInfo().noquote() << (scenario == 146   ? "E05BC"
+                            : scenario == 145 ? "E05BB"
                             : scenario == 144 ? "E05BA"
                             : scenario == 143 ? "E05AZ"
                          : scenario == 142   ? "E05AY"
@@ -490,7 +491,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool pressureRamp = scenario == 145;
-  const bool frictionRamp = scenario == 144 || pressureRamp;
+  const bool pressureStart = scenario == 146;
+  const bool frictionRamp = scenario == 144 || pressureRamp || pressureStart;
   const bool frictionSteps = scenario == 143 || frictionRamp;
   const bool stepPairs = scenario == 142 || frictionSteps;
   const bool mergePairs = scenario == 139 || stepPairs;
@@ -20925,7 +20927,7 @@ $EndElements
         savedPairs << objectKey("Constraints", 0);
       }
       if (detectPairs) {
-        if (frictionRamp)
+        if (frictionRamp && !pressureStart)
           add("InteractionProperties", "Steel",
               {{"type", "ContactProperty"}, {"model", "coulomb"}, {"formulation", "mortar"},
                {"tangential_defined", true}, {"friction_coefficient", "0.2"}});
@@ -21088,6 +21090,19 @@ $EndElements
             button("caePropertyCancel");
             button("caeClose");
           }
+          if (pressureStart) {
+            mark("查看 Steel 初始压力表，核对三行摩擦系数和压力");
+            button("caeInteractionProperties");
+            cell(0, 0);
+            check(text(0, 0) == "Steel", "initial table");
+            button("caeEdit");
+            auto g = frictionGrid();
+            check(g->isVisible() && g->rowCount() == 3 && g->item(1, 0)->text() == "0.18" &&
+                      g->item(1, 1)->text() == "1000", "starting pressure table");
+            wait(1550);
+            button("caePropertyCancel");
+            button("caeClose");
+          }
           mark("核对 Push 创建的 Steel 与合并从面");
           button("caeInteractions");
           cell(0, 3);
@@ -21115,7 +21130,8 @@ $EndElements
                 "save instantaneous reference");
           const auto instant = preview_input();
           check(instant.errors.empty() && instant.text.contains("sync_times = '4'") &&
-                    !instant.text.contains("gmp_mortar_1_now"), "instantaneous deck");
+                    !instant.text.contains("gmp_mortar_1_now") && !instant.text.contains("GmpContact"),
+                "instantaneous deck");
           mark("分析步管理器，编辑 Reverse 的其他选项");
           button("caeSteps");
           editReverse();
@@ -21148,6 +21164,15 @@ $EndElements
           check(page->find("(now-4)/4") && page->toPlainText().contains("TIMESTEP_BEGIN"),
                 "ramp timing");
           wait(1650);
+          if (pressureStart) {
+            mark("核对第四秒的压力快照和求解端扩展提示");
+            check(page->find("pressure_snapshots = '4'") &&
+                      page->toPlainText().contains("type = GmpStepFriction") &&
+                      page->toPlainText().contains("(z-1000)") &&
+                      qobject_cast<QLabel *>(get("caeMessage"))->text().contains("GmpContact"),
+                  "previous pressure and extension notice");
+            wait(1650);
+          }
           button("caePreviewBack");
           button("caeClose");
         } else if (stepPairs) {
@@ -22608,13 +22633,20 @@ $EndElements
             check(again.text.count("type = TimePostprocessor") == (frictionRamp ? 2 : 1) &&
                       again.text.count(frictionRamp ? "sync_times = '4 8'" : "sync_times = '4'") == 1,
                   "unique clock");
+            check(again.text.count("register_objects_from = GmpContactApp") == (pressureStart ? 1 : 0),
+                  "unique extension registration");
+            if (pressureStart) {
+              const auto custom = InputWorkflow::preview(model, "[Problem]\n  type = FEProblem\n[]\n", {});
+              check(!custom.errors.empty() && custom.text.isEmpty(), "keep custom Problem");
+            }
             auto reverted = model;
             for (auto &entry : reverted.entries)
               if (entry.kind == "Interactions")
                 entry.params.remove("_cae_updates");
             const auto plain = InputWorkflow::preview(reverted, again.text, {});
             check(plain.errors.empty() && !plain.text.contains("gmp_mortar_1_clock") &&
-                      !plain.text.contains("gmp_mortar_1_now") &&
+                      !plain.text.contains("gmp_mortar_1_now") && !plain.text.contains("GmpContact") &&
+                      !plain.text.contains("GmpStep") &&
                       !plain.text.contains("sync_times") && !plain.text.contains("if(clock"),
                   "remove clock on reset");
           }
@@ -23421,7 +23453,8 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(pressureRamp ? "核对 Glide 的三行压力表和线性变化"
+        mark(pressureStart ? "核对作业摘要，压力表过渡到常数需要 GmpContact"
+             : pressureRamp ? "核对 Glide 的三行压力表和线性变化"
              : frictionRamp ? "作业摘要核对从 0.2 线性变化至 0.08"
              : mergePairs ? "核对一个主面、合并从面和 Steel"
              : sharedMain ? "核对共用主面、独立从面和两处 Steel"
@@ -23433,7 +23466,8 @@ $EndElements
         if (frictionSteps)
           check(summary.contains(pressureRamp ? "Reverse · Glide · 压力相关 · 3 行"
                                               : "Reverse · Glide · μ = 0.08") &&
-                    summary.contains(frictionRamp ? "（线性变化）" : "（瞬时）"), summary);
+                    summary.contains(pressureStart ? "（线性变化，需 GmpContact）"
+                                                   : frictionRamp ? "（线性变化）" : "（瞬时）"), summary);
         if (mergePairs)
           check(summary.count("Steel") == 1 &&
                     summary.contains("Base → SecondaryA SecondaryB"), summary);
@@ -23571,7 +23605,10 @@ $EndElements
               continue;
             if (!frictionSteps && (frame == 5 || frame == 6))
               continue;
-            mark(pressureRamp && frame == 5 ? "第五秒，压力不同，左侧各点的极限不同"
+            mark(pressureStart && frame == 5 ? "第五秒，按第四秒各点压力计算左侧摩擦极限"
+                 : pressureStart && frame == 6 ? "第六秒，右侧滑移，左侧粘着"
+                 : pressureStart && frame == 7 ? "第七秒，左右两侧反向滑移，极限仍有差别"
+                 : pressureRamp && frame == 5 ? "第五秒，压力不同，左侧各点的极限不同"
                  : pressureRamp && frame == 6 ? "第六秒，右侧达到压力相关摩擦极限"
                  : pressureRamp && frame == 7 ? "第七秒，反向滑移时按当前压力插值"
                  : pressureRamp && frame == 8 ? "第八秒，斜坡结束，完全采用压力表"
@@ -23604,7 +23641,10 @@ $EndElements
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
             const double expected =
-                pressureRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
+                pressureStart ? (frame == 3 ? -298.260999 : frame == 4 ? -454.960233
+                                 : frame == 5 ? -373.212006 : frame == 6 ? 24.679309
+                                 : frame == 7 ? 146.727844 : 31.625184)
+                : pressureRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
                                 : frame == 5 ? -320.986504 : frame == 6 ? 63.354899
                                 : frame == 7 ? 144.163668 : frame == 8 ? 48.525446 : 35.810323)
                 : frictionRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
@@ -23674,7 +23714,7 @@ $EndElements
                     props.first().toObject()["name"] == "Steel" &&
                     props.first().toObject()["object_id"].toString() ==
                         sharedId &&
-                    (pressureFriction && !frictionRamp
+                    (pressureFriction && (!frictionRamp || pressureStart)
                          ? (def["friction_pressures"] == "0 1000 2000" &&
                             def["friction_coefficients"] == "0.1 0.18 0.3" &&
                             !def.contains("friction_coefficient"))
@@ -23716,6 +23756,11 @@ $EndElements
                           !law.contains("friction_coefficient"), "MCP pressure table");
                 qInfo("E05BB PASS pressure table import, cancel, ramp, inherited pressure, 11 frames and MCP");
                 qInfo("cae_ui_e05_pressure_ramp PASS");
+                return;
+              }
+              if (pressureStart) {
+                qInfo("E05BC PASS pressure snapshot, step ramp, reopen, 10 frames and MCP");
+                qInfo("cae_ui_e05_pressure_start PASS");
                 return;
               }
               qInfo("E05BA PASS step default, cancel, reopen, two clocks, 10 frames, MCP");

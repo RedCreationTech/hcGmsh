@@ -405,6 +405,17 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
     QString symbols;
     const auto schedule = friction.value(pair->id);
     const auto &laws = schedule.laws;
+    const bool history = !schedule.previousPressureLaws.empty();
+    QString constraint = "ComputeFrictionalForceLMMechanicalContact";
+    if (history) {
+      if (!out.mortar_contact.startsWith(MooseInputGenerator::pressureHistoryProblem))
+        out.mortar_contact.prepend(MooseInputGenerator::pressureHistoryProblem);
+      QStringList times;
+      for (double start : schedule.previousPressureLaws.keys())
+        times << QString::number(start, 'g', 17);
+      constraint = "GmpStepContact\n  pressure_snapshots = '" + times.join(' ') + "'";
+      out.generation_report += pair->name + " · 保存步末节点压力，求解端需加载 GmpContact 扩展\n";
+    }
     if (!laws.empty()) {
       const auto clock = prefix + "clock";
       const auto now = prefix + "now";
@@ -441,7 +452,7 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
           const auto stop = QString::number(end, 'g', 17);
           boundaries.insert(end, stop);
           auto previousLaw = it;
-          const auto start = (--previousLaw).value();
+          const auto start = schedule.previousPressureLaws.value(it.key(), (--previousLaw).value());
           target = QString("(%1)+((%2)-(%1))*min(1,max(0,(now-%3)/%4))")
                        .arg(start, target, boundary, QString::number(end - it.key(), 'g', 17));
           out.generation_report += pair->name + " · 摩擦线性变化 " + boundary + " → " + stop + "\n";
@@ -449,9 +460,9 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
         mu = QString("if(clock>=%1,%2,%3)").arg(boundary, target, mu);
       }
     }
-    out.mortar_contact += QString("[Functions/%1mu]\n  type = ParsedFunction\n"
+    out.mortar_contact += QString("[Functions/%1mu]\n  type = %4\n"
                                   "%2  expression = '%3'\n[]\n")
-                              .arg(prefix, symbols, mu);
+                              .arg(prefix, symbols, mu, history ? "GmpStepFriction" : "ParsedFunction");
     const QString common =
         QString("  primary_boundary = %1\n  secondary_boundary = %2\n"
                 "  primary_subdomain = %4\n  secondary_subdomain = "
@@ -474,13 +485,13 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
             "  lm_variable_tangential_two = %1t2\n  secondary_variable = "
             "disp_x\n%3[]\n"
             "[Constraints/%1law]\n  type = "
-            "ComputeFrictionalForceLMMechanicalContact\n"
+            "%4\n"
             "%2  variable = %1n\n%3  use_displaced_mesh = true\n  "
             "function_friction = %1mu\n"
             "  c = 1e6\n  c_t = 1e6\n  friction_lm = %1t1\n  friction_lm_dir = "
             "%1t2\n"
             "  weighted_gap_uo = %1vel\n  weighted_velocities_uo = %1vel\n[]\n")
-            .arg(prefix, common, disp);
+            .arg(prefix, common, disp, constraint);
     for (const auto &part : components) {
       const bool normal = part == "n";
       for (QString axis : {"x", "y", "z"})

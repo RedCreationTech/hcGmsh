@@ -276,3 +276,54 @@ def check_pressure_ramp(folder, constant):
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
     check(docs / "p0-e05ar", docs / "p0-e05aq")
+
+
+def check_pressure_start(folder, immediate):
+    """E05BC. Recover the t=4 coefficient from each node, including clamping."""
+    deck = (folder / "model.i").read_text()
+    for item in ("register_objects_from = GmpContactApp", "type = GmpStepFriction",
+                 "type = GmpStepContact", "pressure_snapshots = '4'", "sync_times = '4 8'"):
+        assert deck.count(item) == 1, item
+    history, fields, x, z = read(folder)
+    reference, ref_fields, ox, oz = read(immediate)
+    np.testing.assert_array_equal(x, ox)
+    np.testing.assert_array_equal(z, oz)
+
+    def close(actual, expected, tol=2e-6):
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=0, equal_nan=False)
+
+    fixed, roof = np.isclose(z, 0), z > 2
+    assert fixed.sum() == roof.sum() == 8
+    residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
+    balance = residual[:, fixed | roof].sum(axis=1)
+    close(balance, 0)
+    alpha = np.clip((history["time"][:, None] - 4) / 4, 0, 1)
+    for side, gap, slip, sticking in [("A", .001, 5, 6), ("B", .003, 6, 5)]:
+        columns = [f"Fixed{side}_reaction_{a}" for a in "xyz"]
+        reaction = np.column_stack([history[c] for c in columns])
+        ref = np.column_stack([reference[c] for c in columns])
+        close(reaction, residual[:, fixed & (x < 2 if side == "A" else x > 2)].sum(axis=1))
+        close(reaction[[0, 1, 2, 3, 4, 8, 9]], ref[[0, 1, 2, 3, 4, 8, 9]])
+        close(reaction[[0, 9]], 0)
+        nodes = np.isclose(z, 1 + gap)
+        assert nodes.sum() == 4
+        keys = ["gmp_mortar_1_" + suffix for suffix in ("n", "t1", "t2")]
+        for k in keys:
+            close(fields[k][:5, nodes], ref_fields[k][:5, nodes])
+            close(fields[k][[0, 9]][:, nodes], 0)
+        n, t1, t2 = [fields[k][:, nodes] for k in keys]
+        assert np.all(n[1:9] > 0)
+        ratio = np.hypot(t1, t2) / np.where(n > 1e-6, n, 1)
+        table = np.interp(n, [0, 1000, 2000], [.1, .18, .3])
+        limit = (1 - alpha) * table[4] + .08 * alpha
+        limit[:4] = table[:4]
+        assert np.all(ratio <= limit + 2e-7)
+        close(ratio[[4, slip, 7, 8]], limit[[4, slip, 7, 8]], 2e-7)
+        assert np.all(ratio[sticking] < limit[sticking] - .01)
+        assert np.all(t2[4] * t2[7:9] < 0)
+        moving = (1 - alpha) * table + .08 * alpha
+        difference = np.max(abs(ratio[slip] - moving[slip]))
+        assert difference > .003
+        print(f"E05BC PASS {side} t={slip}, frozen {ratio[slip].min():.6f} to "
+              f"{ratio[slip].max():.6f}, moving law error {difference:.6f}")
+    print(f"E05BC PASS 10 frames, 8 nodes, maximum imbalance {abs(balance).max():.3g}")
