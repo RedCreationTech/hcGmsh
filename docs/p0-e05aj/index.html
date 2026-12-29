@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E05AJ · 带间隙马鞍面的最近点与传力 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E05AJ</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E05AJ · 带间隙马鞍面的最近点与传力</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E05AJ.mp4", "sha256": "f58c583b1675ea7f92073eaba6f947ca2213ee12cac8e07efd254f102445e98d", "groups": [{"id": "saddle_gap_tie", "title": "带间隙马鞍面的最近点与传力", "start": 0.0}], "rows": [{"id": "E05AJ-01", "group": "saddle_gap_tie", "title": "相互作用模块，新建绑定约束 Bond", "start": 0.0, "end": 4.0}, {"id": "E05AJ-02", "group": "saddle_gap_tie", "title": "先选上部实体的底面作为主面", "start": 4.0, "end": 6.4}, {"id": "E05AJ-03", "group": "saddle_gap_tie", "title": "再选下部实体的顶面作为从面", "start": 6.4, "end": 9.0}, {"id": "E05AJ-04", "group": "saddle_gap_tie", "title": "交换主从面，选择下部马鞍面", "start": 9.0, "end": 11.4}, {"id": "E05AJ-05", "group": "saddle_gap_tie", "title": "选择节点到面，逐点计算三维距离", "start": 11.4, "end": 13.8}, {"id": "E05AJ-06", "group": "saddle_gap_tie", "title": "默认容差内，十三个节点需要调整", "start": 13.8, "end": 16.2}, {"id": "E05AJ-07", "group": "saddle_gap_tie", "title": "指定零点零一四，全部超差", "start": 16.2, "end": 19.15}, {"id": "E05AJ-08", "group": "saddle_gap_tie", "title": "容差等于最大距离，十三点均绑定", "start": 19.15, "end": 21.55}, {"id": "E05AJ-09", "group": "saddle_gap_tie", "title": "关闭初始调整，保留间隙", "start": 21.55, "end": 23.95}, {"id": "E05AJ-10", "group": "saddle_gap_tie", "title": "容差设为零点零一五，仅两个节点满足", "start": 23.95, "end": 26.35}, {"id": "E05AJ-11", "group": "saddle_gap_tie", "title": "增至零点零一五四，十个节点在容差内", "start": 26.35, "end": 28.75}, {"id": "E05AJ-12", "group": "saddle_gap_tie", "title": "重新开启调整，移动十个曲面节点", "start": 28.75, "end": 31.85}, {"id": "E05AJ-13", "group": "saddle_gap_tie", "title": "绿色查看曲面绑定组", "start": 31.85, "end": 34.25}, {"id": "E05AJ-14", "group": "saddle_gap_tie", "title": "黄色查看两个高角点和中心点", "start": 34.25, "end": 40.05}, {"id": "E05AJ-15", "group": "saddle_gap_tie", "title": "在二阶实体曲面上创建压力", "start": 40.05, "end": 43.7}, {"id": "E05AJ-16", "group": "saddle_gap_tie", "title": "选择顶部受压面 Roof", "start": 43.7, "end": 46.1}, {"id": "E05AJ-17", "group": "saddle_gap_tie", "title": "总力设为一百牛，按初始面积换算", "start": 46.1, "end": 50.15}, {"id": "E05AJ-18", "group": "saddle_gap_tie", "title": "保存重开，检查绑定与载荷", "start": 50.15, "end": 53.7}, {"id": "E05AJ-19", "group": "saddle_gap_tie", "title": "复查主面与从面，取消临时交换", "start": 53.7, "end": 56.3}, {"id": "E05AJ-20", "group": "saddle_gap_tie", "title": "创建完整分析作业，指定求解程序", "start": 56.3, "end": 58.7}, {"id": "E05AJ-21", "group": "saddle_gap_tie", "title": "复核节点到面、编号检查与求解设置", "start": 58.7, "end": 61.15}, {"id": "E05AJ-22", "group": "saddle_gap_tie", "title": "提交混阶作业，监控两秒加载过程", "start": 61.15, "end": 69.45}, {"id": "E05AJ-23", "group": "saddle_gap_tie", "title": "查看初始帧和两个加载增量", "start": 69.45, "end": 75.65}, {"id": "E05AJ-24", "group": "saddle_gap_tie", "title": "下部支座反力约七十九牛", "start": 75.65, "end": 78.05}, {"id": "E05AJ-25", "group": "saddle_gap_tie", "title": "检查横向合力接近零", "start": 78.05, "end": 80.45}, {"id": "E05AJ-26", "group": "saddle_gap_tie", "title": "回到竖向反力，核对半载和满载", "start": 80.45, "end": 82.85}, {"id": "E05AJ-27", "group": "saddle_gap_tie", "title": "主变量选择上部马鞍面的竖向位移", "start": 82.85, "end": 85.25}, {"id": "E05AJ-28", "group": "saddle_gap_tie", "title": "工具，显示组，创建，选择节点", "start": 85.25, "end": 87.65}, {"id": "E05AJ-29", "group": "saddle_gap_tie", "title": "内部集，打开视口高亮", "start": 87.65, "end": 90.75}, {"id": "E05AJ-30", "group": "saddle_gap_tie", "title": "替换为十个已调整的曲面节点", "start": 90.75, "end": 93.15}, {"id": "E05AJ-31", "group": "saddle_gap_tie", "title": "只看高角点和中心点的位移", "start": 93.15, "end": 97.3}, {"id": "E05AJ-32", "group": "saddle_gap_tie", "title": "另存为显示组 FreeEnd", "start": 97.3, "end": 99.7}, {"id": "E05AJ-33", "group": "saddle_gap_tie", "title": "添加绑定组，合并为十三个节点", "start": 99.7, "end": 102.1}, {"id": "E05AJ-34", "group": "saddle_gap_tie", "title": "切换到半载，重新调用 FreeEnd", "start": 102.1, "end": 105.6}, {"id": "E05AJ-35", "group": "saddle_gap_tie", "title": "恢复全部，核对完整结果", "start": 105.6, "end": 109.15}, {"id": "E05AJ-36", "group": "saddle_gap_tie", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 109.15, "end": 114.85}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "4d5ed3ba892cfda40d68496e8fc5b46118ebd84c137738980c7e885dc146d14f", "cues": [[0.1, 1.51, "新建绑定约束"], [4.1, 5.5, "先选上部底面"], [6.5, 7.85, "再选下部顶面"], [9.1, 10.31, "交换主从面"], [11.5, 12.92, "选择节点到面"], [13.9, 15.45, "默认调整十三点"], [16.3, 17.73, "间隙全部超差"], [19.25, 20.92, "十三点都在容差内"], [21.65, 23.59, "关闭调整，保留间隙"], [24.05, 26.03, "减小容差，只剩两点"], [26.45, 28.16, "增至零点零一五四"], [28.85, 30.74, "开启调整，移动十点"], [31.95, 33.61, "绿色是十个绑定点"], [34.35, 35.93, "黄色是三个自由点"], [40.15, 41.25, "新建压力"], [43.8, 45.16, "选择顶部曲面"], [46.2, 48.35, "输入一百牛，按面积换算"], [50.25, 51.35, "保存重开"], [53.8, 55.8, "检查绑定，取消交换"], [56.4, 58.12, "创建完整分析作业"], [58.8, 60.2, "复核初始调整"], [61.25, 63.22, "提交作业，监控求解"], [69.55, 70.96, "查看三帧结果"], [75.75, 77.55, "支座反力约七十九牛"], [78.15, 79.77, "横向合力接近零"], [80.55, 82.44, "核对半载和满载反力"], [82.95, 84.4, "选择竖向位移"], [85.35, 86.94, "创建节点显示组"], [87.75, 89.16, "打开内部集高亮"], [90.85, 92.37, "查看十个调整点"], [93.25, 94.88, "查看三个未绑定点"], [97.4, 98.78, "保存未绑定组"], [99.8, 101.23, "合并为十三点"], [102.2, 103.9, "半载调出未绑定组"], [105.7, 107.12, "恢复完整模型"], [109.25, 111.5, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"saddle_gap_tie": "<h1 id=\"e05aj--带间隙马鞍面的最近点与传力\">E05AJ · 带间隙马鞍面的最近点与传力<\/h1>\n<p><a href=\"bar.msh\">网格<\/a>上部为两个二阶 HEX20，下部为四个一阶 HEX8。上部底面 Upper 的高度为 (x − 0.5)(y − 0.5)/2，下部顶面 Lower 比它低 1/64 m。主面沿 x = 0.375、y = 0.375 分区，节点编号与从面独立。材料、支座、分析步和幅值已预设。<\/p>\n<h2 id=\"对照录像复测\">对照录像复测<\/h2>\n<table>\n<thead>\n<tr>\n<th>片段<\/th>\n<th>操作与预期<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"index.html#E05AJ-01\">01～05<\/a><\/td>\n<td>相互作用 → 创建约束 → 绑定。选择 Upper、Lower，交换为 Lower 主面、Upper 从面，选择节点到面。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-06\">06～08<\/a><\/td>\n<td>默认容差可调整 13 个节点。指定 0.014，全部超差。改成 0.015625 时刚好包含两个高角点和中心点，恢复 13 个。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-09\">09～12<\/a><\/td>\n<td>关闭初始调整。容差减至 0.015，仅 4、21 号满足。增加至 0.0154，确认 10 个绑定点、3 个未绑定点。重新开启初始调整。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-13\">13～14<\/a><\/td>\n<td>区域检查中，绿色绑定组为 2、3、4、9、10、14、21、25、26、28。黄色未绑定组为高角点 1、22 和中心点 12。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-15\">15～19<\/a><\/td>\n<td>在 Roof 施加 100 N 总力，按初始面积换算为压力，选择 Ramp。保存重开，检查主从面，临时交换后取消。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-20\">20～22<\/a><\/td>\n<td>创建完整分析作业，核对初始调整 10 个点。指定求解程序，提交并监控。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-23\">23～26<\/a><\/td>\n<td>查看初始、半载、满载三帧。顶面压力沿法向分布，按水平投影面积计算的支座竖向反力约为 0、39.4741、78.9481 N，横向合力接近零。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-27\">27～31<\/a><\/td>\n<td>选择上部竖向位移 disp_z。工具 → 显示组 → 创建 → 节点 → 内部集。依次替换为 gmp_tied 和 gmp_untied，查看移动后的 10 个节点和原位的 3 个节点。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-32\">32～35<\/a><\/td>\n<td>未绑定组另存为 FreeEnd。添加绑定组后共 13 个点。切换至半载，调出 FreeEnd，复核 3 个点的位移，再恢复全部。<\/td>\n<\/tr>\n<tr>\n<td><a href=\"index.html#E05AJ-36\">36<\/a><\/td>\n<td>独立 MCP 只读自测。另核对重开后的主从面、节点到面方法、0.0154 容差、初始调整、压力与作业。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<h2 id=\"从面节点到主面的最近距离\">从面节点到主面的最近距离<\/h2>\n<p>依据 <a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm\">Abaqus 2025 绑定约束手册<\/a>，节点到面按三维最近距离筛选。即使竖向间隔相同，最近点也可以位于面内、边或角点。程序比较各片内部驻点及四条有限边上的距离。独立脚本使用本例曲面方程和有界迭代求解。<\/p>\n<table>\n<thead>\n<tr>\n<th>从面编号<\/th>\n<th>最近点<\/th>\n<th>距离（m）<\/th>\n<th>容差 0.0154<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>4、21<\/td>\n<td>面内<\/td>\n<td>0.0147370441<\/td>\n<td>绑定<\/td>\n<\/tr>\n<tr>\n<td>14、25<\/td>\n<td>面内<\/td>\n<td>0.0150513665<\/td>\n<td>绑定<\/td>\n<\/tr>\n<tr>\n<td>2、3、9、10、26、28<\/td>\n<td>外边<\/td>\n<td>0.0151584766<\/td>\n<td>绑定<\/td>\n<\/tr>\n<tr>\n<td>12<\/td>\n<td>面内<\/td>\n<td>0.015625<\/td>\n<td>未绑定<\/td>\n<\/tr>\n<tr>\n<td>1、22<\/td>\n<td>角点<\/td>\n<td>0.015625<\/td>\n<td>未绑定<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>阈值预检还核对了 0.015625 及其前一个浮点数、面片换序、穿透与交叉。包含 12 号时，它的位移由 43、44、46、49 号以 0.64、0.16、0.16、0.04 插值。<\/p>\n<h2 id=\"固定容差只切换初始调整\">固定容差，只切换初始调整<\/h2>\n<table>\n<thead>\n<tr>\n<th>工况<\/th>\n<th>文件<\/th>\n<th>核验重点<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>实录提交，开启调整<\/td>\n<td><a href=\"model.i\">输入<\/a> · <a href=\"bar.msh\">网格<\/a> · <a href=\"field.e\">场<\/a> · <a href=\"history.csv\">时程<\/a> · <a href=\"solver.txt\">摘要<\/a> · <a href=\"sets.csv\">视口<\/a><\/td>\n<td>10 个节点移动到最近点，另外 40 个源节点保持原位。<\/td>\n<\/tr>\n<tr>\n<td>副本复算，保留间隙<\/td>\n<td><a href=\"offset/model.i\">输入<\/a> · <a href=\"offset/bar.msh\">网格<\/a> · <a href=\"offset/field.e\">场<\/a> · <a href=\"offset/history.csv\">时程<\/a> · <a href=\"offset/solver.txt\">摘要<\/a><\/td>\n<td>全部 50 个源节点保持原位，力矩平衡计入节点至最近点的力臂。副本提交未另录。<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>满载时，两组的竖向支座反力均为 78.9481 N。开启调整后，14 号点的竖向界面力由 13.38593 N 增至 13.44771 N。中心点 12 始终未绑定，竖向界面力小于 10⁻⁶ N，其竖向位移从 −4.94194×10⁻⁹ m 变为 −4.93915×10⁻⁹ m。<\/p>\n<p>两组使用同一网格、0.0154 容差、30 条投影方程和 19 个编号检查。通过 SSH 在 138 节点单进程运行，未经过 LIMS。在各自副本目录用支持 MUMPS 的环境执行 <code>hc_moose-opt -i model.i<\/code>，将 model_field_exodus.e 和 model_history_csv.csv 分别归档为 field.e 和 history.csv。<\/p>\n<p>在仓库或总包根目录，用安装了 numpy 和 netCDF4 的 Python 运行 <code>python3 -B tests/verify_saddle_gap_tie.py<\/code>。按原始网格独立核对三维最近点、插值、节点位置、三帧位移与力、界面功、力矩和视口分组。坐标、位移、力、力矩的绝对容限分别为 10⁻¹² m、10⁻¹⁵ m、10⁻⁶ N、10⁻⁶ N·m。视口位移另允许相对误差 10⁻⁶。见<a href=\"checks.txt\">自测记录<\/a>。<\/p>\n<p>适用范围为同一双线性主曲面、在其参数平面沿母线分区的四边形，要求二阶边中点居中。非母线分区、弯曲单元边、自由曲面、多对接触、Windows 与 Abaqus 双端仍待验。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

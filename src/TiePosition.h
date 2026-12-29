@@ -38,24 +38,22 @@ struct TiePosition {
     if ((layout.tie_folds || layout.tie_bilinear) &&
         (layout.tie_folds < 0 || layout.tie_bilinear < 0 ||
          (layout.tie_folds && layout.tie_bilinear) || !nodal || gap != 0)) {
-      error =
-          "非平面绑定需节点到面，曲面须在共同区域完全重合，折面须逐点计算间隙";
+      error = "非平面绑定需节点到面并逐点计算间隙，不能假设两侧完全重合";
       return;
     }
-    if (layout.tie_fold_gap) {
-      if (!layout.tie_folds || layout.tie_edge_nodes ||
-          layout.tie_fold_offsets < 0 ||
-          layout.tie_fold_offsets > layout.tie_nodes ||
-          !std::isfinite(layout.tie_fold_max_distance) ||
-          layout.tie_fold_max_distance < 0 ||
-          layout.tie_fold_max_distance > limit ||
-          (layout.tie_fold_offsets > 0) != (layout.tie_fold_max_distance > 0)) {
-        error = "请重新核对折面投影距离和位置容差";
+    if (layout.tie_variable_gap) {
+      if ((!layout.tie_folds && !layout.tie_bilinear) ||
+          layout.tie_edge_nodes || layout.tie_offset_nodes < 0 ||
+          layout.tie_offset_nodes > layout.tie_nodes ||
+          !std::isfinite(layout.tie_max_distance) ||
+          layout.tie_max_distance < 0 || layout.tie_max_distance > limit ||
+          (layout.tie_offset_nodes > 0) != (layout.tie_max_distance > 0)) {
+        error = "请重新核对非平面投影距离和位置容差";
         return;
       }
       summary = QString("位置容差 %1 · 最大绑定距离 %2")
                     .arg(limit)
-                    .arg(layout.tie_fold_max_distance, 0, 'g', 9);
+                    .arg(layout.tie_max_distance, 0, 'g', 9);
     } else
       summary = QString("初始间隙 %1 · 位置容差 %2").arg(gap).arg(limit);
     if (nodal)
@@ -141,9 +139,9 @@ struct TiePosition {
     }
     if (layout.tie_edge_nodes)
       summary += QString(" · 边缘投影 %1").arg(layout.tie_edge_nodes);
-    const int changes = gap > 0               ? layout.tie_nodes
-                        : layout.tie_fold_gap ? layout.tie_fold_offsets
-                                              : layout.tie_edge_nodes;
+    const int changes = gap > 0                   ? layout.tie_nodes
+                        : layout.tie_variable_gap ? layout.tie_offset_nodes
+                                                  : layout.tie_edge_nodes;
     move = changes && adjust;
     if (move) {
       error = layout.tie_adjust_error;
@@ -153,7 +151,7 @@ struct TiePosition {
       summary += QString(" · 调整 %1 个从面节点").arg(changes);
     } else if (layout.tie_edge_nodes) {
       summary += " · 保留偏移";
-    } else if (gap > 0 || layout.tie_fold_offsets)
+    } else if (gap > 0 || layout.tie_offset_nodes)
       summary += " · 保留间隙";
     else if (layout.tie_free.isEmpty())
       summary += (layout.tie_bilinear || layout.tie_folds)

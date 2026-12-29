@@ -13,8 +13,9 @@ GAP = 1/64
 SLOPE = .4
 
 
-def check(folder, keep):
-    fixture = ROOT / "tests/fixtures/cae/ridge-gap-pressure.msh"
+def check(folder, keep, saddle=None):
+    mesh = "saddle-gap-pressure.msh" if saddle else "ridge-gap-pressure.msh"
+    fixture = ROOT / "tests/fixtures/cae" / mesh
     if (folder / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected mesh")
     source = fixture.read_text()
@@ -23,7 +24,7 @@ def check(folder, keep):
     cells = [list(map(int, line.split())) for line in
              source.split("$Elements\n")[1].splitlines()[1:19]]
     deck = (folder / "model.i").read_text()
-    label = "E05AI retained" if keep else "E05AI adjusted"
+    label = ("E05AJ" if saddle else "E05AI") + (" retained" if keep else " adjusted")
     with (folder / "history.csv").open() as f:
         rows = list(csv.DictReader(f))
     with Dataset(folder / "field.e") as ds:
@@ -48,15 +49,20 @@ def check(folder, keep):
         if np.intersect1d(main, secondary).size or len(main) != 9 or len(base) != 9:
             raise ValueError("Unexpected shared nodes")
         initial = points[tags-1]
-        # Orthogonal foot on either slope, clamped to the ridge at x=.5.
-        x = initial[:, 0]
-        dx = SLOPE*GAP/(1+SLOPE**2)
-        foot = initial.copy()
-        foot[:, 0] = np.where(x < .5, np.minimum(x+dx, .5), np.maximum(x-dx, .5))
-        foot[:, 2] = SLOPE*np.minimum(foot[:, 0], 1-foot[:, 0]) - GAP
-        distance = np.linalg.norm(foot-initial, axis=1)
-        active = distance <= (GAP if keep else .015)
-        np.testing.assert_array_equal(tags[~active], [] if keep else [2,3,12])
+        if saddle:
+            foot = saddle(initial)
+            active = np.linalg.norm(foot-initial, axis=1) <= .0154
+            np.testing.assert_array_equal(tags[~active], [1,12,22])
+        else:
+            # Orthogonal foot on either slope, clamped to the ridge at x=.5.
+            x = initial[:, 0]
+            dx = SLOPE*GAP/(1+SLOPE**2)
+            foot = initial.copy()
+            foot[:, 0] = np.where(x < .5, np.minimum(x+dx, .5), np.maximum(x-dx, .5))
+            foot[:, 2] = SLOPE*np.minimum(foot[:, 0], 1-foot[:, 0]) - GAP
+            distance = np.linalg.norm(foot-initial, axis=1)
+            active = distance <= (GAP if keep else .015)
+            np.testing.assert_array_equal(tags[~active], [] if keep else [2,3,12])
         expected = points.copy()
         if not keep:
             expected[tags[active]-1] = foot[active]
@@ -75,7 +81,13 @@ def check(folder, keep):
         xm, ym = xyz[main, :2].T
         hats = {0.: np.maximum(0, 1-y/.375), 1.: np.maximum(0, (y-.375)/.625)}
         hats[.375] = 1-hats[0.]-hats[1.]
-        weights = np.column_stack([hats[v] for v in ym])*np.maximum(0, 1-2*abs(x[:, None]-xm))
+        if saddle:
+            xh = {0.: np.maximum(0, 1-x/.375), 1.: np.maximum(0, (x-.375)/.625)}
+            xh[.375] = 1-xh[0.]-xh[1.]
+            bx = np.column_stack([xh[v] for v in xm])
+        else:
+            bx = np.maximum(0, 1-2*abs(x[:, None]-xm))
+        weights = np.column_stack([hats[v] for v in ym])*bx
         np.testing.assert_allclose(weights @ xyz[main], foot[active], atol=1.e-12, rtol=0)
         for i, node in enumerate(tied):
             for k in "xyz":
@@ -103,7 +115,7 @@ def check(folder, keep):
         np.testing.assert_allclose(s[:, main], -weights.T @ r[:, tied], atol=1e-6, rtol=0)
         np.testing.assert_allclose(v[:, base], 0., atol=1e-15)
         np.testing.assert_allclose(r[:, free], 0., atol=1e-6)
-        if not keep and np.min(abs(u[2, free, 2])) < 1e-10:
+        if len(free) and np.min(abs(u[2, free, 2])) < 1e-10:
             raise ValueError("Missing motion on free ridge")
         roof = upper[:, [4,5,6,7,16,17,18,19]]
         for frame, row in enumerate(rows):
@@ -124,7 +136,7 @@ def check(folder, keep):
             if frame and (abs(work) < 1.e-12 or (keep and abs(moments).max() < 1.e-6)):
                 raise ValueError("Missing interface work or local offset moment")
         center = by_tag[12]
-        if keep and abs(r[2, center, 2]) < 1.e-6:
+        if keep and not saddle and abs(r[2, center, 2]) < 1.e-6:
             raise ValueError("No load on retained ridge")
         print(f"{label} PASS {len(tied)} tied, {len(free)} free, all 50 source positions, "
               f"3 frames, weights, work and moments, Rz {reaction[2]:.10g} N, "
@@ -147,6 +159,7 @@ def check(folder, keep):
                 if remaining:
                     raise ValueError("Missing display nodes")
             print(f"{label} PASS 10/3/13 vertices, 3 at half load, XYZ coordinates and displacement")
+        return u[2, center, 2], r[2, by_tag[14], 2]
 
 
 if __name__ == "__main__":

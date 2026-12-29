@@ -3,6 +3,7 @@
 #include "gmp/MooseInputGenerator.h"
 #include <Eigen/Geometry>
 #include <QFile>
+#include <array>
 #include <limits>
 #include <set>
 
@@ -22,9 +23,6 @@ struct Patch {
   std::vector<Facet> faces;
   std::vector<size_t> first;
   double lengthSum = 0;
-  // Secondary nodes proven outside the trimmed main domain in chart space.
-  std::set<size_t> outside;
-  double boundaryRadius = 0;
   size_t facets = 0;
   bool read(int tag, int order, const std::map<size_t, Point> &xyz,
             double eps) {
@@ -407,8 +405,90 @@ inline bool solverIndices(const QString &path,
          file.readLine().trimmed() == "$EndElements";
 }
 
-// The closest point of a bounded planar patch can be on an edge or at
-// its endpoint. Distinct equidistant projections need explicit disambiguation.
+// Isolate the stationary points of a bounded bilinear patch. Splitting at
+// derivative roots gives monotone intervals. Also test the split points
+// themselves so that repeated roots are not lost.
+using Polynomial = std::array<long double, 6>;
+inline std::vector<long double> unitRoots(const Polynomial &p, int degree) {
+  while (degree && p[degree] == 0)
+    --degree;
+  if (!degree)
+    return {};
+  Polynomial derivative{};
+  long double scale = std::abs(p[0]);
+  for (int i = 1; i <= degree; ++i) {
+    derivative[i - 1] = i * p[i];
+    scale += std::abs(p[i]);
+  }
+  auto cuts = unitRoots(derivative, degree - 1);
+  cuts.push_back(1);
+  auto value = [&](long double t) {
+    long double f = p[degree];
+    for (int i = degree - 1; i >= 0; --i)
+      f = f * t + p[i];
+    return f;
+  };
+  std::vector<long double> roots;
+  long double left = 0;
+  for (auto right : cuts) {
+    const auto l = value(left), h = value(right);
+    if ((l < 0 && h > 0) || (l > 0 && h < 0)) {
+      auto lo = left, hi = right;
+      for (int i = 0; i < 64; ++i) {
+        auto mid = (lo + hi) / 2;
+        if (mid == lo || mid == hi)
+          break;
+        if ((value(mid) < 0) == (l < 0))
+          lo = mid;
+        else
+          hi = mid;
+      }
+      roots.push_back((lo + hi) / 2);
+    }
+    if (right < 1 &&
+        std::abs(h) <= 64 * std::numeric_limits<long double>::epsilon() * scale)
+      roots.push_back(right);
+    left = right;
+  }
+  return roots;
+}
+
+// On Q(r,s)=a+r*u+s*v+rs*w the first stationarity equation gives
+// r=-B/A with A=|u+sw|², B=(a-p+sv).(u+sw). Substitution in the second
+// gives (A*(a-p+sv)-B*(u+sw)).(A*v-B*w)=0, of degree at most five.
+// The caller also minimizes on each straight edge of the bounded patch.
+template <class Candidate>
+inline void bilinearInterior(const Facet &face, const Point &p,
+                             const std::map<size_t, Point> &xyz,
+                             Candidate consider) {
+  const auto &c = face.corners;
+  const Point a = xyz.at(c[0]), u = xyz.at(c[1]) - a, v = xyz.at(c[3]) - a,
+              w = xyz.at(c[2]) - a - u - v, e = a - p;
+  const double scale = std::max({u.norm(), v.norm(), w.norm(), e.norm()});
+  const Point U = u / scale, V = v / scale, W = w / scale, E = e / scale;
+  const double A[] = {U.squaredNorm(), 2 * U.dot(W), W.squaredNorm()};
+  const double B[] = {E.dot(U), V.dot(U) + E.dot(W), V.dot(W)};
+  Polynomial f{};
+  for (int i = 0; i < 3; ++i) {
+    const Point q = A[i] * E - B[i] * U, d = A[i] * V - B[i] * W;
+    for (int j = 0; j < 3; ++j) {
+      const Point t = A[j] * V - B[j] * W;
+      f[i + j] += q.dot(t);
+      f[i + j + 1] += d.dot(t);
+    }
+  }
+  for (double s : unitRoots(f, 5)) {
+    const Point tangent = U + s * W;
+    const double r = -(E + s * V).dot(tangent) / tangent.squaredNorm();
+    if (r > 0 && r < 1) {
+      Point q;
+      for (int k = 0; k < 3; ++k)
+        q[k] = std::fma(s, std::fma(r, w[k], v[k]), std::fma(r, u[k], a[k]));
+      consider(q);
+    }
+  }
+}
+
 inline bool projectNodes(const Patch &main, const Point &shift,
                          std::map<size_t, Point> &xyz, double eps,
                          std::set<size_t> &moved,
@@ -466,11 +546,6 @@ inline bool projectNodes(const Patch &main, const Point &shift,
     if (!layout.error.isEmpty())
       return false;
     if (weights.empty()) {
-      if (layout.tie_bilinear && !main.outside.count(id)) {
-        layout.error =
-            QString("非平面界面的从面节点 %1 未落在主面上，请检查分区").arg(id);
-        return false;
-      }
       double best = std::numeric_limits<double>::infinity();
       Point target = p;
       bool ambiguous = false;
@@ -488,14 +563,20 @@ inline bool projectNodes(const Patch &main, const Point &shift,
         const Point a = xyz.at(first), d = xyz.at(last) - a;
         consider(a + d * std::clamp((p - a).dot(d) / d.squaredNorm(), 0., 1.));
       };
-      if (layout.tie_folds) {
-        // Across a fold the nearest point can lie on another panel or
-        // its internal ridge. Test the closed convex facets in 3D.
+      if (layout.tie_folds || layout.tie_bilinear) {
+        // Test every candidate facet, including its internal edges.
+        // A QUAD4 lies in the convex hull of its four corners.
         for (size_t i = 0; i < main.faces.size(); ++i) {
           if (boxes[i].exteriorDistance(p) > best + eps)
             continue;
           const auto &face = main.faces[i];
           const auto &c = face.corners;
+          if (layout.tie_bilinear) {
+            bilinearInterior(face, p, xyz, consider);
+            for (size_t j = 0; j < 4; ++j)
+              segment(c[j], c[(j + 1) % 4]);
+            continue;
+          }
           const Point a = xyz.at(c.front());
           const Point n =
               (xyz.at(c[1]) - a).cross(xyz.at(c[2]) - a).normalized();
@@ -509,13 +590,6 @@ inline bool projectNodes(const Patch &main, const Point &shift,
       } else
         for (const auto &[edge, _] : main.edges)
           segment(edge.first, edge.second);
-      if (layout.tie_bilinear && !(best + eps < main.boundaryRadius)) {
-        layout.error =
-            QString(
-                "节点 %1 离曲面边界过远，无法确认最近点，请检查曲率与裁剪范围")
-                .arg(id);
-        return false;
-      }
       double distance = std::hypot(best, layout.tie_gap);
       if (distance > layout.tie_projection_limit) {
         nearest = std::min(nearest, distance);
@@ -528,14 +602,13 @@ inline bool projectNodes(const Patch &main, const Point &shift,
       if (!layout.error.isEmpty())
         return false;
       if (ambiguous || weights.empty()) {
-        layout.error = "主面边缘投影不唯一或无法插值，请检查分区";
+        layout.error = "主面最近点不唯一或无法插值，请检查分区";
         return false;
       }
       p = target;
-      if (layout.tie_fold_gap) {
-        ++layout.tie_fold_offsets;
-        layout.tie_fold_max_distance =
-            std::max(layout.tie_fold_max_distance, distance);
+      if (layout.tie_variable_gap) {
+        ++layout.tie_offset_nodes;
+        layout.tie_max_distance = std::max(layout.tie_max_distance, distance);
       } else
         ++layout.tie_edge_nodes;
     }
@@ -560,8 +633,8 @@ inline bool projectNodes(const Patch &main, const Point &shift,
   }
   if (bound.empty() &&
       (layout.tie_shared.isEmpty() || !layout.tie_free.isEmpty())) {
-    layout.error = layout.tie_fold_gap && std::isfinite(nearest)
-                       ? QString("折面所有从面节点超出位置容差，最近距离 %1")
+    layout.error = layout.tie_variable_gap && std::isfinite(nearest)
+                       ? QString("所有从面节点超出位置容差，最近距离 %1")
                              .arg(nearest, 0, 'g', 9)
                        : QString("主从面没有可绑定的投影节点");
     return false;
@@ -607,19 +680,34 @@ inline bool matchBilinear(Patch &main, const Patch &secondary,
   const Point dr = v.cross(w) / det, ds = w.cross(u) / det,
               dt = u.cross(v) / det;
   std::map<size_t, Point> chart;
-  int side = 0;
+  std::set<size_t> mainNodes;
+  for (const auto &face : main.faces)
+    mainNodes.insert(face.nodes.begin(), face.nodes.end());
+  int side = 0, gapSide = 0;
   for (const auto &[id, order] : owner) {
     const Point d = xyz.at(id) - a;
     const double r = d.dot(dr), s = d.dot(ds), residual = d.dot(dt) - r * s;
     if (!std::isfinite(residual))
       return false;
     if (surface.count(id)) {
+      // Both faces are rectangular in this chart. Their difference
+      // along w is bilinear on each secondary rectangle, so corner
+      // signs bound the gap everywhere, even between sampled nodes.
       if (std::abs(residual) * w.norm() > eps) {
-        layout.error =
-            QString("主面节点 %1 附近四边形翘曲，节点 %2 不在同一双线性曲面上")
-                .arg(c.front())
-                .arg(id);
-        return false;
+        if (mainNodes.count(id)) {
+          layout.error =
+              QString(
+                  "主面节点 %1 附近四边形翘曲，节点 %2 不在同一双线性曲面上")
+                  .arg(c.front())
+                  .arg(id);
+          return false;
+        }
+        int direction = residual > 0 ? 1 : -1;
+        if (gapSide && gapSide != direction) {
+          layout.error = QString("从面节点 %1 附近双线性曲面交叉").arg(id);
+          return false;
+        }
+        gapSide = direction;
       }
       chart.emplace(id, Point(r * u.norm(), s * v.norm(), 0));
     } else {
@@ -632,11 +720,11 @@ inline bool matchBilinear(Patch &main, const Patch &secondary,
       side = direction;
     }
   }
-  // For any noncoincident interior stationary point q on the same
-  // bilinear extension, D = p-q is orthogonal to both tangents. Thus
-  // |D|^2 = (D.W)(dr.D)(ds.D), so |D| >= 1/(|W||dr||ds|).
-  // A closer boundary candidate is globally nearest even on a saddle.
-  main.boundaryRadius = 1. / (w.norm() * dr.norm() * ds.norm());
+  if (gapSide && gapSide == side) {
+    layout.error = "双线性曲面主从面穿透，请检查间隙方向";
+    return false;
+  }
+  layout.tie_variable_gap = gapSide != 0;
   const Point z = Point::UnitZ();
   std::vector<Polygon> primary;
   bool intersects = false;
@@ -681,16 +769,6 @@ inline bool matchBilinear(Patch &main, const Patch &secondary,
     layout.error = "双线性曲面没有共同覆盖区域";
     return false;
   }
-  std::vector<Eigen::AlignedBox3d> domains(primary.size());
-  for (size_t i = 0; i < primary.size(); ++i)
-    for (const auto &vtx : primary[i])
-      domains[i].extend(vtx);
-  for (const auto &face : secondary.faces)
-    for (auto id : face.nodes)
-      if (std::none_of(domains.begin(), domains.end(), [&](const auto &box) {
-            return box.exteriorDistance(chart.at(id)) <= eps;
-          }))
-        main.outside.insert(id);
   layout.tie_bilinear = int(main.faces.size());
   return true;
 }
@@ -811,7 +889,7 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
       return false;
     }
   }
-  layout.tie_fold_gap = gapSide != 0;
+  layout.tie_variable_gap = gapSide != 0;
   if (!side || !layout.tie_folds || !main.validPerimeter(xyz, eps) ||
       !secondary.validPerimeter(xyz, eps)) {
     layout.error = "折面边界不匹配，请检查断边或未连接的分区";
@@ -981,7 +1059,7 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
   for (auto id : layout.tie_free)
     xyz.at(id) += shift;
   layout.tie_nodes = int(moved.size());
-  if (nodal && (layout.tie_edge_nodes || layout.tie_fold_offsets)) {
+  if (nodal && (layout.tie_edge_nodes || layout.tie_offset_nodes)) {
     if (original.empty())
       return true;
     // ParsedNodeTransformGenerator evaluates all axes at the original

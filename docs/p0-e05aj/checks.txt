@@ -1,0 +1,50 @@
+cae_ui_e05_saddle_gap_tie
+E05AJ PASS reordered saddle, interior and edge feet, exact threshold, crossing and penetration
+E05AJ PASS same tolerance retained-gap input, 30 equations
+E05AJ PASS displacement from both blocks at all three frames, multiplier excluded
+E05AJ PASS disp_z, 10 adjusted, 3 free, union and half load recall
+MCP 只读自测通过 · 握手、工具清单、会话和 18 个对象一致 · 版本 13
+E05AJ PASS 30 equations, 19 guards, adjustment, reload and MCP
+cae_ui_e05_saddle_gap_tie PASS
+E05AJ PASS stdio 2025-03-26 54 tools
+E05AJ PASS axis on draw, edit and revolve
+E05AJ PASS construction_line on draw and axis_entity_id on revolve
+E05AJ PASS keep_changes_for advertises failure details and exact IDs
+E05AJ PASS machining parent IDs advertised
+E05AJ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AJ PASS pitch, flip_pitch, normal_to_path optional
+E05AJ PASS optional shape Solid/Shell
+E05AJ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AJ PASS mixed face groups and shell area advertised
+E05AJ PASS optional allow_shell_split and shell_face_count
+E05AJ PASS stdio face identity, effective section and change map advertised
+E05AJ PASS stdio regeneration shell region list and migration map advertised
+E05AJ PASS shell conflict rule advertised
+E05AJ PASS reference axis, additional rotation and linked feature advertised
+E05AJ PASS pure shell query, normal and projected directions advertised
+E05AJ PASS curved shell reference samples, local axes and material_error advertised
+E05AJ PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AJ PASS three datum system types and defining axes advertised
+E05AJ PASS optional material_probe accepts 1 to 32 triples on read only
+E05AJ PASS shell datum link, system and varying reference axes advertised
+E05AJ PASS face-level polar contacts and segment endpoints advertised
+E05AJ PASS effective shell normal and original geometry advertised
+E05AJ PASS orphan shell metadata advertised
+E05AJ PASS M3D membrane metadata advertised
+E05AJ PASS mixed surfaces and solids metadata advertised
+E05AJ PASS section fields and source units advertised
+E05AJ PASS composite shell metadata advertised
+E05AJ PASS preintegration metadata advertised
+E05AJ PASS nodal thickness metadata advertised
+E05AJ PASS element thickness metadata advertised
+E05AJ PASS ply-specific thickness metadata advertised
+E05AJ PASS ply rotation metadata advertised
+E05AJ PASS named orientation metadata advertised
+E05AJ PASS polar orientation metadata advertised
+1/1 Test #2: gmp_native_input .................   Passed    1.62 sec
+E05AJ adjusted PASS 10 tied, 3 free, all 50 source positions, 3 frames, weights, work and moments, Rz 78.94811514 N, node 12 Fz 2.428612866e-15 N, Uz -4.939152137e-09 m
+E05AJ adjusted PASS 10/3/13 vertices, 3 at half load, XYZ coordinates and displacement
+E05AJ retained PASS 10 tied, 3 free, all 50 source positions, 3 frames, weights, work and moments, Rz 78.94811514 N, node 12 Fz 2.098321517e-14 N, Uz -4.941943857e-09 m
+E05AJ PASS fixed tolerance 0.0154. Adjusted minus retained node 12 Uz 2.791720072e-12 m, node 14 Fz 0.06177623003 N
