@@ -311,6 +311,11 @@ class SketchInteraction final : public QWidget {
   bool boxing = false, hover = false;
   int pending = -1;
   bool nearestTangent = false;
+  bool singleConstraint() const {
+    using C = SketchConstraintType;
+    return pending == int(C::Horizontal) || pending == int(C::Vertical) ||
+           pending == int(C::Fixed);
+  }
   // Per-command world positions. Never serialize the clicks or reuse them
   // for a box selection, a different tool, or a reopened sketch.
   QMap<int, QPointF> tangentPicks;
@@ -540,9 +545,25 @@ class SketchInteraction final : public QWidget {
         path.moveTo(screen(a));
         path.lineTo(screen(b));
       };
-      if (e.is_construction() && !forSelection)
-        draw_axis_segments(e, segment);
-      else
+      if (e.is_construction()) {
+        // Project the viewport centre onto the infinite line. A half
+        // diagonal either way covers its visible interval at any zoom.
+        auto a = screen(e.p1), u = screen(e.p2) - a;
+        double length = std::hypot(u.x(), u.y());
+        if (length < 1.e-9) return path;
+        u /= length;
+        auto mid = a + u * QPointF::dotProduct(QPointF(rect().center()) - a, u);
+        auto span = std::hypot(width(), height()) * .5 + 2;
+        path.moveTo(mid - span*u);
+        path.lineTo(mid + span*u);
+        if (!forSelection && e.revolution_axis) {
+          auto tip = screen(e.p2);
+          auto side = QPointF(-u.y(), u.x()) * 4;
+          path.moveTo(tip - 10*u + side);
+          path.lineTo(tip);
+          path.lineTo(tip - 10*u - side);
+        }
+      } else
         segment(e.p1, e.p2);
     } else {
       auto c = screen(e.center);
@@ -645,6 +666,12 @@ class SketchInteraction final : public QWidget {
     // high-DPI displays. Render the exact path above it in logical pixels.
     for (const auto &e : v->sketch_doc_->entities()) {
       auto curve = path(e);
+      if (e.is_construction()) {
+        p.setPen(QPen(v->sketch_selection_.contains(e.id) ? QColor("#ffad38")
+                                                          : QColor("#fff273"), 1.8, Qt::DashLine));
+        p.drawPath(curve);
+        continue;
+      }
       p.setPen(QPen(QColor(24, 45, 72, 155), 3.2));
       p.drawPath(curve);
       p.setPen(QPen(v->sketch_selection_.contains(e.id) ? QColor("#ffad38")
@@ -660,9 +687,17 @@ class SketchInteraction final : public QWidget {
     }
     if (hover && v->sketch_guide_ready_) {
       const auto through = v->sketch_snap(world(toWorld(cursor)));
-      p.setPen(QPen(QColor("#71efff"), 2));
+      p.setPen(QPen(QColor("#71efff"), 2, Qt::DashLine));
       p.drawPath(path(construction_line(through, v->sketch_guide_degrees_,
                                         v->sketch_auto_grid_ * 20)));
+    }
+    if (hover && v->sketch_tool_ == SketchToolAxis && v->sketch_stage_) {
+      SketchEntity line;
+      line.construction = true;
+      line.p1 = v->sketch_anchor1_;
+      line.p2 = v->sketch_snap(world(toWorld(cursor)));
+      p.setPen(QPen(QColor("#71efff"), 2, Qt::DashLine));
+      p.drawPath(path(line));
     }
     if (boxing) {
       QRectF r = QRectF(anchor, cursor).normalized();
@@ -1121,7 +1156,7 @@ class SketchInteraction final : public QWidget {
                       tool == SketchToolAngledGuide ||
                       tool == SketchToolDrawRectangle ||
                       tool == SketchToolDrawCircle ||
-                      tool == SketchToolDrawArc || tool == SketchToolSpline);
+                      tool == SketchToolDrawArc || tool == SketchToolThreePointArc || tool == SketchToolSpline);
     filter->setVisible(tool == SketchToolSelect);
     trimMode->setVisible(tool == SketchToolTrim);
     previous->setVisible(tool == SketchToolSpline);
@@ -1141,7 +1176,10 @@ class SketchInteraction final : public QWidget {
                          "选择竖直构造线上的点 · 中键结束",
                          angleInput ? QString("输入角度 · 逆时针为正")
                                     : QString("选择 %1° 构造线上的点 · 中键结束").arg(v->sketch_guide_degrees_),
-                         "请选择一条构造线作为旋转轴"};
+                         "请选择一条构造线作为旋转轴",
+                         v->sketch_stage_ == 0 ? "三点圆弧 · 指定起点"
+                         : v->sketch_stage_ == 1 ? "三点圆弧 · 指定不同的终点"
+                         : "指定弧上第三点 · 不可重合或共线"};
     if (tool == SketchToolTrim)
       hints[tool] = trimMode->currentIndex() >= 2
                         ? (trimMode->currentIndex() == 3
@@ -1221,8 +1259,14 @@ class SketchInteraction final : public QWidget {
                    tangency::nearestInternal(*a, *b))
             type = int(SketchConstraintType::TangentInternal);
         }
-        pending = -1;
+        using C = SketchConstraintType;
+        const bool repeat = singleConstraint() || pending == int(C::Parallel) ||
+                            pending == int(C::Perpendicular) || pending == int(C::EqualLength) ||
+                            pending == int(C::EqualRadius);
+        if (!repeat) pending = -1;
         v->sketch_viewport_->add_constraint_for_selection(type, tangentPicks);
+        if (repeat && v->sketch_selection_.empty())
+          hint->setText(hint->text() + " · 继续选择，Esc 退出");
         tangentPicks.clear();
         update();
         return;
@@ -1554,8 +1598,8 @@ class SketchInteraction final : public QWidget {
     int hit = v->sketch_doc_->hit_test(world(pos), v->sketch_pick_tol());
     bool click = QLineF(anchor, cursor).length() < 4;
     bool picking = pending >= 0 && nearestTangent;
-    bool next =
-        picking && click && hit >= 0 && v->sketch_selection_.size() == 1;
+    const bool pair = pending >= 0 && !singleConstraint();
+    bool next = pair && click && hit >= 0 && v->sketch_selection_.size() == 1;
     auto ids = (minus || add || next) ? v->sketch_selection_ : QList<int>();
     if (picking && ids.empty())
       tangentPicks.clear();
@@ -1583,10 +1627,7 @@ class SketchInteraction final : public QWidget {
       update();
     }
     if (pending >= 0 && !ids.empty() && !add && !minus) {
-      bool single = pending == int(SketchConstraintType::Horizontal) ||
-                    pending == int(SketchConstraintType::Vertical) ||
-                    pending == int(SketchConstraintType::Fixed);
-      if (single || ids.size() > 1)
+      if (singleConstraint() || ids.size() > 1)
         finishTool();
     }
     return true;
@@ -1856,22 +1897,31 @@ public:
                   C::Parallel,        C::Perpendicular,  C::Coincident,
                   C::Fixed,           C::EqualRadius,    C::TangentExternal,
                   C::TangentInternal, C::TangentExternal};
+              auto selected = v->sketch_selection_;
               v->set_sketch_tool(SketchToolSelect);
               nearestTangent = type->currentIndex() == 8;
               tangentPicks.clear();
               pending = int(choices[type->currentIndex()]);
               constraints->hide();
-              v->set_sketch_selection({});
+              v->set_sketch_selection(selected);
+              parentWidget()->setFocus();
+              if (selected.size() >= 2 || (!selected.empty() && singleConstraint())) {
+                finishTool();
+                return;
+              }
               hint->setText(
                   nearestTangent ? "依次点选或框选两个图元，至少一条曲线 · "
                                    "等距时点选所需分支"
                   : type->currentIndex() >= 8
                       ? "选择两个圆或圆弧 · Shift 加选后按中键完成"
-                      : "选择需要约束的图元 · Shift 加选后按中键完成");
+                  : singleConstraint()
+                      ? "连续点选或框选 · Shift 加选后中键应用 · Esc 退出"
+                      : "依次选择图元 · Shift 加选后按中键完成");
             });
     connect(button("addConstraint", "添加约束…"), &QPushButton::clicked, this,
             [this, populate] {
               stopModifying();
+              pending = -1;
               populate();
               constraints->show();
               constraints->raise();

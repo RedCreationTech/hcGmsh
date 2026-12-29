@@ -1,5 +1,6 @@
 #pragma once
 #include "MaterialDataTable.h"
+#include "MaterialUnits.h"
 #include "PlasticTable.h"
 #include "RateEditor.h"
 #include <QCheckBox>
@@ -19,6 +20,10 @@ namespace gmp {
 class PlasticEditor final : public QWidget {
   CaeXYWorkspace *xy;
   bool cyclic;
+  bool metric = false;
+  static bool stressColumn(int c) {
+    return c == 0 || (c >= 10 && c < 30 && c % 2 == 0);
+  }
   QFormLayout *layout = new QFormLayout(this);
   QHBoxLayout *modelRow = new QHBoxLayout, *controls = new QHBoxLayout;
   QHBoxLayout *details = new QHBoxLayout;
@@ -90,7 +95,7 @@ class PlasticEditor final : public QWidget {
     }
     if (t.rate) {
       active << 2;
-      labels << "应变率";
+      labels << "应变率 (1/s)";
     }
     if (t.range) {
       active << 9;
@@ -112,6 +117,7 @@ class PlasticEditor final : public QWidget {
       table->setColumnHidden(c, !active.contains(c));
     for (int j = 0; j < active.size(); ++j) {
       int c = active[j];
+      if (metric) labels[j].replace("(Pa)", "(MPa)");
       table->setHorizontalHeaderItem(c, new QTableWidgetItem(labels[j]));
       header->moveSection(header->visualIndex(c), j);
     }
@@ -153,6 +159,7 @@ class PlasticEditor final : public QWidget {
     dialog->setWindowModality(Qt::WindowModal);
     auto box = new QVBoxLayout(dialog);
     auto editor = new PlasticEditor(xy, law, true);
+    editor->setMetric(metric);
     box->addWidget(editor);
     auto error = new QLabel;
     error->setObjectName("cyclicError");
@@ -308,10 +315,28 @@ public:
     connect(remove, &QPushButton::clicked, this,
             [this] { table->removeRow(table->currentRow()); });
   }
+  void setMetric(bool enabled) {
+    if (metric == enabled) return;
+    metric = enabled;
+    auto convert = [&](QTableWidgetItem *cell) {
+      if (cell) cell->setText(material_units::convert(cell->text(), material_units::Pressure, metric));
+    };
+    for (int r = 0; r < table->rowCount(); ++r)
+      for (int c = 0; c < table->columnCount(); ++c)
+        if (stressColumn(c)) convert(table->item(r,c));
+    for (int c : {0,1}) {
+      convert(constants->item(0,c));
+      constants->horizontalHeaderItem(c)->setText(
+          QString("%1 (%2)").arg(c ? "B" : "A", material_units::unit(material_units::Pressure, metric)));
+    }
+    columns();
+  }
   QString read(QVariantMap &out) const {
     auto t = config();
     if (t.johnson()) {
-      auto why = t.append(values(constants));
+      auto row = values(constants);
+      for (int c : {0,1}) row[c] = material_units::si(row[c], material_units::Pressure, metric);
+      auto why = t.append(row);
       if (why.isEmpty())
         out = t.behavior();
       return why;
@@ -320,7 +345,8 @@ public:
       QStringList row;
       for (int c : active) {
         auto cell = table->item(i, c);
-        row << (cell ? cell->text() : QString());
+        auto text = cell ? cell->text() : QString();
+        row << (stressColumn(c) ? material_units::si(text, material_units::Pressure, metric) : text);
       }
       auto why = t.append(row);
       if (!why.isEmpty()) {

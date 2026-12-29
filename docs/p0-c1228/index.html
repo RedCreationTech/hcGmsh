@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>构造线、约束、三点圆弧、材料单位和装配视图 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / C1228</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>构造线、约束、三点圆弧、材料单位和装配视图</h1><span id="stat" class="hint"></span></div>
+<p class="hint">七项本机定向检查通过，Windows 实机待复核。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "CAE-1228.mp4", "sha256": "8ec7eb3f9bc23ae30d296b1e8124f28819871508c90811875b30d3aba1c1a39d", "groups": [{"id": "草图", "title": "草图", "start": 0.0}, {"id": "材料", "title": "材料", "start": 38.0}, {"id": "装配", "title": "装配", "start": 65.05}], "rows": [{"id": "C1228-01", "group": "草图", "title": "创建实体部件，进入内嵌草图", "start": 0.0, "end": 2.4}, {"id": "C1228-02", "group": "草图", "title": "01 · 定义构造线，点击两点范围以外的延长线", "start": 2.4, "end": 6.45}, {"id": "C1228-03", "group": "草图", "title": "02 · 绘制四条斜线，框选左侧两条", "start": 6.45, "end": 15.5}, {"id": "C1228-04", "group": "草图", "title": "02 · 预选后一次应用垂直约束，核对两条线", "start": 15.5, "end": 18.05}, {"id": "C1228-05", "group": "草图", "title": "02 · 先选择垂直约束，连续点选右侧两条线", "start": 18.05, "end": 23.65}, {"id": "C1228-06", "group": "草图", "title": "03 · 打开圆弧菜单，选圆上三点，依次输入两个端点", "start": 23.65, "end": 26.85}, {"id": "C1228-07", "group": "草图", "title": "03 · 共线点不成弧，重新指定上侧弧点，再画下侧大弧", "start": 26.85, "end": 31.55}, {"id": "C1228-08", "group": "草图", "title": "03 · 保存独立草图，从模型接口核对七个图元和四条约束", "start": 31.55, "end": 34.05}, {"id": "C1228-09", "group": "草图", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 34.05, "end": 38.0}, {"id": "C1228-10", "group": "材料", "title": "04 · 新建材料，在弹性页填写杨氏模量与泊松比", "start": 38.0, "end": 40.6}, {"id": "C1228-11", "group": "材料", "title": "04 · 逐项添加密度、热膨胀、热导率和比热", "start": 40.6, "end": 47.8}, {"id": "C1228-12", "group": "材料", "title": "04 · 核对五项已添加属性，右下角切换为毫米、吨、兆帕", "start": 47.8, "end": 53.1}, {"id": "C1228-13", "group": "材料", "title": "04 · 用兆帕修改模量，保存后读回原始单位", "start": 53.1, "end": 55.5}, {"id": "C1228-14", "group": "材料", "title": "04 · 重新打开材料，切回帕，核对五项属性", "start": 55.5, "end": 61.1}, {"id": "C1228-15", "group": "材料", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 61.1, "end": 65.05}, {"id": "C1228-16", "group": "装配", "title": "创建实体部件，进入内嵌草图", "start": 65.05, "end": 67.45}, {"id": "C1228-17", "group": "装配", "title": "创建偏心矩形部件，拉伸 48 mm", "start": 67.45, "end": 72.9}, {"id": "C1228-18", "group": "装配", "title": "装配 · 创建实例，核对视图操作不会移动零件", "start": 72.9, "end": 75.4}, {"id": "C1228-19", "group": "装配", "title": "05 · 选择旋转，左键拖动改变视角，实例保持原位", "start": 75.4, "end": 77.8}, {"id": "C1228-20", "group": "装配", "title": "05 · 切换拾取后框选，再切回旋转", "start": 77.8, "end": 80.6}, {"id": "C1228-21", "group": "装配", "title": "06 · 平移实例，输入起点和终点，在下方确认位移", "start": 80.6, "end": 86.3}, {"id": "C1228-22", "group": "装配", "title": "06 · 绕全局 Z 轴旋转九十度，核对方向与坐标", "start": 86.3, "end": 91.4}, {"id": "C1228-23", "group": "装配", "title": "06 · 双击实例单独查看全局位置，取消后位置保持", "start": 91.4, "end": 93.8}, {"id": "C1228-24", "group": "装配", "title": "07 · 前视、右视、顶视和轴测依次切换，最后适配窗口", "start": 93.8, "end": 100.9}, {"id": "C1228-25", "group": "装配", "title": "从独立 MCP 进程核对当前会话、读回对象和只读权限", "start": 100.9, "end": 105.65}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "cues": [[0.1, 2.06, "新建部件，进入草图"], [2.5, 5.26, "两点确定方向，延长线也能选中"], [6.55, 9.24, "画四条斜线，先框选左侧两条"], [15.6, 17.72, "一次应用两条垂直约束"], [18.15, 21.14, "先选垂直，再连续点击右侧两条线"], [23.75, 25.17, "三点绘制圆弧"], [26.95, 28.1, "核对弧形"], [31.65, 33.28, "保存并核对草图"], [34.15, 35.92, "检查接口只读权限"], [38.1, 40.24, "填入杨氏模量和泊松比"], [40.7, 45.96, "依次添加密度、热膨胀系数、热导率和比热，每一项都能单独编辑"], [47.9, 49.3, "切换显示单位"], [53.2, 54.6, "改为二十万兆帕"], [55.6, 58.75, "重开材料，切回帕，核对保存的数值"], [61.2, 62.97, "检查接口只读权限"], [65.15, 67.11, "新建部件，进入草图"], [67.55, 69.68, "绘制矩形，拉伸为实体"], [73.0, 74.61, "装配中创建实例"], [75.5, 77.57, "左键拖动，旋转视图"], [77.9, 79.88, "开启拾取，拖动框选"], [80.7, 86.03, "起点和终点不能相同，修正后，按回车确认沿横轴平移二十毫米"], [86.4, 89.79, "在下方输入轴上两点和九十度，确认旋转"], [91.5, 93.28, "双击查看全局位置"], [93.9, 98.11, "依次切换前视、右视、顶视和轴测，再适配窗口"], [101.0, 102.77, "检查接口只读权限"]], "source": "45467583d4e686180efcb9ae48b5496258a652fe52565df8b95b6fc2fcf1e807", "supporting": {}}}, docs={"草图": "<h2 id=\"草图\">草图<\/h2>\n<p>另存 GuideArc 后通过 MCP 核对 7 个图元、4 条约束和草图序列化数据。<\/p>\n<p>定向用例 <code>part_ui_client_sketch<\/code>。<\/p>\n<h3 id=\"01-构造线延伸与拾取-00020006\">01　构造线延伸与拾取　00:02–00:06<\/h3>\n<p>构造线只显示在有限范围内。<\/p>\n<p>选两点构造线，输入 (−10, 72)、(10, 72)，再点 (80, 72)。<\/p>\n<p>虚线向两侧延伸，定义点外可选中。另在 x = −1000 处命中同一条线，未形成实体轮廓。<\/p>\n<h3 id=\"02-预选与连续约束-00060023\">02　预选与连续约束　00:06–00:23<\/h3>\n<p>先选的图元会丢失，添加一次后还要重选类型。<\/p>\n<p>框选左侧两条斜线，应用“垂直”。再先选“垂直”，连续点右侧两条，按 Esc 退出。<\/p>\n<p>四条线的端点横坐标分别相等。重复点击已约束线，草图数据不变。<\/p>\n<h3 id=\"03-圆上三点绘弧-00230034\">03　圆上三点绘弧　00:23–00:34<\/h3>\n<p>原圆弧工具要求已知圆心。<\/p>\n<p>展开圆弧按钮，选“圆上三点”。输入两个端点，试选共线点，再指定弧上点。<\/p>\n<p>共线时保留两端点。第三点决定弧所在侧，验证上半圆和大弧，撤销、重做后数据一致。<\/p>\n", "材料": "<h2 id=\"材料\">材料<\/h2>\n<p>材料显示单位可切换 Pa、kg、m 和 MPa、t、mm。保存时换回原有单位。此次核对各向同性弹性、密度、热膨胀、热导率与比热。几何与载荷不随之缩放。<\/p>\n<p>定向用例 <code>part_ui_client_material<\/code>。<\/p>\n<h3 id=\"04-材料分项与单位换算-00380101\">04　材料分项与单位换算　00:38–01:01<\/h3>\n<p>密度、热参数缺单位，已填属性不易核对。<\/p>\n<p>在“常规、机械、热”中添加属性，点列表逐项返回。右下角切换为 MPa、t、mm，修改模量后保存并重开。<\/p>\n<p>五项属性可回看。210 GPa 显示为 210000 MPa。改为 200000 MPa 后，模型和 MCP 均读回 2 × 10¹¹ Pa。<\/p>\n", "装配": "<h2 id=\"装配\">装配<\/h2>\n<p>复核主键盘回车和“输入”按钮。预览后用回车或“确定”提交。双击实例单独编辑全局位置。<\/p>\n<p>定向用例 <code>part_ui_client_assembly<\/code>。<\/p>\n<h3 id=\"05-视图旋转与框选-01150120\">05　视图旋转与框选　01:15–01:20<\/h3>\n<p>旋转时拖动出现框选框。<\/p>\n<p>点“旋转”后左键拖动，再点“拾取”框选实例，切回旋转。<\/p>\n<p>旋转仅改变相机方向，实例位置不变。拾取框选命中 1 个实例，切回旋转后退出框选。<\/p>\n<h3 id=\"06-信息栏平移与旋转-01200133\">06　信息栏平移与旋转　01:20–01:33<\/h3>\n<p>回车触发编辑属性，需重复填写位置。<\/p>\n<p>输入起终点，回车确认平移。再输入轴上两点与角度，点“输入”和“确定”。双击实例可单独查看全局位置。<\/p>\n<p>相同起终点被拒绝。平移 20 mm 后绕全局 Z 轴转 90°，位移从 X 转到 Y。取消全局编辑后结果保留。<\/p>\n<h3 id=\"07-装配视图切换-01330140\">07　装配视图切换　01:33–01:40<\/h3>\n<p>装配中视图按钮未作用于当前模型。<\/p>\n<p>按顺序点前视、右视、顶视、轴测和适配窗口。<\/p>\n<p>逐次核对装配相机方向。适配保留轴测方向，实例变换参数保持一致。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

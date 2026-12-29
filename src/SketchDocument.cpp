@@ -350,6 +350,12 @@ double SketchDocument::distance_to_entity(const SketchEntity& e,
                                           const SketchPoint2d& pt) {
   switch (e.type) {
     case SketchEntityType::Line:
+      if (e.is_construction()) {
+        const double dx = e.p2.x - e.p1.x, dy = e.p2.y - e.p1.y;
+        const double length = std::hypot(dx, dy);
+        if (length > 1.e-12)
+          return std::abs(dx * (pt.y - e.p1.y) - dy * (pt.x - e.p1.x)) / length;
+      }
       return dist_to_segment(pt, e.p1, e.p2);
     case SketchEntityType::Spline:
       return dist(pt, spline::coord(spline::at(

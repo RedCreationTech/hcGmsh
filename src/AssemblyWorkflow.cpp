@@ -647,6 +647,8 @@ class AssemblyWorkflow final : public QObject {
   bool byEdge = false;
   Vec pivot = Vec::Zero();
   qint64 baseline = 0;
+  bool navigating = false;
+  QPushButton *submitPoint = nullptr;
   struct Change {
     QList<ModelEdit> backward, forward;
   };
@@ -740,6 +742,10 @@ class AssemblyWorkflow final : public QObject {
   }
   void say(QString s, bool error = false) {
     syncUndo();
+    const bool positioning = !choosing && (mode == Translate || mode == Rotate);
+    filter->setVisible(!positioning);
+    colors->setVisible(!positioning);
+    submitPoint->setVisible(positioning && draft.empty());
     done->setVisible(choosing);
     previous->setVisible(!choosing && mode >= Translate);
     entry->setVisible(!choosing && (mode == Translate || mode == Rotate) &&
@@ -1017,6 +1023,7 @@ class AssemblyWorkflow final : public QObject {
       double size = scene->GetActiveCamera()->GetParallelScale() * .22;
       origin->SetTotalLength(size, size, size);
       origin->PickableOff();
+      origin->UseBoundsOff();
       origin->AxisLabelsOff();
       scene->AddActor(origin);
     }
@@ -1049,6 +1056,7 @@ class AssemblyWorkflow final : public QObject {
       form = nullptr;
     }
     mode = None;
+    navigating = false;
     drag = -1;
     points.clear();
     byEdge = false;
@@ -1064,7 +1072,7 @@ class AssemblyWorkflow final : public QObject {
   }
   void idle() {
     closeForm();
-    QString message = QString("装配 · %1 个实例 · 单击选择，双击编辑位置")
+    QString message = QString("装配 · %1 个实例 · 拖动调整视图，拾取框选，双击编辑位置")
                           .arg(root() ? root()->childCount() : 0);
     for (int i = 0; root() && i < root()->childCount(); i++) {
       auto status =
@@ -1102,8 +1110,12 @@ class AssemblyWorkflow final : public QObject {
       v->renderer_->DrawOff();
       v->renderer_->InteractiveOff();
       v->render_window_->AddRenderer(scene);
+      v->assembly_renderer_ = scene;
+      emit v->stage_picking_changed(false);
       idle();
     } else {
+      v->set_stage_picking(false);
+      v->assembly_renderer_ = nullptr;
       v->render_window_->RemoveRenderer(scene);
       scene->RemoveAllViewProps();
       hits.clear();
@@ -1776,7 +1788,8 @@ class AssemblyWorkflow final : public QObject {
       moveInstance(m.fields, turn, points.first(), delta);
     draft = list;
     render(false);
-    say("检查临时位置 · 确定、上一步或取消");
+    say("检查临时位置 · 回车或确定应用，上一步修改");
+    accept->setFocus();
   }
   void addPoint(Vec pt) {
     if (!points.empty())
@@ -3271,6 +3284,21 @@ class AssemblyWorkflow final : public QObject {
     say("保留原方向");
   }
   bool eventFilter(QObject *obj, QEvent *event) override {
+    // Return is also the main window's Edit Properties shortcut. Reserve
+    // both Enter keys locally before Qt dispatches that global action.
+    if (active && (obj == entry || obj == accept) &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+      auto key = static_cast<QKeyEvent *>(event);
+      if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+        event->accept();
+        if (event->type() == QEvent::ShortcutOverride) return true;
+        if (key->isAutoRepeat()) return true;
+        if (obj == accept) {
+          accept->click();
+          return true;
+        }
+      }
+    }
     if (!active || obj != v->vtk_widget_)
       return false;
     if (event->type() == QEvent::Resize) {
@@ -3431,6 +3459,19 @@ class AssemblyWorkflow final : public QObject {
       hint->setText(r ? "预选 · 实例 " + r->text(0)
                       : "选择实例 · Shift 加选，Ctrl 减选");
     }
+    // In idle mode the VTK trackball owns the entire drag. Keep a short
+    // click for instance selection and reserve grips and explicit picks.
+    if (navigating && press) {
+      if (e->type() == QEvent::MouseButtonRelease && e->button() == Qt::LeftButton) {
+        const bool click = QLineF(*press, e->position()).length() <= 4;
+        navigating = false;
+        press.reset();
+        if (click)
+          safe([&] { selectInstance(hit(e->position()), e->modifiers()); });
+      }
+      QTimer::singleShot(0, this, [this] { if (active) handles(); });
+      return false;
+    }
     if (e->type() == QEvent::MouseMove && press) {
       safe([&] {
         if (drag >= 0)
@@ -3462,7 +3503,9 @@ class AssemblyWorkflow final : public QObject {
         for (int i = 0; i < 6; i++)
           if (QLineF(*press, overlay->grips[i]).length() < 12)
             drag = i;
-      return true;
+      navigating = drag < 0 && !choosing && !group && !partitionTargets &&
+                   !v->assembly_picking_ && !(e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier));
+      return !navigating;
     }
     if (e->type() != QEvent::MouseButtonRelease || !press)
       return false;
@@ -3574,11 +3617,15 @@ public:
       connect(b, &QPushButton::clicked, this, [this, fn] { safe(fn); });
       return b;
     };
+    submitPoint = command("输入", "assemblySubmit", [this] { input(); });
+    connect(v, &VtkViewer::assembly_camera_changed, this, [this] { handles(); });
     previous = command("上一步", "assemblyPrevious", [this] { back(); });
     accept = command("确定", "assemblyAccept", [this] {
       storeDraft();
       idle();
     });
+    entry->installEventFilter(this);
+    accept->installEventFilter(this);
     reverse = command("反向", "assemblyFlip", [this] {
       if (byEdge && points.size() == 2) {
         if (mode == Translate)
@@ -3676,6 +3723,13 @@ public:
     w->instance_command_ = [this](Row *r) {
       safe([&] {
         w->module_tabs_->setCurrentIndex(5);
+        if (r && (mode == Translate || mode == Rotate)) {
+          if (choosing && row(uid(r))) {
+            selected = {uid(r)};
+            complete();
+          }
+          return;
+        }
         if (r && params(r)["type"] == "InstanceSurface")
           selectSurface(r->text(0), uid(r), params(r));
         else if (r)

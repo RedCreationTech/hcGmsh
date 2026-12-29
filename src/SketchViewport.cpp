@@ -366,7 +366,7 @@ void SketchViewport::set_sketch_tool(int tool) {
     return;
   }
   host_->sketch_tool_ = qBound(static_cast<int>(SketchToolSelect), tool,
-                               static_cast<int>(SketchToolPickAxis));
+                               static_cast<int>(SketchToolThreePointArc));
   host_->sketch_guide_ready_ = tool == SketchToolHorizontalGuide || tool == SketchToolVerticalGuide;
   host_->sketch_guide_degrees_ = tool == SketchToolVerticalGuide ? 90. : 0.;
   host_->sketch_chain_first_ = -1;
@@ -620,6 +620,8 @@ void SketchViewport::rebuild_sketch_actors() {
   auto sverts = vtkSmartPointer<vtkCellArray>::New();
   if (host_->sketch_doc_) {
     for (const auto& e : host_->sketch_doc_->entities()) {
+      // Infinite guides are painted in screen space, outside the fit bounds.
+      if (e.is_construction() && !host_->sketch_preview_only_) continue;
       if (host_->sketch_selection_.contains(e.id)) {
         append_sketch_entity(e, spts, slines, sverts);
       } else {
@@ -647,6 +649,24 @@ void SketchViewport::rebuild_sketch_actors() {
 #endif
 }
 
+
+// Sketch arcs are stored counterclockwise. Swap the endpoints when the
+// third point lies to the left of the chord, including major arcs.
+static bool throughThreePoints(SketchPoint2d a, SketchPoint2d b, SketchPoint2d p,
+                               SketchEntity &arc) {
+  const double x = b.x - a.x, y = b.y - a.y, u = p.x - a.x, v = p.y - a.y;
+  const double det = x*v - y*u, chord = x*x + y*y, side = u*u + v*v;
+  if (std::abs(det) <= 1.e-10 * std::max(chord, side)) return false;
+  arc.type = SketchEntityType::Arc;
+  arc.center = {a.x + (chord*v - side*y)/(2*det),
+                a.y + (side*x - chord*u)/(2*det)};
+  arc.radius = std::hypot(a.x - arc.center.x, a.y - arc.center.y);
+  if (!std::isfinite(arc.radius) || arc.radius <= 1.e-8) return false;
+  if (det > 0) std::swap(a, b);
+  arc.start_angle = sketch_geometry::positive(std::atan2(a.y - arc.center.y, a.x - arc.center.x));
+  arc.end_angle = sketch_geometry::positive(std::atan2(b.y - arc.center.y, b.x - arc.center.x));
+  return true;
+}
 
 void SketchViewport::update_sketch_preview() {
 #ifdef GMP_ENABLE_VTK_VIEWER
@@ -687,6 +707,15 @@ void SketchViewport::update_sketch_preview() {
         e.p2 = corners[(i + 1) % 4];
         append_sketch_entity(e, pts, lines, verts);
       }
+    } else if (host_->sketch_tool_ == SketchToolThreePointArc) {
+      SketchEntity arc;
+      if (host_->sketch_stage_ == 1 ||
+          !throughThreePoints(host_->sketch_anchor1_, host_->sketch_anchor2_, cur, arc)) {
+        arc.type = SketchEntityType::Line;
+        arc.p1 = host_->sketch_anchor1_;
+        arc.p2 = host_->sketch_stage_ == 1 ? cur : host_->sketch_anchor2_;
+      }
+      append_sketch_entity(arc, pts, lines, verts);
     } else if (host_->sketch_tool_ == SketchToolDrawArc) {
       if (host_->sketch_stage_ == 1) {
         // 圆心到鼠标的半径引导线
@@ -950,6 +979,28 @@ void SketchViewport::sketch_press(const SketchPoint2d& pt, bool shift,
       }
       return;
     }
+    case SketchToolThreePointArc: {
+      const auto p = sketch_snap(pt);
+      if (!host_->sketch_stage_) {
+        host_->sketch_anchor1_ = p;
+        host_->sketch_stage_ = 1;
+      } else if (host_->sketch_stage_ == 1) {
+        if (dist2d(host_->sketch_anchor1_, p) <= tol) return;
+        host_->sketch_anchor2_ = p;
+        host_->sketch_stage_ = 2;
+      } else {
+        SketchEntity arc;
+        if (!throughThreePoints(host_->sketch_anchor1_, host_->sketch_anchor2_, p, arc))
+          return;
+        host_->sketch_stage_ = 0;
+        host_->sketch_doc_->add_entity(arc);
+        host_->rebuild_sketch_actors();
+        emit host_->sketch_modified();
+        return;
+      }
+      host_->update_sketch_preview();
+      return;
+    }
     case SketchToolDrawArc: {
       SketchConstraint inferred;
       const auto snapped = sketch_snap(pt, &inferred);
@@ -1169,18 +1220,23 @@ void SketchViewport::add_constraint_for_selection(
   auto is_round = [](SketchEntityType t) {
     return t == SketchEntityType::Circle || t == SketchEntityType::Arc;
   };
-  if (c.type == SketchConstraintType::Horizontal ||
-      c.type == SketchConstraintType::Vertical ||
-      c.type == SketchConstraintType::EqualLength) {
+  // A group uses the first compatible member as its common reference.
+  // Solve the entire set on a copy so one conflict rolls back the batch.
+  const bool radii = c.type == SketchConstraintType::EqualRadius;
+  const bool grouped = radii || c.type == SketchConstraintType::EqualLength ||
+                       c.type == SketchConstraintType::Parallel ||
+                       c.type == SketchConstraintType::Perpendicular;
+  if (grouped || c.type == SketchConstraintType::Horizontal ||
+      c.type == SketchConstraintType::Vertical) {
     auto draft = *host_->sketch_doc_;
     QStringList targets, issues;
     QList<int> conflicts;
     int first = -1;
     for (int id : sel) {
       auto* edge = draft.entity(id);
-      if (!edge || !is_line(edge->type)) continue;
+      if (!edge || !(radii ? is_round(edge->type) : is_line(edge->type))) continue;
       targets << QString::number(id);
-      if (c.type == SketchConstraintType::EqualLength) {
+      if (grouped) {
         if (first < 0) {
           first = id;
           continue;
@@ -1189,12 +1245,12 @@ void SketchViewport::add_constraint_for_selection(
       }
       c.entity1 = id;
       for (const auto& prior : draft.constraints()) {
-        bool equalPair = c.type == SketchConstraintType::EqualLength &&
+        bool equalPair = grouped &&
                          prior.type == c.type &&
                          ((prior.entity1 == id && prior.entity2 == first) ||
                           (prior.entity2 == id && prior.entity1 == first));
         if (equalPair || (prior.entity1 == id &&
-                          c.type != SketchConstraintType::EqualLength &&
+                          !grouped &&
                           (prior.type == SketchConstraintType::Horizontal ||
                            prior.type == SketchConstraintType::Vertical))) {
           conflicts << id;
@@ -1224,8 +1280,8 @@ void SketchViewport::add_constraint_for_selection(
                                   "冲突或重复，未应用：" + issues.join("，"));
       return;
     }
-    if (targets.size() < (c.type == SketchConstraintType::EqualLength ? 2 : 1)) {
-      emit host_->sketch_prompt("请选择足够的直线");
+    if (targets.size() < (grouped ? 2 : 1)) {
+      emit host_->sketch_prompt(radii ? "请选择至少两个圆或圆弧" : "请选择足够的直线");
       return;
     }
     SketchSolver solver;
@@ -1239,7 +1295,7 @@ void SketchViewport::add_constraint_for_selection(
     host_->set_sketch_selection({});
     host_->rebuild_sketch_actors();
     emit host_->sketch_modified();
-    emit host_->sketch_prompt(QString("已约束 %1 条线 · 剩余自由度 %2")
+    emit host_->sketch_prompt(QString("已约束 %1 个图元 · 剩余自由度 %2")
                                   .arg(targets.size())
                                   .arg(solver.last_dof()));
     return;
@@ -1325,47 +1381,6 @@ void SketchViewport::add_constraint_for_selection(
     }
     break;
   }
-    case SketchConstraintType::Parallel:
-    case SketchConstraintType::Perpendicular: {
-      const SketchEntity* a = first_of(is_line);
-      if (!a) {
-        return;
-      }
-      const SketchEntity* b = nullptr;
-      for (const int id : sel) {
-        const SketchEntity* e = host_->sketch_doc_->entity(id);
-        if (e && e->type == SketchEntityType::Line && e->id != a->id) {
-          b = e;
-          break;
-        }
-      }
-      if (!b) {
-        return;
-      }
-      c.entity1 = a->id;
-      c.entity2 = b->id;
-      break;
-    }
-    case SketchConstraintType::EqualRadius: {
-      const SketchEntity* a = first_of(is_round);
-      if (!a) {
-        return;
-      }
-      const SketchEntity* b = nullptr;
-      for (const int id : sel) {
-        const SketchEntity* e = host_->sketch_doc_->entity(id);
-        if (e && is_round(e->type) && e->id != a->id) {
-          b = e;
-          break;
-        }
-      }
-      if (!b) {
-        return;
-      }
-      c.entity1 = a->id;
-      c.entity2 = b->id;
-      break;
-    }
     case SketchConstraintType::Coincident: {
       if (sel.size() < 2) {
         return;

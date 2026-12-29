@@ -123,7 +123,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool quadraticShell = batchB == 62 || mixedShell, membrane = batchB == 63 || mixedMembrane;
   const bool curvedOrphan = quadraticShell || membrane;
   const bool orphanAngle = batchB == 60 || quadraticShell, orphanSet = batchB == 61 || membrane;
-  const bool properties = layerPick || layerDrag || batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
+  const bool properties = batchB == 82 || layerPick || layerDrag || batchB == 13 || shellNormal || beamQuery || orphanAngle || orphanSet;
   const bool conePoles = batchB == 52;
   const bool trimPoles = batchB == 53 || axisLabels;
   const bool shellDatum = batchB == 50;
@@ -138,7 +138,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (plyField ? "/weight" : byElement ? "/gauge" : nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 80 ? "/assembly" : batchB == 81 ? "/guides" : batchB == 82 ? "/units" : plyField ? "/weight" : byElement ? "/gauge" : nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -324,7 +324,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (rotationField                 ? "E07BZ"
+      qInfo().noquote() << (batchB >= 80 && batchB <= 82 ? "CLIENT" : rotationField                 ? "E07BZ"
                             : plyField                    ? "E07BY"
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
@@ -586,7 +586,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "reread");
   };
   if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-      batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27) {
+      batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27 || batchB == 81) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -669,6 +669,99 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 81) {
+      start();
+      auto doc = active_sketch_doc_;
+      mark("01 · 定义构造线，点击两点范围以外的延长线");
+      tool("axis");
+      coord(-10, 72);
+      coord(10, 72);
+      drawAt(80, 72);
+      check(count()==1 && viewer_->sketch_selection().size()==1 &&
+            doc->hit_test({-1000,72}, .01)>0 && doc->closed_loops().empty(),
+            "extended guide hit");
+      drawAt(88, 47);
+      mark("02 · 绘制四条斜线，框选左侧两条");
+      tool("line");
+      for (double x : {-72.,-32.,20.,60.}) {
+        coord(x, -5);
+        coord(x+8, 43);
+        doneTool();
+      }
+      doneTool();
+      tool("select");
+      drag(pt(-82, 50), pt(-12,-12));
+      check(viewer_->sketch_selection().size()==2, "preselection");
+      auto vertical = [&] {
+        button("addConstraint");
+        choose("constraintType", 1);
+        button("applyConstraint");
+        wait(800);
+      };
+      mark("02 · 预选后一次应用垂直约束，核对两条线");
+      vertical();
+      check(doc->constraints().size()==2, "preselected constraints");
+      doneTool();
+      mark("02 · 先选择垂直约束，连续点选右侧两条线");
+      vertical();
+      drawAt(24,19);
+      drawAt(64,19);
+      check(doc->constraints().size()==4, "continuous constraints");
+      for (auto &edge : doc->entities())
+        if (!edge.is_construction())
+          check(std::abs(edge.p1.x-edge.p2.x)<1e-6, "not vertical");
+      auto stable = data();
+      drawAt(64,19);
+      check(stable==data(), "duplicate constraint");
+      QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+      QApplication::sendEvent(surface,&escape);
+      mark("03 · 打开圆弧菜单，选圆上三点，依次输入两个端点");
+      auto arc = findChild<QToolButton *>("stageTool_sketch-arc");
+      auto menu = arc->menu();
+      auto command = menu->findChild<QAction *>("sketchArcThreePoints");
+      check(command, "missing 3-point arc");
+      menu->popup(arc->mapToGlobal(QPoint(arc->width(),0)));
+      wait(950);
+      click(menu,menu->actionGeometry(command).center());
+      wait(450);
+      coord(-75,-60);
+      coord(-15,-60);
+      coord(-45,-60);
+      check(count()==5 && viewer_->sketch_stage_==2, "collinear arc");
+      mark("03 · 共线点不成弧，重新指定上侧弧点，再画下侧大弧");
+      hoverAt(-45,-30);
+      coord(-45,-30);
+      check(count()==6 && doc->hit_test({-45,-30},.001)>0 &&
+            doc->hit_test({-45,-90},.001)<0, "upper arc");
+      coord(15,-40);
+      coord(65,-40);
+      hoverAt(40,-100);
+      coord(40,-100);
+      check(count()==7 && doc->hit_test({40,-100},.001)>0, "major arc");
+      auto complete = data();
+      undo();
+      check(count()==6, "arc undo");
+      redo();
+      check(data()==complete, "arc redo");
+      mark("03 · 保存独立草图，从模型接口核对七个图元和四条约束");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "missing sketch name");
+      name->setText("GuideArc");
+      wait(850);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      check(sketches->childCount() == 1, "standalone sketch");
+      SketchDocument copy;
+      check(copy.from_yaml_string(rpcFields("Sketches", key(sketches->child(0)))["data"].toString()) &&
+                copy.to_yaml_string() == complete && copy.entity_count()==7 &&
+                copy.constraints().size()==4, "MCP sketch round trip");
+      qInfo("CLIENT PASS 01 02 03 guide preselection repeat arcs undo redo MCP 7 entities 4 constraints");
+      mcpCheck();
+      qInfo("part_ui_client_sketch PASS");
+      return;
+    }
     if (batchB == 27) {
       using C = SketchConstraintType;
       start();
@@ -1873,7 +1966,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       snap("垂足", -32, 30);
       doneTool();
       coord(110, 40);
-      snap("切点", 110 + std::sqrt(300.), 10);
+      snap("切点 · 相切", 110 + std::sqrt(300.), 10);
       doneTool();
       snap("最近点", -25, -30);
       snap("网格点", -90, 50);
@@ -2804,6 +2897,93 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
         combo(id)->setCurrentIndex(i);
         wait(540);
       };
+      auto extraPage = [&](QString id, QString value) {
+        auto action = findChild<QAction *>(id + "Action");
+        auto menu = action ? qobject_cast<QMenu *>(action->parent()) : nullptr;
+        check(menu && action->isEnabled(), "missing property menu " + id);
+        auto panel = widget("materialMenus");
+        menu->popup(panel->mapToGlobal(QPoint(45,panel->height())));
+        wait(530);
+        click(menu, menu->actionGeometry(action).center());
+        wait(520);
+        field(id, value);
+        wait(640);
+      };
+      if (batchB == 82) {
+        mark("04 · 新建材料，在弹性页填写杨氏模量与泊松比");
+        module_tabs_->setCurrentIndex(2);
+        wait(620);
+        button("newMaterial");
+        field("materialName","Steel");
+        field("elasticE","210000000000");
+        field("elasticNu","0.3");
+        wait(960);
+        mark("04 · 逐项添加密度、热膨胀、热导率和比热");
+        extraPage("materialDensity","7850");
+        extraPage("materialExpansion","0.000012");
+        extraPage("materialConductivity","52");
+        extraPage("materialHeat","460");
+        auto list = qobject_cast<QListWidget *>(widget("materialBehaviors"));
+        auto page = [&](int i) {
+          list->scrollToItem(list->item(i));
+          wait(240);
+          click(list->viewport(), list->visualItemRect(list->item(i)).center());
+          wait(720);
+        };
+        mark("04 · 核对五项已添加属性，右下角切换为毫米、吨、兆帕");
+        auto units = combo("materialUnits");
+        auto change = [&](int i) {
+          units->showPopup();
+          wait(710);
+          auto view = units->view();
+          click(view->viewport(), view->visualRect(units->model()->index(i,0)).center());
+          wait(920);
+          check(units->currentIndex()==i, "unit picker");
+        };
+        change(1);
+        auto number = [&](QString id) {
+          return qobject_cast<QLineEdit *>(widget(id))->text().toDouble();
+        };
+        check(number("materialHeat")==460000000 && list->count()==5 &&
+              list->item(2)->text().contains("1/K") && list->item(3)->text().contains("mW"),"thermal units");
+        page(1);
+        check(std::abs(number("materialDensity")-7.85e-9)<1e-18, "density conversion");
+        page(0);
+        check(number("elasticE")==210000 && number("elasticNu")==.3, "elastic conversion");
+        wait(1600);
+        mark("04 · 用兆帕修改模量，保存后读回原始单位");
+        field("elasticE","200000");
+        wait(760);
+        button("materialOk");
+        auto materials = find_root_item("Materials");
+        check(materials->childCount()==1, "material missing");
+        auto row = materials->child(0);
+        auto saved = params(row);
+        auto props = saved["cae_behavior"].toMap();
+        check(saved["youngs_modulus"].toDouble()==2.e11 &&
+              props["density"].toDouble()==7850 && props["expansion"].toDouble()==.000012 &&
+              props["conductivity"].toDouble()==52 && props["heat"].toDouble()==460,
+              "material SI save");
+        check(rpcFields("Materials",key(row))["youngs_modulus"].toVariant().toDouble()==2.e11,
+              "MCP material read");
+        mark("04 · 重新打开材料，切回帕，核对五项属性");
+        model_tree_->setCurrentItem(row);
+        wait(450);
+        button("editElastic");
+        check(number("elasticE")==200000,"reopen units");
+        list = qobject_cast<QListWidget *>(widget("materialBehaviors"));
+        change(0);
+        check(number("elasticE")==2.e11, "SI display");
+        page(1);
+        check(number("materialDensity")==7850, "SI density");
+        wait(1500);
+        button("materialOkCancel");
+        check(params(row)==saved, "cancel write");
+        qInfo("CLIENT PASS 04 E 200000 MPa = 200000000000 Pa density 7850 heat 460 SI MCP");
+        mcpCheck();
+        qInfo("part_ui_client_material PASS");
+        return;
+      }
       auto queryDirections = [&](bool normals) {
         auto rev = model_session_.revision();
         auto menu = findChild<QMenu *>("toolsMenu");
@@ -5341,11 +5521,10 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       button("plasticAdd");
       plastic->setItem(1, 0, new QTableWidgetItem("320000000"));
       plastic->setItem(1, 1, new QTableWidgetItem("0.02"));
-      button("materialAdvanced");
-      field("materialDensity", "7850");
-      field("materialExpansion", "0.000012");
-      field("materialConductivity", "52");
-      field("materialHeat", "460");
+      extraPage("materialDensity", "7850");
+      extraPage("materialExpansion", "0.000012");
+      extraPage("materialConductivity", "52");
+      extraPage("materialHeat", "460");
       wait(1050);
       button("materialOk");
       auto section = [&](QString name, int i, int material, QString value) {
@@ -6705,7 +6884,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
-    if (batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
+    if (batchB == 80 || batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
         batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28 ||
         batchB == 29 || batchB == 30 || batchB == 31) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
@@ -6748,6 +6927,12 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       auto input = [&](QString s) {
         auto edit = qobject_cast<QLineEdit *>(formChild("assemblyInput"));
         edit->setText(s);
+        if (batchB == 80) {
+          QKeyEvent shortcut(QEvent::ShortcutOverride, Qt::Key_Return, Qt::NoModifier);
+          shortcut.ignore();
+          QApplication::sendEvent(edit, &shortcut);
+          check(shortcut.isAccepted(), "global shortcut still active");
+        }
         wait(520);
         QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(edit, &enter);
@@ -9033,6 +9218,80 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "14400 centre 0 20 66, reopen MCP");
         mcpCheck();
         qInfo("part_ui_r18_assembly PASS");
+        return;
+      }
+      if (batchB == 80) {
+        mark("装配 · 创建实例，核对视图操作不会移动零件");
+        beginInstance();
+        button("instanceOk");
+        check(count() == 1 && displayCount(), "no instance");
+        const auto originalPose = data(0);
+        auto camera = viewer_->assembly_renderer_->GetActiveCamera();
+        auto direction = [&] {
+          auto d = camera->GetDirectionOfProjection();
+          return QVector3D(d[0], d[1], d[2]);
+        };
+        auto initial = direction();
+        mark("05 · 选择旋转，左键拖动改变视角，实例保持原位");
+        button("stageTool_rotate");
+        auto center = surface->rect().center();
+        drag(center - QPoint(60, 30), center + QPoint(75, 45));
+        check((direction() - initial).length() > .05 && selected() == 0 &&
+              data(0) == originalPose, "rotation intercepted");
+        mark("05 · 切换拾取后框选，再切回旋转");
+        button("stageTool_pick");
+        drag(surface->rect().bottomRight() - QPoint(8,8), QPoint(8,8));
+        check(selected() == 1, "explicit box selection");
+        button("stageTool_rotate");
+        check(!viewer_->assembly_picking_, "still picking");
+        click(surface, QPoint(15,15));
+        mark("06 · 平移实例，输入起点和终点，在下方确认位移");
+        button("instanceTranslate");
+        click(surface, center);
+        button("instanceDone");
+        input("0,0,0");
+        input("0,0,0");
+        check(hint().contains("相同") && data(0) == originalPose, "invalid point");
+        input("20,0,0");
+        check(data(0) == originalPose, "early write");
+        QKeyEvent confirm(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(formChild("assemblyAccept"), &confirm);
+        wait(810);
+        check(data(0)["translate_x"].toDouble() == 20, "translation " + hint());
+        mark("06 · 绕全局 Z 轴旋转九十度，核对方向与坐标");
+        button("instanceRotate");
+        click(surface, surface->rect().center());
+        button("instanceDone");
+        input("0,0,0");
+        input("0,0,1");
+        qobject_cast<QLineEdit *>(formChild("assemblyInput"))->setText("90");
+        wait(560);
+        button("assemblySubmit");
+        button("assemblyAccept");
+        check(std::abs(data(0)["rotate_z"].toDouble()-90)<1e-6 &&
+              std::abs(data(0)["translate_y"].toDouble()-20)<1e-6, "rotation " + hint());
+        const auto finalPose = data(0);
+        mark("06 · 双击实例单独查看全局位置，取消后位置保持");
+        openRow(key(item(0)));
+        wait(1100);
+        check(qobject_cast<QDoubleSpinBox *>(formChild("rotate_z"))->value()==90, "global pose");
+        button("instanceCancel");
+        mark("07 · 前视、右视、顶视和轴测依次切换，最后适配窗口");
+        int axis = 0;
+        for (QString id : {"front", "right", "top", "iso", "fit"}) {
+          button("stageTool_" + id);
+          wait(950);
+          QVector3D expected(-1,-1,-1);
+          if (axis < 3) {
+            expected = QVector3D();
+            expected[axis] = -1;
+          }
+          check((direction() - expected.normalized()).length()<.001 &&
+                data(0) == finalPose, "preset " + id);
+          ++axis;
+        }
+        mcpCheck();
+        qInfo("part_ui_client_assembly PASS 05 06 07 rotation selection transform presets MCP");
         return;
       }
       if (batchB == 14) {

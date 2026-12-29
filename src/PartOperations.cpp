@@ -6677,8 +6677,8 @@ class PartOperations final : public QWidget {
                         "compression_recovery",
                         "maximum_substeps",
                         "maximum_strain_increment"};
-    QStringList cdpNames{"膨胀角",       "偏心率",       "fb₀/fc₀",
-                         "Kc",           "黏性参数",     "压缩硬化文件",
+    QStringList cdpNames{"膨胀角 (°)",       "偏心率",       "fb₀/fc₀",
+                         "Kc",           "黏性参数 (s)",     "压缩硬化文件",
                          "压缩损伤文件", "拉伸刚化文件", "拉伸损伤文件",
                          "拉伸恢复",     "压缩恢复",     "最大子步数",
                          "最大应变增量"};
@@ -6703,7 +6703,7 @@ class PartOperations final : public QWidget {
     l->addRow(cdp);
 
     auto E = field(l, "杨氏模量 (Pa)", "elasticE", "");
-    auto nu = field(l, "泊松比", "elasticNu", "");
+    auto nu = field(l, "泊松比 (–)", "elasticNu", "");
     auto stiffness = new QTableWidget(3, 3);
     stiffness->setObjectName("elasticStiffness");
     stiffness->setFixedHeight(122);
@@ -6733,20 +6733,84 @@ class PartOperations final : public QWidget {
     auto conductivity = field(l, "热 → 热导率", "materialConductivity",
                               props["conductivity"].toString());
     auto heat = field(l, "热 → 比热", "materialHeat", props["heat"].toString());
-    auto behaviorAction = [=](QMenu *menu, QString label, QLineEdit *e) {
+    auto units = w->findChild<QComboBox *>("materialUnits");
+    using namespace material_units;
+    const QList<QLineEdit *> extra{density, alpha, conductivity, heat};
+    const QList<Quantity> quantities{Density, Expansion, Conductivity, Heat};
+    const QStringList titles{"密度", "热膨胀系数", "热导率", "比热"};
+    auto summary = new QListWidget;
+    summary->setObjectName("materialBehaviors");
+    summary->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    summary->setMinimumWidth(310);
+    summary->addItem(type->currentText());
+    for (int i = 0; i < extra.size(); ++i) {
+      auto item = new QListWidgetItem(titles[i], summary);
+      item->setHidden(extra[i]->text().isEmpty());
+    }
+    summary->setCurrentRow(0);
+    l->insertRow(3, "已添加属性", summary);
+    auto showPage = [=](int page) {
+      summary->item(page)->setHidden(false);
+      summary->setCurrentRow(page);
+      summary->scrollToItem(summary->item(page));
+      if (page) {
+        extra[page-1]->setFocus();
+        extra[page-1]->selectAll();
+      }
+    };
+    auto behaviorAction = [=](QMenu *menu, QString label, int page) {
       auto action = menu->addAction(label);
-      connect(action, &QAction::triggered, e, [=] {
-        advanced->setChecked(true);
-        e->setFocus();
-        e->selectAll();
-      });
+      action->setObjectName(extra[page-1]->objectName() + "Action");
+      connect(action, &QAction::triggered, dialog, [=] { showPage(page); });
       connect(type, &QComboBox::currentIndexChanged, action,
               [=](int k) { action->setEnabled(k != 6); });
     };
-    behaviorAction(general, "密度", density);
-    behaviorAction(mechanical, "热膨胀", alpha);
-    behaviorAction(thermal, "热导率", conductivity);
-    behaviorAction(thermal, "比热", heat);
+    behaviorAction(general, "密度", 1);
+    behaviorAction(mechanical, "热膨胀", 2);
+    behaviorAction(thermal, "热导率", 3);
+    behaviorAction(thermal, "比热", 4);
+    for (auto menu : {elastic, plastic})
+      connect(menu, &QMenu::triggered, dialog, [=] { showPage(0); });
+    auto describe = [=] {
+      const bool mm = units->currentIndex() == 1;
+      auto primary = type->currentText().section(" → ", -1);
+      if (!E->text().isEmpty() && (type->currentIndex()==0 || type->currentIndex()==2 || type->currentIndex()==6))
+        primary += " · E = " + E->text() + " " + unit(Pressure, mm) + " · ν = " + nu->text();
+      summary->item(0)->setText(primary);
+      for (int i=0; i<extra.size(); ++i) {
+        auto value = extra[i]->text().trimmed();
+        summary->item(i+1)->setText(titles[i] + " · " +
+            (value.isEmpty() ? "待输入" : value + " " + unit(quantities[i], mm)));
+      }
+    };
+    for (auto field : {E, nu, density, alpha, conductivity, heat})
+      connect(field, &QLineEdit::textChanged, dialog, describe);
+    auto changeUnits = [=](int scale) {
+      const bool mm = scale == 1;
+      const bool changed = E->property("displayMM").toBool() != mm;
+      auto update = [=](QLineEdit *field, Quantity q, QString title) {
+        if (changed) field->setText(convert(field->text(), q, mm));
+        if (auto label = qobject_cast<QLabel *>(l->labelForField(field)))
+          label->setText(title + " (" + unit(q, mm) + ")");
+      };
+      update(E, Pressure, "杨氏模量");
+      for (int i=0; i<extra.size(); ++i) update(extra[i], quantities[i], titles[i]);
+      for (int i=0; i<9; ++i)
+        update(qobject_cast<QLineEdit *>(stiffness->cellWidget(i/3, i%3)), Pressure, {});
+      legend->setText("刚度 (" + unit(Pressure, mm) + ") · 全局 1、2、3 方向\n"
+                      "C1111    C1122    C1133\nC2222    C2233    C3333\nC2323    C3131    C1212");
+      plasticEditor->setMetric(mm);
+      if (changed && !data->toPlainText().trimmed().isEmpty()) {
+        auto values = tokens(QString(data->toPlainText()).replace(',', ' '));
+        for (int i=0; i<values.size(); ++i) {
+          if (type->currentIndex()==4 && i>0) continue;
+          values[i] = convert(values[i], type->currentIndex()==3 && i==1 ? Compliance : Pressure, mm);
+        }
+        data->setPlainText(values.join(", "));
+      }
+      E->setProperty("displayMM", mm);
+      describe();
+    };
     auto fitMaterial = [this] {
       dialog->adjustSize();
       if (!dialog->isVisible())
@@ -6764,29 +6828,48 @@ class PartOperations final : public QWidget {
     connect(plasticEditor->findChild<QComboBox *>("plasticHardening"),
             &QComboBox::currentIndexChanged, dialog, fitMaterial);
     auto toggle = [=](int idx) {
-      bool elastic = idx == 0 || idx == 2 || idx == 6;
+      const bool main = summary->currentRow() == 0;
+      const bool elastic = main && (idx == 0 || idx == 2 || idx == 6);
+      const bool mm = units->currentIndex() == 1;
+      l->setRowVisible(type, main);
       l->setRowVisible(E, elastic);
       l->setRowVisible(nu, elastic);
-      l->setRowVisible(cdp, idx == 6);
+      l->setRowVisible(cdp, main && idx == 6);
+      l->setRowVisible(advanced, main && idx == 6);
       for (int i = 9; i < inputs.size(); ++i)
         cdpForm->setRowVisible(inputs[i], advanced->isChecked());
-      for (auto e : {density, alpha, conductivity, heat})
-        l->setRowVisible(e, advanced->isChecked() && idx != 6);
-      l->setRowVisible(plasticEditor, idx == 2 && !keywordManaged);
-      l->setRowVisible(keywordHint, idx == 2 && (keywordManaged || withEdits));
-      l->setRowVisible(data, idx >= 3 && idx <= 5);
+      for (int i = 0; i < extra.size(); ++i) {
+        bool current = idx != 6 && summary->currentRow() == i+1;
+        l->setRowVisible(extra[i], current);
+        summary->item(i+1)->setHidden(idx==6 || (!current && extra[i]->text().trimmed().isEmpty()));
+      }
+      int visibleRows = 0;
+      for (int i = 0; i < summary->count(); ++i)
+        if (!summary->item(i)->isHidden()) ++visibleRows;
+      summary->setFixedHeight(visibleRows * summary->sizeHintForRow(0) +
+                              2 * summary->frameWidth() + 6);
+      l->setRowVisible(plasticEditor, main && idx == 2 && !keywordManaged);
+      l->setRowVisible(keywordHint, main && idx == 2 && (keywordManaged || withEdits));
+      l->setRowVisible(data, main && idx >= 3 && idx <= 5);
+      auto stress = unit(Pressure, mm);
       legendData->setText(
-          QStringList{"", "", "", "C10, D1", "μ₁, α₁, ν₁",
-                      "D1111 至 D3333 … D2323 · 按 Abaqus 顺序输入 21 项"}
+          QStringList{"", "", "", "C10 (" + stress + "), D1 (" + unit(Compliance,mm) + ")",
+                      "μ₁ (" + stress + "), α₁ (–), ν₁ (–)",
+                      "D1111 至 D3333 … D2323 (" + stress + ") · 按 Abaqus 顺序输入 21 项"}
               .value(idx));
-      l->setRowVisible(legendData, idx >= 3 && idx <= 5);
-      l->setRowVisible(legend, idx == 1);
-      l->setRowVisible(stiffness, idx == 1);
+      l->setRowVisible(legendData, main && idx >= 3 && idx <= 5);
+      l->setRowVisible(legend, main && idx == 1);
+      l->setRowVisible(stiffness, main && idx == 1);
+      describe();
       fitMaterial();
     };
     connect(type, &QComboBox::currentIndexChanged, dialog, toggle);
-    connect(advanced, &QCheckBox::toggled, dialog,
-            [=] { toggle(type->currentIndex()); });
+    connect(summary, &QListWidget::currentRowChanged, dialog, [=] { toggle(type->currentIndex()); });
+    connect(advanced, &QCheckBox::toggled, dialog, [=] { toggle(type->currentIndex()); });
+    connect(units, &QComboBox::currentIndexChanged, dialog, [=](int i) {
+      changeUnits(i);
+      toggle(type->currentIndex());
+    });
     toggle(0);
     if (source) {
       name->setText(existing);
@@ -6795,9 +6878,6 @@ class PartOperations final : public QWidget {
                             : original["type"] == "ComputeElasticityTensor"
                                 ? 1
                                 : props["kind"].toInt());
-      advanced->setChecked(
-          props.contains("density") || props.contains("expansion") ||
-          props.contains("heat") || props.contains("conductivity"));
       type->setEnabled(false);
       E->setText(original["youngs_modulus"].toString());
       nu->setText(original["poissons_ratio"].toString());
@@ -6806,7 +6886,10 @@ class PartOperations final : public QWidget {
         qobject_cast<QLineEdit *>(stiffness->cellWidget(i / 3, i % 3))
             ->setText(values.value(i));
     }
+    changeUnits(units->currentIndex());
+    toggle(type->currentIndex());
     accept(l, "materialOk", [=] {
+      const bool mm = units->currentIndex() == 1;
       ModelEdit edit;
       edit.kind = "Materials";
       edit.name = name->text().trimmed();
@@ -6837,6 +6920,9 @@ class PartOperations final : public QWidget {
                                    : k == 4 ? 3
                                             : 2),
                   "参数个数不正确");
+          for (int i=0; i<items.size(); ++i)
+            if (k!=4 || i==0)
+              items[i] = si(items[i], k==3 && i==1 ? Compliance : Pressure, mm);
           QList<double> x;
           for (auto value : items) {
             bool ok;
@@ -6876,7 +6962,8 @@ class PartOperations final : public QWidget {
           if (e->text().trimmed().isEmpty())
             continue;
           bool ok;
-          double n = e->text().toDouble(&ok);
+          double n = si(e->text(), quantities[extra.indexOf(e)], mm).toDouble(&ok);
+          if (!ok || !std::isfinite(n) || (e != alpha && n <= 0)) showPage(extra.indexOf(e)+1);
           require(ok && std::isfinite(n) && (e == alpha || n > 0),
                   "请检查密度与热参数");
           behavior[e == density ? "density"
@@ -6926,6 +7013,7 @@ class PartOperations final : public QWidget {
                   ->text()
                   .trimmed();
           bool valid = false;
+          s = si(s, Pressure, mm);
           c[i] = s.toDouble(&valid);
           require(valid && std::isfinite(c[i]), "检查 C" + keys[i]);
           values << s;
@@ -6943,7 +7031,8 @@ class PartOperations final : public QWidget {
         return;
       }
       bool a, b;
-      double e = E->text().toDouble(&a), p = nu->text().toDouble(&b);
+      double e = si(E->text(), Pressure, mm).toDouble(&a), p = nu->text().toDouble(&b);
+      if (!a || !b || !std::isfinite(e) || e <= 0 || p <= -1 || p >= .5) showPage(0);
       require(a && b && std::isfinite(e) && e > 0 && p > -1 && p < .5,
               "要求 E > 0 且 −1 < ν < 0.5");
       edit.params = {{"type", "ComputeIsotropicElasticityTensor"},

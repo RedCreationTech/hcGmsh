@@ -17045,7 +17045,10 @@ $EndElements
         wait(550);
         button("editElastic");
         visible("materialOk");
-        check(!qobject_cast<QCheckBox *>(get("materialAdvanced"))->isChecked(),
+        auto behaviors = qobject_cast<QListWidget *>(get("materialBehaviors"));
+        check(behaviors && behaviors->count() == 5 && behaviors->currentRow() == 0 &&
+                  behaviors->item(1)->isHidden() && behaviors->item(2)->isHidden() &&
+                  behaviors->item(3)->isHidden() && behaviors->item(4)->isHidden(),
               "empty advanced fields");
         auto t = qobject_cast<QTableWidget *>(get("plasticTable"));
         check(t->rowCount() == 2 &&

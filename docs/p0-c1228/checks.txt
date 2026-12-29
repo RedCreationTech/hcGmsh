@@ -1,0 +1,11 @@
+CLIENT PASS 01 02 03 guide preselection repeat arcs undo redo MCP 7 entities 4 constraints
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_client_sketch PASS
+CLIENT PASS 04 E 200000 MPa = 200000000000 Pa density 7850 heat 460 SI MCP
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_client_material PASS
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 4
+part_ui_client_assembly PASS 05 06 07 rotation selection transform presets MCP
+CLIENT PASS stdio 2025-03-26 54 tools
+CLIENT PASS axis on draw, edit and revolve
+CLIENT PASS construction_line on draw and axis_entity_id on revolve

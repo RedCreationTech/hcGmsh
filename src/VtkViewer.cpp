@@ -1557,7 +1557,9 @@ void VtkViewer::set_stage_interaction_mode(int mode) {
                                        : Qt::OpenHandCursor);
     vtk_widget_->setFocus();
   }
-  if (mode_ == DataMode::None && !sketch_doc_) {
+  if (assembly_renderer_ && assembly_picking_)
+    set_stage_picking(false);
+  if (!assembly_renderer_ && mode_ == DataMode::None && !sketch_doc_) {
     emit stage_command_feedback(
         "视口暂无可交互对象；请先加载 .msh/.e 或进入草图编辑。");
   } else {
@@ -1573,6 +1575,27 @@ void VtkViewer::set_stage_interaction_mode(int mode) {
 
 void VtkViewer::apply_stage_view(int preset) {
 #ifdef GMP_ENABLE_VTK_VIEWER
+  if (auto scene = assembly_renderer_) {
+    double bounds[6];
+    scene->ComputeVisiblePropBounds(bounds);
+    if (bounds[0] > bounds[1]) {
+      emit stage_command_feedback("装配中没有可见实例");
+      return;
+    }
+    const auto view = view_preset_camera(bounds, preset);
+    auto camera = scene->GetActiveCamera();
+    if (!view.fit) {
+      camera->SetFocalPoint(view.focal);
+      camera->SetPosition(view.position);
+      camera->SetViewUp(view.view_up);
+      camera->OrthogonalizeViewUp();
+    }
+    scene->ResetCamera(bounds);
+    scene->ResetCameraClippingRange();
+    render_window_->Render();
+    emit assembly_camera_changed();
+    return;
+  }
   if (sketch_doc_) {
     if (preset != 0 && preset != 3) {
       emit stage_command_feedback(
@@ -1615,6 +1638,14 @@ void VtkViewer::apply_stage_view(int preset) {
 
 void VtkViewer::set_stage_picking(bool enabled) {
 #ifdef GMP_ENABLE_VTK_VIEWER
+  if (assembly_renderer_) {
+    if (assembly_picking_ != enabled) {
+      assembly_picking_ = enabled;
+      emit stage_picking_changed(enabled);
+      emit stage_command_feedback(enabled ? "装配选择 · 拖动框选实例" : "装配视图 · 拖动调整相机");
+    }
+    return;
+  }
   if (sketch_doc_) {
     if (enabled) {
       set_sketch_tool(SketchToolSelect);

@@ -173,6 +173,19 @@ StageLeftToolbar::StageLeftToolbar(QWidget* parent) : QWidget(parent) {
   for (int i = 0; i < sketch_tools.size(); ++i) {
     auto* button = add_button(sketch_group_, sketch_tools.at(i).first,
                               sketch_tips.at(i), true);
+    if (sketch_tools.at(i).second == SketchToolDrawArc) {
+      auto menu = new QMenu(button);
+      button->setMenu(menu);
+      button->setPopupMode(QToolButton::MenuButtonPopup);
+      button->setToolTip("圆弧 · 圆心和端点 / 圆上三点");
+      auto center = menu->addAction("圆心、起点、终点");
+      auto three = menu->addAction("圆上三点 · 起点、终点、弧上点");
+      three->setObjectName("sketchArcThreePoints");
+      connect(center, &QAction::triggered, this,
+              [this] { emit sketch_tool_requested(SketchToolDrawArc); });
+      connect(three, &QAction::triggered, this,
+              [this] { emit sketch_tool_requested(SketchToolThreePointArc); });
+    }
     if (sketch_tools.at(i).second == SketchToolAxis) {
       auto menu = new QMenu(button);
       button->setMenu(menu);
@@ -430,6 +443,7 @@ void StageLeftToolbar::set_sketch_tool_checked(int tool) {
     button->setChecked(false);
   }
   interaction_button_group_->setExclusive(true);
+  if (tool == SketchToolThreePointArc) tool = SketchToolDrawArc;
   if (tool >= SketchToolHorizontalGuide && tool <= SketchToolAngledGuide) tool = SketchToolAxis;
   if (tool == SketchToolMove) {
     sketch_button_group_->setExclusive(false);

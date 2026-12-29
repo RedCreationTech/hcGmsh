@@ -4445,6 +4445,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   statusBar()->addPermanentWidget(app_profile_status_label_);
   statusBar()->addPermanentWidget(project_status_label_);
   statusBar()->addPermanentWidget(dirty_status_label_);
+#if defined(GMP_ENABLE_GMSH_GUI) && defined(GMP_ENABLE_VTK_VIEWER)
+  auto units = new QComboBox(statusBar());
+  units->setObjectName("materialUnits");
+  units->addItems({"材料 · Pa / kg / m", "材料 · MPa / t / mm"});
+  units->setToolTip("全局材料显示单位 · 模型和求解输入仍使用原有单位");
+  if (!qEnvironmentVariableIsSet("GMP_SCREENSHOT_DIR")) {
+    units->setCurrentIndex(QSettings("gmp-ise", "gmp_ise").value("materialDisplayMM", false).toBool() ? 1 : 0);
+    connect(units, &QComboBox::currentIndexChanged, this,
+            [](int i) { QSettings("gmp-ise", "gmp_ise").setValue("materialDisplayMM", i == 1); });
+  }
+  statusBar()->addPermanentWidget(units);
+#endif
   update_window_title();
   // W-00a/W-00d：加载应用档案注册表并填充“应用”选择器；注册表可用时
   // 默认选中生产档案（等价于新建项目的默认行为），并按档案声明加载
@@ -22694,6 +22706,12 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_client_assembly",
+                [this, dir] { run_part_ui_contract(false, dir, 80); }, this});
+  steps.append({"part_ui_client_sketch",
+                [this, dir] { run_part_ui_contract(false, dir, 81); }, this});
+  steps.append({"part_ui_client_material",
+                [this, dir] { run_part_ui_contract(false, dir, 82); }, this});
   steps.append({"part_ui_r08_placement",
                 [this, dir] { run_part_ui_contract(false, dir, 14); }, this});
   steps.append({"part_ui_r08_patterns",

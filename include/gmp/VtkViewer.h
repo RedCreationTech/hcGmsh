@@ -79,7 +79,8 @@ enum SketchTool {
   SketchToolHorizontalGuide = 10,
   SketchToolVerticalGuide = 11,
   SketchToolAngledGuide = 12,
-  SketchToolPickAxis = 13
+  SketchToolPickAxis = 13,
+  SketchToolThreePointArc = 14
 };
 
 class SketchViewport;
@@ -203,6 +204,7 @@ signals:
   void sketch_tool_changed(int tool);
   // 草图编辑中鼠标的世界坐标 (XY 平面, 毫米), 供面板显示
   void sketch_cursor_moved(double x, double y);
+  void assembly_camera_changed();
   void stage_picking_changed(bool enabled);
   void stage_slice_changed(bool enabled);
   // 时间步集合或文件数据状态变化（加载/卸载/刷新后），供命令可用性刷新
@@ -455,6 +457,9 @@ signals:
 
   vtkSmartPointer<vtkGenericOpenGLRenderWindow> render_window_;
   vtkSmartPointer<vtkRenderer> renderer_;
+  // Borrowed only while the assembly module owns the visible scene.
+  vtkRenderer* assembly_renderer_ = nullptr;
+  bool assembly_picking_ = false;
   vtkSmartPointer<vtkExodusIIReader> reader_;
   // Exodus 多块输出在扁平化前补齐"部分块变量"（0 填充缺失块），见实现注释
   vtkSmartPointer<vtkMultiBlockDataSetAlgorithm> block_pad_;
