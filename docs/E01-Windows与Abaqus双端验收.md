@@ -288,6 +288,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 247 | [E05BE 复测](p0-e05be/verification.md) · [实算工程](p0-e05be/Balance.gmp.yaml) · [00:00.00～03:21.25](p0-e05be/index.html#E05BE-01) | 在两段接触属性变化时各中断一次。GMP 核对恢复编号 1、2，0006 与 0010 的时刻、两次中断日志与十四帧反力。对照 Abaqus 的作业类型与监控记录，Standard 单独配置 Restart，记录流程差异。 |
 | 248 | [E06BF 复测](p0-e06bf/verification.md) · [00:00.00～01:44.85](p0-e06bf/index.html#E06BF-01) | 在 Windows 打开随附的结果和 CSV，核对两个位移请求各 9 点，隔步温度 5 点。Linux 测试夹具在两次网格写入时分别中断。对照 Abaqus 作业类型和历史绘图，记录 Recover 与 Restart、变量来源和曲线采样差异。 |
 | 249 | [E06BG 复测](p0-e06bg/verification.md) · [00:00.00～03:50.25](p0-e06bg/index.html#E06BG-01) | 在 Windows 核对两段反力各 9、4 点。Linux 按说明两次续算。Abaqus 使用同时间分段输出，结果 → 历史输出多选变量，先单选 Reverse，再加 Restore 并改用步时间。核对 1 秒偏移、帧增量 2 和无样本时的处理，单列 Restart 时间原点差异。 |
+| 250 | [E06BH 复测](p0-e06bh/verification.md) · [00:00.00～04:34.50](p0-e06bh/index.html#E06BH-01) | Windows 比对原始与结果 CSV。Linux 复现两次状态头中断，监控 → 数据核对每份重算时间，主输出 14 点，早段 9 点，晚段 4 点。Abaqus/Explicit 在提交页选择 Recover，核对同一时刻在续算后仅显示一次，Standard 单列 Restart 时间基准。记录两端差异。 |
 
 ## 3　交付记录
 
@@ -295,4 +296,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～249 逐行复制 | | | | 待验 |
+| 01～250 逐行复制 | | | | 待验 |

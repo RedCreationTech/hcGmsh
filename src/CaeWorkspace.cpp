@@ -3,6 +3,7 @@
 #include "CaeDisplayGroup.h"
 #include "CaeGeometry.h"
 #include "CaeHistory.h"
+#include "CaeHistoryReplay.h"
 #include "CaeInterchange.h"
 #include "CaeLoadNodes.h"
 #include "CaeModelTransfer.h"
@@ -34,7 +35,6 @@
 #include <QNetworkReply>
 #include <QScopeGuard>
 #include <QScrollArea>
-#include <QTemporaryFile>
 #include <QVTKOpenGLNativeWidget.h>
 #include <QtWidgets>
 #include <TopExp_Explorer.hxx>
@@ -5184,6 +5184,7 @@ class CaeWorkspace : public QObject {
   }
   static void clearHistories(Data &p) {
     p.remove("replay_csv_offsets");
+    p.remove("replayed_times");
     for (const auto &key : p.keys())
       if (key.startsWith("history_path_"))
         p.remove(key);
@@ -5191,52 +5192,6 @@ class CaeWorkspace : public QObject {
   static QJsonArray replayPositions(const QJsonValue &saved) {
     // Older jobs recorded a single position per file.
     return saved.isDouble() ? QJsonArray{saved} : saved.toArray();
-  }
-
-  // A solver may append the last completed output twice when its matching
-  // checkpoint was interrupted. Only skip a byte-identical row at the known
-  // append boundary. The solver's original output is never rewritten.
-  static QString historyAfterReplay(const QString &path, const QJsonArray &positions) {
-    QFile raw(path);
-    QSet<qint64> boundaries;
-    const auto size = raw.size();
-    for (const auto &value : positions) {
-      const auto offset = value.toInteger();
-      if (offset > 0 && offset < size)
-        boundaries.insert(offset);
-    }
-    if (boundaries.isEmpty() || !raw.open(QIODevice::ReadOnly))
-      return path;
-    QTemporaryFile copy(
-        QFileInfo(path).absoluteDir().filePath("recovered-XXXXXX.csv"));
-    if (!copy.open())
-      return path;
-    const auto header = raw.readLine();
-    if (!header.startsWith("time,") || copy.write(header) != header.size())
-      return path;
-    QByteArray previous;
-    bool skipped = false;
-    double last = 0;
-    while (!raw.atEnd()) {
-      const bool boundary = boundaries.contains(raw.pos());
-      auto line = raw.readLine();
-      if (boundary && !previous.isEmpty() && previous == line) {
-        skipped = true;
-        continue;
-      }
-      bool ok;
-      const double time = line.left(line.indexOf(',')).toDouble(&ok);
-      if (!ok || !std::isfinite(time) ||
-          (!previous.isEmpty() && time <= last) ||
-          copy.write(line) != line.size())
-        return path;
-      previous = line;
-      last = time;
-    }
-    if (!skipped || raw.error() != QFileDevice::NoError || !copy.flush())
-      return path;
-    copy.setAutoRemove(false);
-    return copy.fileName();
   }
 
   void recoverJob(QString name) {
@@ -5530,7 +5485,19 @@ class CaeWorkspace : public QObject {
     const auto extra = history::additionalOutputs(p);
     for (auto it = extra.cbegin(); it != extra.cend(); ++it)
       histories << it.key() + "  " + it.value();
-    page("数据", QString("网格  %1\n%2 bytes\n场结果  %3\n历史结果  %4")
+    QStringList summary;
+    const auto replayed = QJsonDocument::fromJson(p.value("replayed_times").toByteArray()).object();
+    if (!replayed.isEmpty()) {
+      summary << "以下时刻使用续算后的值，原始 CSV 已保留";
+      for (auto it = replayed.begin(); it != replayed.end(); ++it) {
+        QStringList times;
+        for (const auto &time : it.value().toArray())
+          times << QString::number(time.toDouble(), 'g', 15);
+        summary << it.key() + "  t = " + times.join("、");
+      }
+      summary << "";
+    }
+    page("数据", summary.join("\n") + QString("网格  %1\n%2 bytes\n场结果  %3\n历史结果  %4")
                      .arg(mesh)
                      .arg(QFileInfo(mesh).size())
                      .arg(p["exodus"].toString(), histories.empty()
@@ -9789,6 +9756,7 @@ public:
         // another output request. Vector postprocessor tables are not
         // histories.
         QMap<QString, QString> paths;
+        QJsonObject replayed;
         for (const auto &file : files) {
           const auto path = dir.filePath(file);
           QFile input(path);
@@ -9802,11 +9770,15 @@ public:
           auto positions = replayPositions(offsets.value(file));
           if (positions.isEmpty() && files.size() == 1 && singleOffset > 0)
             positions.append(singleOffset);
-          const auto result = historyAfterReplay(path, positions);
+          const auto result = history::afterReplay(path, positions);
+          if (!result.times.isEmpty())
+            replayed.insert(file, result.times);
           if (paths.isEmpty() || file == "model_history_csv.csv")
-            p["csv"] = result;
-          paths.insert(file, result);
+            p["csv"] = result.path;
+          paths.insert(file, result.path);
         }
+        if (!replayed.isEmpty())
+          p["replayed_times"] = QString::fromUtf8(QJsonDocument(replayed).toJson(QJsonDocument::Compact));
         if (paths.size() > 1)
           for (auto it = paths.cbegin(); it != paths.cend(); ++it)
             p["history_path_" + it.key()] = it.value();

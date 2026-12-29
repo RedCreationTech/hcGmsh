@@ -1,0 +1,144 @@
+[serial]
+hc_moose-opt 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num Processors:          1
+Num Threads:             1
+Parallel Type:           replicated
+Num DOFs:                120
+Num DOFs:                158
+PETSc Preconditioner:    lu
+Time Step 0, time = 0
+Time Step 1, time = 1, dt = 1
+Solve Converged!
+Time Step 2, time = 2, dt = 1
+Solve Converged!
+Time Step 3, time = 3, dt = 1
+Solve Converged!
+Time Step 4, time = 4, dt = 1
+Solve Converged!
+Time Step 5, time = 5, dt = 1
+Solve Converged!
+Time Step 6, time = 6, dt = 1
+Solve Converged!
+Time Step 7, time = 7, dt = 1
+Nonlinear solve did not converge due to DIVERGED_MAX_IT iterations 50
+Time Step 7, time = 6.5, dt = 0.5
+Solve Converged!
+Time Step 8, time = 7.5, dt = 1
+Solve Converged!
+Time Step 9, time = 8, dt = 0.5
+Solve Converged!
+Time Step 10, time = 9, dt = 1
+Solve Converged!
+Time Step 11, time = 10, dt = 1
+Solve Converged!
+Time Step 12, time = 11, dt = 1
+Solve Converged!
+Time Step 13, time = 12, dt = 1
+Solve Converged!
+[normal]
+hc_moose-opt normal 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num Processors:          2
+Num Threads:             1
+Parallel Type:           distributed
+Num DOFs:                120
+Num DOFs:                158
+PETSc Preconditioner:    lu
+Time Step 0, time = 0
+Time Step 1, time = 1, dt = 1
+Solve Converged!
+Time Step 2, time = 2, dt = 1
+Solve Converged!
+Time Step 3, time = 3, dt = 1
+Solve Converged!
+Time Step 4, time = 4, dt = 1
+Solve Converged!
+Time Step 5, time = 5, dt = 1
+Solve Converged!
+Time Step 6, time = 6, dt = 1
+Solve Converged!
+Time Step 7, time = 7, dt = 1
+Nonlinear solve did not converge due to DIVERGED_MAX_IT iterations 50
+Time Step 7, time = 6.5, dt = 0.5
+Solve Converged!
+Time Step 8, time = 7.5, dt = 1
+Solve Converged!
+Time Step 9, time = 8, dt = 0.5
+Solve Converged!
+Time Step 10, time = 9, dt = 1
+Solve Converged!
+Time Step 11, time = 10, dt = 1
+Solve Converged!
+Time Step 12, time = 11, dt = 1
+Solve Converged!
+Time Step 13, time = 12, dt = 1
+Solve Converged!
+[half]
+hc_moose-opt half 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num Processors:          2
+Num Threads:             1
+Parallel Type:           distributed
+Num DOFs:                120
+Num DOFs:                158
+PETSc Preconditioner:    lu
+Time Step 0, time = 0
+Time Step 1, time = 1, dt = 1
+Solve Converged!
+Time Step 2, time = 2, dt = 1
+Solve Converged!
+Time Step 3, time = 3, dt = 1
+Solve Converged!
+Time Step 4, time = 4, dt = 1
+Solve Converged!
+Time Step 5, time = 5, dt = 1
+Solve Converged!
+Time Step 6, time = 6, dt = 1
+Solve Converged!
+Time Step 7, time = 7, dt = 1
+Nonlinear solve did not converge due to DIVERGED_MAX_IT iterations 50
+Time Step 7, time = 6.5, dt = 0.5
+Solve Converged!
+E06BH SIGKILL rank 0 writing 0007 header, 4096 bytes
+[middle]
+hc_moose-opt middle 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num Processors:          2
+Num Threads:             1
+Parallel Type:           distributed
+Num DOFs:                120
+Num DOFs:                158
+PETSc Preconditioner:    lu
+Time Step 7, time = 7, dt = 1
+Nonlinear solve did not converge due to DIVERGED_MAX_IT iterations 50
+Time Step 7, time = 6.5, dt = 0.5
+Solve Converged!
+Time Step 8, time = 7.5, dt = 1
+Solve Converged!
+Time Step 9, time = 8, dt = 0.5
+Solve Converged!
+Time Step 10, time = 9, dt = 1
+Solve Converged!
+Time Step 11, time = 10, dt = 1
+Solve Converged!
+E06BH SIGKILL rank 0 writing 0011 header, 4096 bytes
+[resumed]
+hc_moose-opt resumed 7e14a4e8206dc3ac0848a3bb2df32f863f0b6f5ec53415d28951924780cc71d6
+MOOSE Version:           git commit 4bce02d91b on 2026-08-12
+Num Processors:          2
+Num Threads:             1
+Parallel Type:           distributed
+Num DOFs:                120
+Num DOFs:                158
+PETSc Preconditioner:    lu
+Time Step 11, time = 10, dt = 1
+Solve Converged!
+Time Step 12, time = 11, dt = 1
+Solve Converged!
+Time Step 13, time = 12, dt = 1
+Solve Converged!
+f3a75a61fc98b0e3ed7707f5eae1805751e0d7922b5dde3a4fbd602d627eeb7b  GmpContact.C
+7d5a287637b3e7e3970e5d2cf0558d2d611748ee6f6f2a78a7bf42fec5e4976e  build.sh
+f5d38993b2763857d175ff947eadca65380de0325c796fe846041bafb88dfc81  build/libgmp_contact-opt.la
+051e75cd6d94eb8d5c35f4a6d266bcb0ed70ac6ebda11df200b2639d737af916  build/libgmp_contact-opt.so

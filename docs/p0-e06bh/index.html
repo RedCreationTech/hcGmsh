@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E06BH · 检查点写入两次中断后核对分段时程的重算值 · GMP-ISE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3a;background:#f3f6f7;font:15px/1.65 system-ui,"PingFang SC",sans-serif}header,.line,nav,.tools,.brand{display:flex;align-items:center;gap:12px}header{background:#102d40;color:#fff;padding:14px 3vw;justify-content:space-between;flex-wrap:wrap}.brand{font-weight:750;letter-spacing:.07em}.brand svg{width:30px}.tag{font-size:12px;color:#96e4d6}main{width:min(1520px,95%);margin:20px auto}h1{font-size:clamp(21px,2vw,32px);margin:0;line-height:1.4}p{margin:8px 0}button,input,select{font:inherit;color:inherit;background:#fff;padding:6px 11px;border-radius:6px;border:1px solid #cad6de;min-width:0}button,select,input[type=checkbox]{cursor:pointer}button:hover,a:hover{color:#00725e;border-color:#12977e}button:disabled{cursor:default;opacity:.48}header button{background:none;border-color:#527184;font-size:13px}header button:hover{color:#96e4d6}.line{justify-content:space-between;flex-wrap:wrap}small,.hint{color:#516879;font-size:13px}.note{font-variant-numeric:tabular-nums;font-size:13px}.tools{flex-wrap:wrap;margin:12px 0}.tools input{flex:1}.tools select{max-width:100%}input[type=checkbox]{accent-color:#087a6a;width:16px;height:16px;flex-shrink:0}section,aside,article{background:white;border:1px solid #d9e2e7;border-radius:10px;overflow:hidden}.grid{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(350px,1fr);gap:16px;align-items:start}video{display:block;width:100%;aspect-ratio:1368/804;background:#112637;max-height:57vh}.info{padding:14px 18px}.code{font:600 13px ui-monospace,monospace;color:#067664}h2{font-size:19px;line-height:1.45;margin:6px 0}h3{font-size:16px;margin-bottom:6px}nav{flex-wrap:wrap;margin-top:10px;font-size:14px}.major{background:#096e61;color:white;border-color:#096e61}.major:hover{background:#125549;color:white}aside .line{padding:11px 14px;border-bottom:1px solid #e2ebed}#list{overflow:auto;height:min(69vh,815px);scrollbar-gutter:stable}.row{display:flex;align-items:center;padding:5px 10px 5px 5px;border-bottom:1px solid #e8edef;border-left:3px solid transparent;gap:6px}.row button{border:0;text-align:left;flex:1;background:none;line-height:1.5;font-size:14px}.row small{display:block;font-size:12px;font-variant-numeric:tabular-nums}.active{border-left-color:#067664;background:#e3f6f2}.active button{color:#065e53;font-weight:600}.row:focus-within{outline:2px solid #5b9ed8;outline-offset:-2px}article{padding:18px 24px;margin:16px 0;overflow:auto}article h2{margin-top:20px;color:#114663}article h2:first-child{margin:0}article li{margin:7px 0}table{border-collapse:collapse;width:100%;font-size:14px;margin:10px 0}td,th{border:1px solid #d8e2e8;text-align:left;padding:8px;vertical-align:top}th{background:#edf4f6}code,pre{font:13px/1.6 ui-monospace,monospace;background:#eef4f7;color:#114663;overflow-wrap:anywhere}pre{padding:12px;overflow:auto}a{color:#13688b;text-underline-offset:3px}#msg{padding:10px;color:#935400;background:#fff6dc}#msg:empty{display:none}progress{accent-color:#53c8ae;width:100px}footer{font-size:12px;color:#526e7c;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:bold}
+@media(max-width:920px){.grid{grid-template-columns:1fr}#list{height:42vh}.tools{gap:6px}.tools input{flex-basis:50%}article{padding:12px}.info{padding:10px}nav{gap:6px}td{min-width:130px}.tag{display:none}}
+@media print{header,nav,aside,.tools,video{display:none}.grid{display:block}article{overflow:visible}}
+#compare{margin-top:12px}#duo{display:grid;grid-template-columns:70px 1fr 1fr;gap:5px;align-items:center;font-size:13px}#duo input{width:100%}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#81ddcb" stroke-width="1.6"><path d="M16 1 30 9v14L16 31 2 23V9Z M2 9l14 8 14-8M16 17v14M16 1v16L2 23M16 17l14 6"/></svg>GMP-ISE <span class="tag">工程验收 / E06BH</span></div>
+<div class="line"><progress id="bar"></progress><span id="count" class="note"></span><button id="save">导出记录 ↓</button></div></header>
+<main><div class="line"><h1>E06BH · 检查点写入两次中断后核对分段时程的重算值</h1><span id="stat" class="hint"></span></div>
+<p class="hint">选择操作定位实录。下方列出复测步骤、验收依据与待验证范围。</p>
+<div class="tools"><select id="group" aria-label="按章节筛选"></select><input type="search" id="q" placeholder="搜索编号、操作或关键词" aria-label="搜索操作"><label><input type="checkbox" id="todo"> 只看待核</label><button id="clear">清除筛选</button></div>
+<div class="grid"><section><video id="v" controls playsinline preload="metadata"></video><div id="msg"></div>
+<div class="info"><div class="line"><span class="code" id="code"></span><span id="time" class="note"></span></div>
+<h2 id="caption"></h2><nav><button id="prev">← 上一项</button><button class="major" id="replay">重播本项</button><button id="next">下一项 →</button><label><input id="single" type="checkbox" checked> 单项停播</label><button id="mark"></button><a href="#details">核验说明 ↓</a></nav>
+<details id="compare"><summary>记录双端差异 · <span id="pair"></span></summary>
+<p class="hint">暂停后填写。留空表示待核。保存到本机，随复核记录一并导出。</p>
+<div id="duo"></div></details></div></section>
+<aside><div class="line"><strong>操作目录</strong><small id="filtered"></small></div><div id="list"></div></aside></div>
+<article id="details"></article>
+<footer>勾选仅记录本机人工复核进度。导出后可留档，记录不代表客户签收。<br>视频 SHA-256　<span id="sha"></span></footer></main>
+<script>
+'use strict';
+const data={"movie": "E06BH.mp4", "sha256": "3a5788c52e01ee62a67817408a7827228a9ab1561cae80519ec3a3673a77e1ae", "groups": [{"id": "history_replay", "title": "检查点写入两次中断后核对分段时程的重算值", "start": 0.0}], "rows": [{"id": "E06BH-01", "group": "history_replay", "title": "查看 Steel 初始压力表，核对三行摩擦系数和压力", "start": 0.0, "end": 5.75}, {"id": "E06BH-02", "group": "history_replay", "title": "核对 Push 创建的 Steel 与合并从面", "start": 5.75, "end": 9.55}, {"id": "E06BH-03", "group": "history_replay", "title": "在 Reverse 步切换为第二张摩擦压力表 Glide", "start": 9.55, "end": 13.25}, {"id": "E06BH-04", "group": "history_replay", "title": "在 Restore 步重新选 Steel，卸载步继承", "start": 13.25, "end": 17.55}, {"id": "E06BH-05", "group": "history_replay", "title": "开启按步切换，保存瞬时变化的对照工程", "start": 17.55, "end": 21.55}, {"id": "E06BH-06", "group": "history_replay", "title": "分析步管理器，编辑 Reverse 的其他选项", "start": 21.55, "end": 24.9}, {"id": "E06BH-07", "group": "history_replay", "title": "选择线性变化后取消，检查原设置", "start": 24.9, "end": 29.8}, {"id": "E06BH-08", "group": "history_replay", "title": "确认在分析步内线性变化，重新打开核对", "start": 29.8, "end": 34.35}, {"id": "E06BH-09", "group": "history_replay", "title": "在 Restore 的其他页确认第二段线性变化", "start": 34.35, "end": 41.65}, {"id": "E06BH-10", "group": "history_replay", "title": "预览同步时刻，核对四秒、八秒和十一秒", "start": 41.65, "end": 44.25}, {"id": "E06BH-11", "group": "history_replay", "title": "检查摩擦函数的步内时间和四秒周期", "start": 44.25, "end": 46.65}, {"id": "E06BH-12", "group": "history_replay", "title": "分别保存第四秒和第八秒的节点压力，核对扩展提示", "start": 46.65, "end": 49.65}, {"id": "E06BH-13", "group": "history_replay", "title": "保存重开，核对合并从面和唯一引用", "start": 49.65, "end": 56.75}, {"id": "E06BH-14", "group": "history_replay", "title": "创建完整分析作业，指定求解程序", "start": 56.75, "end": 59.15}, {"id": "E06BH-15", "group": "history_replay", "title": "核对两次切换和两段线性变化", "start": 59.15, "end": 61.7}, {"id": "E06BH-16", "group": "history_replay", "title": "主输出保留全程，左支座到七点五秒，右支座从第九秒开始", "start": 61.7, "end": 64.1}, {"id": "E06BH-17", "group": "history_replay", "title": "设置每步检查点，在并行化页选择两个进程", "start": 64.1, "end": 67.7}, {"id": "E06BH-18", "group": "history_replay", "title": "先完成双进程连续分析，保存完整结果作为对照", "start": 67.7, "end": 127.0}, {"id": "E06BH-19", "group": "history_replay", "title": "重新提交作业，在第七个增量写入状态头时中断", "start": 127.0, "end": 148.3}, {"id": "E06BH-20", "group": "history_replay", "title": "第七号检查点不完整，确认从第六号恢复", "start": 148.3, "end": 152.4}, {"id": "E06BH-21", "group": "history_replay", "title": "确认在原目录续算，保留第一次切换时保存的压力", "start": 152.4, "end": 176.55}, {"id": "E06BH-22", "group": "history_replay", "title": "第十一个增量再次中断，回看首次提交的日志", "start": 176.55, "end": 178.95}, {"id": "E06BH-23", "group": "history_replay", "title": "第十一号写入中断，第二次恢复从第十号开始", "start": 178.95, "end": 183.05}, {"id": "E06BH-24", "group": "history_replay", "title": "从第九秒继续计算，沿用第八秒记录的压力", "start": 183.05, "end": 207.95}, {"id": "E06BH-25", "group": "history_replay", "title": "核对两次中断日志与本次续算的日志", "start": 207.95, "end": 210.4}, {"id": "E06BH-26", "group": "history_replay", "title": "监控作业的数据页，逐份核对六点五秒和十秒的重算记录", "start": 210.4, "end": 212.8}, {"id": "E06BH-27", "group": "history_replay", "title": "查看恢复后的十四帧，核对自动缩步的时刻", "start": 212.8, "end": 215.55}, {"id": "E06BH-28", "group": "history_replay", "title": "第一秒，合并从面的两处同时预压", "start": 215.55, "end": 218.4}, {"id": "E06BH-29", "group": "history_replay", "title": "同一法向乘子场，切换到右侧支座反力", "start": 218.4, "end": 220.8}, {"id": "E06BH-30", "group": "history_replay", "title": "第二秒，切换切向反力与水平位移", "start": 220.8, "end": 224.45}, {"id": "E06BH-31", "group": "history_replay", "title": "第四秒，保存八个接触点的压力", "start": 224.45, "end": 226.85}, {"id": "E06BH-32", "group": "history_replay", "title": "第五秒，摩擦极限向 Glide 过渡", "start": 226.85, "end": 229.3}, {"id": "E06BH-33", "group": "history_replay", "title": "第六秒，核对第一次恢复所用的完整检查点", "start": 229.3, "end": 231.75}, {"id": "E06BH-34", "group": "history_replay", "title": "续算自动缩步到六点五秒，支座反力反向", "start": 231.75, "end": 234.2}, {"id": "E06BH-35", "group": "history_replay", "title": "七点五秒，核对缩步后的反力", "start": 234.2, "end": 236.6}, {"id": "E06BH-36", "group": "history_replay", "title": "第八秒，达到 Glide 并保存新的节点压力", "start": 236.6, "end": 239.0}, {"id": "E06BH-37", "group": "history_replay", "title": "第九秒，向 Steel 过渡三分之一", "start": 239.0, "end": 241.4}, {"id": "E06BH-38", "group": "history_replay", "title": "第十秒，向 Steel 过渡三分之二", "start": 241.4, "end": 243.8}, {"id": "E06BH-39", "group": "history_replay", "title": "第十一秒，重新达到 Steel 的摩擦极限", "start": 243.8, "end": 246.3}, {"id": "E06BH-40", "group": "history_replay", "title": "第十二秒，卸载后接触压力归零", "start": 246.3, "end": 248.8}, {"id": "E06BH-41", "group": "history_replay", "title": "第十二秒已超出左支座请求，核对当前帧无样本", "start": 248.8, "end": 251.2}, {"id": "E06BH-42", "group": "history_replay", "title": "右支座从第九秒开始，核对四个实际采样点", "start": 251.2, "end": 253.6}, {"id": "E06BH-43", "group": "history_replay", "title": "历史输出中多选早段和晚段，绘制各自的总时间曲线", "start": 253.6, "end": 256.15}, {"id": "E06BH-44", "group": "history_replay", "title": "步与帧列出四步，单选反向步，只显示早段结果", "start": 256.15, "end": 258.55}, {"id": "E06BH-45", "group": "history_replay", "title": "再选恢复步，改为步时间，晚段首点保留一秒偏移", "start": 258.55, "end": 260.95}, {"id": "E06BH-46", "group": "history_replay", "title": "帧增量设为二，各请求从所在步的首个样本开始抽取", "start": 260.95, "end": 263.35}, {"id": "E06BH-47", "group": "history_replay", "title": "只选不含早段数据的步，提示无样本并保留当前图", "start": 263.35, "end": 270.05}, {"id": "E06BH-48", "group": "history_replay", "title": "独立启动 MCP，核对工具、工程会话、作业及模型版本", "start": 270.05, "end": 274.5}], "voice": {"name": "zh-CN-XiaoxiaoNeural", "rate": "+20%", "source": "142984b4edbe45ec2d73bd0e4a3cdef33582b186e4abf17bacbb1fc722cc0f14", "cues": [[0.1, 1.62, "查看起始压力表"], [5.85, 7.83, "核对初始属性和从面"], [9.65, 11.18, "改用第二张压力表"], [13.35, 15.51, "再切回原表，后续继承"], [17.65, 19.48, "保存瞬时变化作对照"], [21.65, 23.63, "编辑反向步的其他选项"], [25.0, 26.95, "试选线性变化再取消"], [29.9, 31.63, "确认第一段线性变化"], [34.45, 36.43, "再设置第二段线性变化"], [41.75, 43.4, "核对三个同步时刻"], [44.35, 45.81, "第一段持续四秒"], [46.75, 48.38, "两次记录节点压力"], [49.75, 51.63, "重开后核对合并面"], [56.85, 58.56, "创建完整分析作业"], [59.25, 60.99, "核对两次属性切换"], [61.8, 63.52, "左右支座分时输出"], [64.2, 66.23, "启用检查点和双进程"], [67.8, 69.86, "先连续计算，作为对照"], [127.1, 128.55, "第七步写入中断"], [148.4, 149.76, "从第六号恢复"], [152.5, 154.18, "从第六秒继续求解"], [176.65, 178.26, "第十一步写入中断"], [179.05, 180.45, "选第十号恢复"], [183.15, 184.57, "从第九秒继续"], [208.05, 209.73, "对照两次中断日志"], [210.5, 212.28, "逐份查看重算时刻"], [212.9, 214.7, "查看恢复后的十四帧"], [215.65, 217.07, "第一秒同时预压"], [218.5, 220.1, "比较两处支座反力"], [220.9, 222.44, "切换到水平位移"], [224.55, 226.06, "第四秒保存压力"], [226.95, 228.49, "向新压力表过渡"], [229.4, 231.1, "第六秒是恢复起点"], [231.85, 233.54, "六点五秒反力反向"], [234.3, 236.0, "七点五秒继续滑移"], [236.7, 238.18, "第八秒重存压力"], [239.1, 240.39, "过渡三分之一"], [241.5, 242.78, "过渡三分之二"], [243.9, 245.24, "恢复原压力表"], [246.4, 248.4, "卸载，接触压力归零"], [248.9, 250.25, "左侧已无样本"], [251.3, 252.64, "右侧四个样本"], [253.7, 255.29, "绘制两条总时程"], [256.25, 257.49, "单选反向步"], [258.65, 260.02, "切换到步时间"], [261.05, 262.43, "帧增量设为二"], [263.45, 265.34, "没有样本，保留原图"], [270.15, 272.4, "独立进程核对工程和作业"]], "supporting": {}}}, docs={"history_replay": "<h1 id=\"e06bh--检查点写入两次中断后核对分段时程的重算值\">E06BH · 检查点写入两次中断后核对分段时程的重算值<\/h1>\n<p><a href=\"index.html\">逐步实录<\/a> · <a href=\"History.gmp.yaml\">瞬时切换工程<\/a> · <a href=\"Balance.gmp.yaml\">线性变化工程<\/a> · <a href=\"bar.msh\">网格<\/a> · <a href=\"model.i\">分析输入<\/a> · <a href=\"runs.json\">运行参数和哈希<\/a> · <a href=\"solver.txt\">求解日志摘要<\/a> · <a href=\"checks.txt\">自测记录<\/a><\/p>\n<p>重点看实录第 19～26 步和第 41～48 步。在非线性接触作业中，求解器可能先输出已收敛的反力，再写入恢复状态。状态头写入中断后，续算会重算这个时刻。即使工程和进程数完全相同，反力末位也可能不同。此前只比较整行字节会漏掉这些重复时刻。<\/p>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm\">作业类型手册<\/a>将恢复选项放在作业编辑器的提交页。Abaqus 的 Recover 适用于 Explicit，Standard 对照时应使用单独的 Restart 流程。本例从 MOOSE 上一完整检查点继续计算。<\/p>\n<p><a href=\"https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm\">Abaqus 历史输出手册<\/a>提供变量多选、步与帧选择、帧增量及总时间和步时间切换。本次对照这些操作。求解使用 MOOSE 同一作业续算，时钟延续原时间轴。真实 ODB 与 Abaqus Restart 的时间原点需另验。<\/p>\n<h2 id=\"对照视频复测\">对照视频复测<\/h2>\n<p>在作业参数中按下方命令加入 early 和 late 两个 CSV 输出，完整分析与恢复分析保持一致。四个分析步的总时间边界为 0、4、8、11、12 秒。<\/p>\n<p>使用工程副本，保留 .work 隐藏目录。压强按算例统一单位读取。两个接触属性均按 0、1000、2000 三个压力点线性插值。Steel 的系数为 0.1、0.18、0.3，Glide 为 0.04、0.08、0.12。<\/p>\n<ol type=\"1\">\n<li>第 1～5 步。打开 History 工程，确认 PairA 的主面为 Base，从面为 SecondaryA 和 SecondaryB。在 Push 使用 Steel，Reverse 改选 Glide，Restore 改回 Steel，Release 显示已传递。重做时从最后一次修改开始恢复传递，再顺序修改两格。<\/li>\n<li>第 6～12 步。启用连续求解和按步切换。分别编辑 Reverse、Restore，在“其他”页选线性变化。先取消检查，再确认并重开。预览同步时刻 4、8、11 和保存节点压力的时刻 4、8。第一次斜坡持续 4 秒，第二次持续 3 秒。<\/li>\n<li>第 13～18 步。另存重开，核对作业摘要两次变化。使用有 GmpContact 扩展的计算节点，设置 Outputs/checkpoint=true 和 Mesh/parallel_type=DISTRIBUTED。在并行化页选 2 个进程，先跑完整作业作对照。<\/li>\n<li>第 19～21 步。仅在隔离的测试目录使用下方中断夹具。写第 7 个增量的状态头时中断零号进程，确认 0007 不完整，监控页显示失败。返回作业管理器，编辑 → 恢复分析，核对 0006 检查点和两个网格分片。确认后不能重写输入或改进程数。提交并确认续算，查看独立恢复日志。<\/li>\n<li>第 22～25 步。第一次恢复在写入第 11 个增量的状态头时再次中断，确认 0011 不完整。在“监控作业 → 历次日志”查看首次提交的第 7 增量中断记录。回到作业编辑器选择恢复分析，确认“第 2 次恢复”、最新检查点 0010 和两个分片。再次提交。完成后在历次日志切换首次提交和第一次恢复。当前日志应从增量 11 开始。此页是 GMP 的补充功能，当前错误和警告不混入以前的日志。<\/li>\n<li>第 26 步。选择“监控作业 → 数据”。主输出应列出 6.5 和 10 秒，早段只列出 6.5 秒，晚段只列出 10 秒。原始文件保留在作业目录中。本步只核对数据页。上方进度表把第 4 步显示为第 1 步，步时间一栏显示了总时间 12 秒，已另列修复项。求解日志有两条网格序列化警告，已逐节点比对实际写出的场值。<\/li>\n<li>第 27～40 步。恢复后打开结果，查看合并面法向压力、水平位移和两支座曲线。按实际计算时刻查值。第七个增量先试算到 7 秒，达到非线性迭代上限后自动缩步。收敛时刻包括 6.5、7.5、8 秒，曲线不应多出失败的 7 秒。<\/li>\n<\/ol>\n<table>\n<thead>\n<tr>\n<th>实录步骤<\/th>\n<th>操作<\/th>\n<th>实测及验收条件<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>41～42<\/td>\n<td>在末帧分别选择早段与晚段请求<\/td>\n<td>早段当前帧无样本，晚段共 4 点且能读取 12 秒值<\/td>\n<\/tr>\n<tr>\n<td>43<\/td>\n<td>打开历史输出，在“变量”多选 model_early.csv 和 model_late.csv 的水平反力，点“绘制”<\/td>\n<td>左侧时间为 0、1、2、3、4、5、6、6.5、7.5，右侧为 9、10、11、12<\/td>\n<\/tr>\n<tr>\n<td>44<\/td>\n<td>在“步 / 帧”仅勾选 Reverse，重新绘制<\/td>\n<td>左侧保留 4、5、6、6.5、7.5，提示一个变量无样本<\/td>\n<\/tr>\n<tr>\n<td>45<\/td>\n<td>再勾选 Restore，时间基准改为步时间<\/td>\n<td>左侧为 0、1、2、2.5、3.5，右侧为 1、2、3。Restore 起点为 8 秒，首个样本 9 秒对应步时间 1 秒<\/td>\n<\/tr>\n<tr>\n<td>46<\/td>\n<td>帧增量改为 2，重新绘制<\/td>\n<td>左侧为 0、2、3.5，右侧为 1、3<\/td>\n<\/tr>\n<tr>\n<td>47<\/td>\n<td>取消晚段变量，仅勾选 Restore<\/td>\n<td>提示无样本，上一次绘图保留<\/td>\n<\/tr>\n<tr>\n<td>48<\/td>\n<td>独立 MCP 进程读取当前作业<\/td>\n<td>四步时间、三个时程引用、两个进程、两次恢复。Jobs 中的 replayed_times 和监控数据页逐项一致。随附工程保存于提交前，运行状态请在求解会话读取<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p><a href=\"early.csv\">恢复早段<\/a> · <a href=\"late.csv\">恢复晚段<\/a> · <a href=\"normal-early.csv\">完整早段<\/a> · <a href=\"normal-late.csv\">完整晚段<\/a>。复核脚本同时核对每个文件的列名、时间轴和对应主输出中的反力。<\/p>\n<h2 id=\"重算值如何核对\">重算值如何核对<\/h2>\n<table>\n<thead>\n<tr>\n<th>原始输出<\/th>\n<th style=\"text-align: right;\">原始点数<\/th>\n<th>续写处相同的时刻<\/th>\n<th style=\"text-align: right;\">在结果窗口显示的点数<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td><a href=\"raw-history_csv.csv\">主时程<\/a><\/td>\n<td style=\"text-align: right;\">16<\/td>\n<td>6.5、10 秒<\/td>\n<td style=\"text-align: right;\"><a href=\"history.csv\">14<\/a><\/td>\n<\/tr>\n<tr>\n<td><a href=\"raw-early.csv\">左支座早段<\/a><\/td>\n<td style=\"text-align: right;\">10<\/td>\n<td>6.5 秒<\/td>\n<td style=\"text-align: right;\"><a href=\"early.csv\">9<\/a><\/td>\n<\/tr>\n<tr>\n<td><a href=\"raw-late.csv\">右支座晚段<\/a><\/td>\n<td style=\"text-align: right;\">5<\/td>\n<td>10 秒<\/td>\n<td style=\"text-align: right;\"><a href=\"late.csv\">4<\/a><\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p>例如，左支座在 6.5 秒的水平反力从 113.28071707097 重算为 113.28071707093。<a href=\"early.csv\">早段副本<\/a> 保留后一行。右支座在 10 秒的两次结果均为 176.84745844275，副本只保留一个点。<\/p>\n<p>只有从写入中断的检查点回退后，才按文件记录续写前的字节位置。仅当该位置首行与前一行时间完全相等且重算行各列为有限数值时，结果副本采用重算行。不同位置的重复、倒序和列数变化会保留原文件交由读取器诊断。没有使用时间容差来合并邻近的采样点。定向 CTest 还列入了数值不同、数值相同、缺少位置记录及非有限值用例。<\/p>\n<h2 id=\"实测数据\">实测数据<\/h2>\n<table>\n<thead>\n<tr>\n<th>时间（秒）<\/th>\n<th style=\"text-align: right;\">左支座水平反力<\/th>\n<th>核对内容<\/th>\n<\/tr>\n<\/thead>\n<tbody>\n<tr>\n<td>4<\/td>\n<td style=\"text-align: right;\">−454.960233<\/td>\n<td>逐点保存 Steel 起始压力<\/td>\n<\/tr>\n<tr>\n<td>6<\/td>\n<td style=\"text-align: right;\">−194.757392<\/td>\n<td>第一次恢复的起点<\/td>\n<\/tr>\n<tr>\n<td>6.5<\/td>\n<td style=\"text-align: right;\">113.280717<\/td>\n<td>反向滑移，采用第一次恢复后重算的反力<\/td>\n<\/tr>\n<tr>\n<td>7.5<\/td>\n<td style=\"text-align: right;\">70.136842<\/td>\n<td>按实际时间计算第一段变化量<\/td>\n<\/tr>\n<tr>\n<td>8<\/td>\n<td style=\"text-align: right;\">48.525446<\/td>\n<td>达到 Glide，重新记录节点压力<\/td>\n<\/tr>\n<tr>\n<td>9<\/td>\n<td style=\"text-align: right;\">91.210551<\/td>\n<td>第二段完成三分之一，第二次恢复的起点<\/td>\n<\/tr>\n<tr>\n<td>10<\/td>\n<td style=\"text-align: right;\">143.998189<\/td>\n<td>第二段完成三分之二，采用第二次恢复后重算的反力<\/td>\n<\/tr>\n<tr>\n<td>11<\/td>\n<td style=\"text-align: right;\">220.896508<\/td>\n<td>完全恢复 Steel<\/td>\n<\/tr>\n<tr>\n<td>12<\/td>\n<td style=\"text-align: right;\">约为零<\/td>\n<td>两侧卸载<\/td>\n<\/tr>\n<\/tbody>\n<\/table>\n<p><a href=\"serial.e\">串行场<\/a> · <a href=\"serial.csv\">串行反力<\/a> · <a href=\"normal.e\">双进程完整场<\/a> · <a href=\"normal.csv\">完整反力<\/a> · <a href=\"half.csv\">首次中断反力<\/a> · <a href=\"second.csv\">再次中断反力<\/a> · <a href=\"field.e\">恢复场<\/a> · <a href=\"history.csv\">恢复反力<\/a><\/p>\n<p>在解包根目录使用装有 NumPy 和 netCDF4 的 Python 运行 <code>python3 tests/verify_contact_recovery.py docs/p0-e06bh<\/code>。脚本按三维坐标对齐 32 个节点，逐项对照 14 帧、10 个节点场和六列反力，检查原面组与合并面成员、整体平衡、八点摩擦极限和方向。场值与反力采用绝对容差 2×10⁻⁶，摩擦比容差 2×10⁻⁷。<\/p>\n<p>本轮实测中，恢复结果与串行完整结果的节点场最大绝对差为 7.5e-09，与双进程完整结果的最大绝对差为 5.79e-09。两支座与加载边界的合力最大残差为 2.38e-11。两次恢复前分别比对对应检查点的 9 个文件，哈希一致。恢复进程分别从增量 7 和 11 继续。检查点 0010 对应第 9 秒，因第一次恢复期间发生缩步，不能把增量编号直接当作时间。<\/p>\n<h2 id=\"在-linux-求解端复算\">在 Linux 求解端复算<\/h2>\n<p><a href=\"../../solver/contact/GmpContact.C\">扩展源码<\/a> · <a href=\"../../solver/contact/build.sh\">构建脚本<\/a> · <a href=\"../../tests/e06_mpi_solver.py\">中断夹具<\/a> · <a href=\"../../tests/verify_contact_recovery.py\">结果检查<\/a><\/p>\n<p>在构建 hc_moose-opt 时使用的 libMesh 环境内，从解包根目录执行。命令仅操作临时目录中的小算例。夹具通过测试标志只中断它自己启动的零号求解进程。不要将测试标志用于生产作业。<\/p>\n<pre class=\"bash\"><code>set -e\nexport MOOSE_DIR=&quot;$HOME/hcMooseApp/moose&quot;\nexport GMP_E06_NATIVE=&quot;$HOME/hcMooseApp/hc_moose-opt&quot;\nwork=$(mktemp -d)\nbash solver/contact/build.sh &quot;$work/lib&quot;\nexport MOOSE_LIBRARY_PATH=&quot;$work/lib&quot; OPENBLAS_NUM_THREADS=1\nfor sub in serial normal resumed; do\n  mkdir &quot;$work/$sub&quot;\n  cp docs/p0-e06bh/{model.i,bar.msh} &quot;$work/$sub/&quot;\ndone\ncp tests/e06_mpi_solver.py &quot;$work/resumed/&quot;\nargs=(-i model.i Outputs/checkpoint=true)\n(cd &quot;$work/serial&quot; &amp;&amp; &quot;$GMP_E06_NATIVE&quot; &quot;${args[@]}&quot;)\nargs+=(Mesh/parallel_type=DISTRIBUTED Outputs/early/sync_times=4 Outputs/late/sync_times=11\n      Outputs/early/type=CSV Outputs/early/show=FixedA_reaction_x Outputs/early/end_time=7.5\n      Outputs/late/type=CSV Outputs/late/show=FixedB_reaction_x Outputs/late/start_time=9)\n(cd &quot;$work/normal&quot; &amp;&amp; mpiexec -n 2 &quot;$GMP_E06_NATIVE&quot; &quot;${args[@]}&quot;)\n(\n  cd &quot;$work/resumed&quot;\n  code=0\n  mpiexec -n 2 python3 e06_mpi_solver.py &quot;${args[@]}&quot; --gmp-stop-headers7-11 &gt;half.log 2&gt;&amp;1 || code=$?\n  test &quot;$code&quot; -ne 0\n  grep -F &#39;SIGKILL rank 0 writing 0007 header&#39; half.log\n  cp model_history_csv.csv ../half.csv\n  code=0\n  mpiexec -n 2 python3 e06_mpi_solver.py &quot;${args[@]}&quot; --gmp-stop-headers7-11 --recover model_out_cp/0006 &gt;middle.log 2&gt;&amp;1 || code=$?\n  test &quot;$code&quot; -ne 0\n  grep -F &#39;SIGKILL rank 0 writing 0011 header&#39; middle.log\n  cp model_history_csv.csv ../second.csv\n  mpiexec -n 2 &quot;$GMP_E06_NATIVE&quot; &quot;${args[@]}&quot; --recover model_out_cp/0010\n)\ncp &quot;$work/resumed/model.i&quot; &quot;$work/model.i&quot;\nfor sub in serial normal; do\n  cp &quot;$work/$sub/model_history_csv.csv&quot; &quot;$work/$sub.csv&quot;\n  cp &quot;$work/$sub/model_field_exodus.e&quot; &quot;$work/$sub.e&quot;\ndone\ncp &quot;$work/resumed/model_history_csv.csv&quot; &quot;$work/raw-history_csv.csv&quot;\ncp &quot;$work/resumed/model_field_exodus.e&quot; &quot;$work/field.e&quot;\nfor range in early late; do\n  cp &quot;$work/resumed/model_${range}.csv&quot; &quot;$work/raw-$range.csv&quot;\n  cp &quot;$work/normal/model_${range}.csv&quot; &quot;$work/normal-$range.csv&quot;\ndone\n# 检查独立复算生成的原始 CSV 和两次中断位置\npython3 - &quot;$work&quot; &lt;&lt;&#39;END&#39;\nfrom pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\nfor name, expected in [(&#39;history_csv&#39;, [6.5, 10]), (&#39;early&#39;, [6.5]), (&#39;late&#39;, [10])]:\n    lines = (root / (&#39;raw-&#39; + name + &#39;.csv&#39;)).read_text().splitlines()[1:]\n    times = [float(line.split(&#39;,&#39;)[0]) for line in lines]\n    assert [a for a, b in zip(times, times[1:]) if a == b] == expected\n    print(name, times)\nEND<\/code><\/pre>\n<p>以上命令用于独立重现两次中断和原始重复时间。应用生成的副本、场值和监控记录请用上方随包脚本和实录核对。随包的 runs.json 与 solver.txt 用于核对原始运行的检查点哈希和进程记录。<\/p>\n<p>本次使用 138 节点的 MOOSE 4bce02d91b，扩展仅临时加载。GmpContactUnion 复制已有面组的单元边界编号，保留原组。实测限同一网格、同一进程数、两次写入状态头时中断。不同求解器版本可能选择不同的自动缩步时刻，需先检查时间轴。尚未验证改变进程数、重分区、跨节点、LIMS 恢复、客户 Windows 及 Abaqus 实机。<\/p>\n"};
+const $=id=>document.getElementById(id), v=$('v'), rows=data.rows, groups=data.groups;
+const key='gmp.review.'+(data.voice?.source||data.sha256);
+let done=new Set(),shown=[],at=-1, detailKey='',stop=null;
+try{done=new Set(JSON.parse(localStorage.getItem(key)||'[]'))}catch{}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0');
+const label=r=>r.id+'　'+clock(r.start)+' – '+clock(r.end);
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+$('stat').textContent=groups.length+' 章　/　'+rows.length+' 项　/　'+clock(rows.at(-1).end);
+$('sha').textContent=data.sha256;
+$('group').add(new Option('全部章节',''));
+groups.forEach(g=>$('group').add(new Option(g.id+'　'+g.title,g.id)));
+let notes={};
+try{notes=JSON.parse(localStorage.getItem(key+'.pairs')||'{}')}catch{}
+$('compare').ontoggle=()=>{if($('compare').open)v.pause()};
+function compare(r){
+  $('pair').textContent=r.id;
+  const grid=$('duo');grid.replaceChildren(el('span','项目'),el('b','GMP-ISE'),el('b','Abaqus/CAE'));
+  for(const label of ['版本环境','入口','默认值','初始焦点','点击次数','按键','提示原文','取消落点','完成状态','证据时间']){
+    grid.append(el('span',label));
+    for(const side of ['GMP','Abaqus']){
+      const input=el('input','');
+      input.setAttribute('aria-label',side+label);input.placeholder='待核';
+      input.value=notes[r.id]?.[side]?.[label]||'';
+      input.onfocus=()=>v.pause();
+      input.oninput=()=>{
+        const entry=notes[r.id]??={};
+        (entry[side]??={})[label]=input.value;
+        try{localStorage.setItem(key+'.pairs',JSON.stringify(notes))}catch{$('msg').textContent='请导出记录保存本次比对。'}
+      };
+      grid.append(input)
+    }
+  }
+}
+function progress(){
+  $('bar').max=rows.length;$('bar').value=done.size;
+  $('count').textContent='已核 '+done.size+' / '+rows.length;
+  $('mark').textContent=done.has(rows[at]?.id)?'取消已核':'标为已核';
+}
+function toggle(i){
+  const id=rows[i].id;
+  if(done.has(id)) done.delete(id);else done.add(id);
+  try{localStorage.setItem(key,JSON.stringify([...done]))}catch{$('msg').textContent='当前环境无法保存进度，请导出记录。'}
+  if($('todo').checked) render();else if($('c'+i))$('c'+i).checked=done.has(id);
+  progress();
+}
+function render(){
+  const query=$('q').value.trim().toLowerCase(),g=$('group').value;
+  const list=$('list');list.replaceChildren();shown=[];
+  rows.forEach((r,i)=>{
+    if((g&&g!==r.group)||($('todo').checked&&done.has(r.id))||!(r.id+' '+r.title).toLowerCase().includes(query))return;
+    shown.push(i);
+    const d=el('div',''),btn=el('button',''),check=el('input','');
+    d.className='row'+(at===i?' active':'');d.id='r'+i;
+    btn.append(el('small',label(r)),el('span',r.title));btn.onclick=()=>go(i,true);
+    check.type='checkbox';check.id='c'+i;check.checked=done.has(r.id);check.setAttribute('aria-label','已核 '+r.id);check.onchange=()=>toggle(i);
+    d.append(btn,check);list.append(d);
+  });
+  $('filtered').textContent=shown.length+' 项';
+  if(!shown.length)list.append(el('p','　没有符合条件的项目'));
+  updateButtons();
+}
+function updateButtons(){
+  $('prev').disabled=!shown.some(i=>i<at);
+  $('next').disabled=!shown.some(i=>i>at);
+}
+function show(i){
+  if(i===at)return;
+  $('r'+at)?.classList.remove('active');at=i;
+  const r=rows[i],g=groups.find(g=>g.id===r.group);compare(r);
+  $('caption').textContent=r.title;$('code').textContent=r.id+' · '+g.title;
+  $('time').textContent=clock(r.start)+' – '+clock(r.end);
+  const id=r.doc||r.group;
+  if(id!==detailKey){$('details').innerHTML=docs[id];detailKey=id}
+  const row=$('r'+i),list=$('list');
+  if(row){
+    row.classList.add('active');
+    const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+    if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y-list.clientHeight/3;
+  }
+  progress();updateButtons();
+}
+function go(i,play){
+  if(i==null)return;
+  const r=rows[i];stop=null;show(i);v.currentTime=r.start;
+  if(play)v.play().catch(()=>{});
+  history.replaceState(null,'','#'+r.id);
+}
+function follow(){
+  const t=v.currentTime;
+  if(!v.seeking&&at>=0&&!v.paused&&$('single').checked&&t>=rows[at].end&&t<rows[at].end+.6){
+    v.pause();stop=at;v.currentTime=rows[at].end-.05;return;
+  }
+  if(!v.seeking)show(Math.max(0,rows.findLastIndex(r=>r.start<=t+.00001)));
+}
+v.onplay=()=>{if(stop===at&&at<rows.length-1){stop=null;go(at+1,false)}};
+v.onseeked=follow;v.ontimeupdate=follow;
+v.onerror=()=>{$('msg').textContent='未找到本地录像，请将 '+data.movie+' 与 HTML 放在同一目录。下方说明和复核记录仍可使用。'};
+// Narration start
+v.src=data.movie;
+if(data.voice?.cues){
+  v.addEventListener('loadedmetadata',()=>{
+    // Browsers without MP4 timed-text support can still play offline captions.
+    const native=Array.from(v.textTracks).find(t=>['subtitles','captions'].includes(t.kind));
+    if(native){native.mode='showing';return}
+    const track=v.addTextTrack('subtitles','中文操作字幕','zh-CN');
+    for(const [a,b,line] of data.voice.cues)track.addCue(new VTTCue(a,b,line));
+    track.mode='showing';
+  },{once:true});
+}
+// Narration end
+$('q').oninput=render;$('todo').onchange=render;
+$('group').onchange=()=>{render();v.pause();go(shown[0],false)};
+$('clear').onclick=()=>{$('group').value=$('q').value='';$('todo').checked=false;render()};
+$('next').onclick=()=>go(shown.find(i=>i>at),true);
+$('prev').onclick=()=>go(shown.findLast(i=>i<at),true);
+$('replay').onclick=()=>go(at,true);$('mark').onclick=()=>toggle(at);
+$('save').onclick=()=>{
+  const file=JSON.stringify({film:data.sha256,date:new Date().toISOString(),records:rows.map(r=>({...r,checked:done.has(r.id),comparison:notes[r.id]||{}}))},null,2);
+  const a=el('a','');a.download=data.movie+'.review.json';a.href=URL.createObjectURL(new Blob([file],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+};
+const linkedStep=()=>rows.findIndex(r=>location.hash==='#'+r.id);
+window.addEventListener('hashchange',()=>{
+  const i=linkedStep();
+  if(i<0)return;
+  if(!shown.includes(i))$('clear').click();
+  v.pause();go(i,false);
+});
+const initial=Math.max(0,linkedStep());
+render();show(initial);v.onloadedmetadata=()=>{if(at>=0)v.currentTime=rows[at].start};
+</script></html>

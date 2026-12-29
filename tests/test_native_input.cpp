@@ -2,6 +2,7 @@
 #include "../src/CaeAnimation.h"
 #include "../src/CaeComplexValue.h"
 #include "../src/CaeHistory.h"
+#include "../src/CaeHistoryReplay.h"
 #include "../src/CaeResultProjection.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
@@ -19,6 +20,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <cmath>
 
@@ -53,6 +55,37 @@ static QMap<QString, QString> parse(const QString& text) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  {
+    QTemporaryDir dir;
+    CHECK(dir.isValid());
+    const auto path = dir.filePath("model_early.csv");
+    const QByteArray first = "time,F\n0,0\n6.5,113.28071707097\n";
+    const QByteArray second = "6.5,113.28071707093\n10,44\n";
+    const QJsonArray cuts{int(first.size()), int(first.size() + second.size())};
+    auto replay = [&](QByteArray bytes, QJsonArray offsets) {
+      QFile input(path);
+      if (!input.open(QIODevice::WriteOnly) || input.write(bytes) != bytes.size())
+        qFatal("Cannot prepare history fixture");
+      input.close();
+      return history::afterReplay(path, offsets);
+    };
+    const auto raw = first + second + "10,44\n11,1\n";
+    const auto result = replay(raw, cuts);
+    CHECK(result.path != path && result.times == QJsonArray({6.5, 10}));
+    QFile saved(result.path), original(path);
+    CHECK(saved.open(QIODevice::ReadOnly) && saved.readAll() == "time,F\n0,0\n" + second + "11,1\n");
+    CHECK(original.open(QIODevice::ReadOnly) && original.readAll() == raw);
+    original.close();
+    CHECK(replay(raw, {cuts.first()}).path == path);
+    CHECK(replay(raw, {cuts.last()}).path == path);
+    CHECK(replay(first + "6.500001,5\n", cuts).path == path);
+    CHECK(replay(first + "6,7\n", cuts).path == path);
+    CHECK(replay(first + "6.5,nan\n", cuts).path == path);
+    CHECK(replay(first + "6.5,4,7\n", cuts).path == path);
+    CHECK(replay(first, cuts).path == path);
+    CHECK(QDir(dir.path()).entryList({"recovered-*.csv"}).size() == 1);
+    qInfo("E06BH PASS per-file replay, exact times, partial outputs, invalid rows and original bytes");
+  }
   {
     const QStringList keys{"Initial", "A", "B", "C"}, names{"Initial", "Push", "Reverse", "Release"};
     auto definition = [](const QString &face) {

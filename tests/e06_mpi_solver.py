@@ -70,6 +70,12 @@ def main(args):
         target = {None: 5, "model_out_cp/0004": 6, "model_out_cp/0005": None}[checkpoint]
         if target and rank == "0":
             return interrupt_checkpoint([solver, *args], True, target, "E06BF")
+    if "--gmp-stop-headers7-11" in args:
+        args.remove("--gmp-stop-headers7-11")
+        checkpoint = args[args.index("--recover") + 1] if "--recover" in args else None
+        target = {None: 7, "model_out_cp/0006": 11, "model_out_cp/0010": None}[checkpoint]
+        if target and rank == "0":
+            return interrupt_checkpoint([solver, *args], False, target, "E06BH")
     command = [solver, *args]
     if (writing or mesh) and rank == "0" and "--recover" not in args:
         return interrupt_checkpoint(command, mesh)

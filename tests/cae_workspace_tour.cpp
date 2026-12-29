@@ -71,6 +71,7 @@
 #include <stdexcept>
 namespace gmp {
 void MainWindow::run_cae_contract(const QString &dir, int scenario) {
+  const bool tornRanges = scenario == 151;
   const bool repeatMesh = scenario == 149;
   const bool meshCheckpoint = scenario == 107 || repeatMesh;
   action_new_->trigger();
@@ -221,7 +222,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_ramp",
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
-                              "history_ranges"}[scenario],
+                              "history_ranges", "history_replay"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -253,7 +254,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 150   ? "E06BG"
+      qInfo().noquote() << (tornRanges       ? "E06BH"
+                          : scenario == 150   ? "E06BG"
                           : repeatMesh        ? "E06BF"
                           : scenario == 148   ? "E05BE"
                           : scenario == 147   ? "E05BD"
@@ -499,7 +501,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool pressureRamp = scenario == 145;
-  const bool historyRanges = scenario == 150;
+  const bool historyRanges = scenario == 150 || tornRanges;
   const bool pressureRecovery = scenario == 148 || historyRanges;
   const bool pressureCycle = scenario == 147 || pressureRecovery;
   const bool pressureStart = scenario == 146 || pressureCycle;
@@ -23647,29 +23649,44 @@ $EndElements
                               dir + "/" + prefix + part + ".csv"), part);
         };
         saveRanges(job, "normal-");
-        mark("重新提交同一作业，在第七个增量开始时中断一个进程");
+        mark(tornRanges ? "重新提交作业，在第七个增量写入状态头时中断"
+                        : "重新提交同一作业，在第七个增量开始时中断一个进程");
         button("caeBack");
         button("caeEdit");
-        input("caeArgs", mpiArgs + (pressureRecovery ? " --gmp-stop-steps7-11" : " --gmp-stop-step7"));
+        input("caeArgs", mpiArgs + (tornRanges ? " --gmp-stop-headers7-11" : pressureRecovery ? " --gmp-stop-steps7-11" : " --gmp-stop-step7"));
         button("caeOK");
         button("caeSubmit");
         until([&] { return !active_job_item_; }, "interruption");
         const auto before = params("Jobs");
         const auto interrupted = read(before["log"].toString());
+        const auto firstStop = tornRanges ? "E06BH SIGKILL rank 0 writing 0007 header"
+                                           : pressureRecovery ? "E05BE SIGKILL rank 0 at step 7"
+                                                              : "E05BD SIGKILL rank 0 at step 7";
+        const auto secondStop = tornRanges ? "E06BH SIGKILL rank 0 writing 0011 header"
+                                            : "E05BE SIGKILL rank 0 at step 11";
         check(before["status"] == "Failed" && get("caeRecover")->isEnabled() &&
-                  interrupted.contains(pressureRecovery ? "E05BE SIGKILL rank 0 at step 7"
-                                                        : "E05BD SIGKILL rank 0 at step 7") &&
+                  interrupted.contains(firstStop) &&
                   before["checkpoint_stamp"].toString().startsWith("model_out_cp/0006/"),
               "interruption " + get("caeRecover")->toolTip() + interrupted.right(320));
         auto root = QFileInfo(before["input"].toString()).absoluteDir();
         check(QFile::copy(root.filePath("model_history_csv.csv"), dir + "/half.csv") &&
                   QFile::copy(before["log"].toString(), dir + "/half.log"), "half files");
-        mark("编辑作业，选择恢复分析，核对第六秒的两个网格分片");
+        auto checkTorn = [&](const QVariantMap &run, QString id) {
+          const auto base = "model_out_cp/" + id;
+          const auto head = root.filePath(base + "-restart-0.rd/header");
+          check(run["incomplete_checkpoint"] == base && QFileInfo(head).size() == 4096 &&
+                    QFile::copy(head, dir + "/" + id + ".header"), "interrupted " + id);
+        };
+        if (tornRanges)
+          checkTorn(before, "0007");
+        mark(tornRanges ? "第七号检查点不完整，确认从第六号恢复"
+                        : "编辑作业，选择恢复分析，核对第六秒的两个网格分片");
         button("caeBack");
         button("caeEdit");
         button("caeRecoverAnalysis");
         const auto details = qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
         check(details.contains("model_out_cp/0006") && details.contains("网格分片 2") &&
+                  (!tornRanges || details.contains("0007 写入不完整")) &&
                   !qobject_cast<QTabWidget *>(get("caeJobTabs"))->isTabEnabled(1),
               "checkpoint details " + details);
         wait(1450);
@@ -23696,17 +23713,21 @@ $EndElements
                     job["input"] == before["input"] && get("caeRecover")->isEnabled() &&
                     job["checkpoint_stamp"].toString().startsWith("model_out_cp/0010/") &&
                     middle.contains("Time Step 7,") && !middle.contains("Time Step 1,") &&
-                    middle.contains("E05BE SIGKILL rank 0 at step 11") &&
-                    previous().contains("SIGKILL rank 0 at step 7"), "second stop " + middle.right(300));
+                    middle.contains(secondStop) &&
+                    previous().contains(firstStop), "second stop " + middle.right(300));
           check(QFile::copy(root.filePath("model_history_csv.csv"), dir + "/second.csv") &&
                     QFile::copy(job["log"].toString(), dir + "/second.log"), "second files");
-          mark("第二次选择恢复分析，核对最新的第十号检查点");
+          if (tornRanges)
+            checkTorn(job, "0011");
+          mark(tornRanges ? "第十一号写入中断，第二次恢复从第十号开始"
+                          : "第二次选择恢复分析，核对最新的第十号检查点");
           button("caeBack");
           button("caeEdit");
           button("caeRecoverAnalysis");
           const auto next = qobject_cast<QLabel *>(get("caeRecoveryDetails"))->text();
           check(next.contains("第 2 次恢复") && next.contains("model_out_cp/0010") &&
                     !next.contains("model_out_cp/0006") && next.contains("网格分片 2") &&
+                    (!tornRanges || next.contains("0011 写入不完整")) &&
                     !qobject_cast<QTabWidget *>(get("caeJobTabs"))->isTabEnabled(1), next);
           wait(1450);
           button("caeOK");
@@ -23717,11 +23738,11 @@ $EndElements
           until([&] { return !active_job_item_; }, "resume second contact");
           job = params("Jobs");
           mark("核对两次中断日志与本次续算的日志");
-          check(previous().contains("SIGKILL rank 0 at step 11") &&
+          check(previous().contains(secondStop) &&
                     read(root.filePath("recover-1.log")) == middle &&
                     read(before["log"].toString()) == interrupted, "previous logs retained");
           select("caePreviousAttempts", 0);
-          check(previous().contains("SIGKILL rank 0 at step 7"), "initial log retained");
+          check(previous().contains(firstStop), "initial log retained");
           qobject_cast<QTabWidget *>(get("caeMonitor"))->setCurrentIndex(0);
         }
         const auto resumed = read(job["log"].toString());
@@ -23732,6 +23753,20 @@ $EndElements
                                           job["log"].toString().endsWith("recover-2.log"))) &&
                   !resumed.contains("Time Step 1,"),
               "resume " + resumed.right(360));
+        if (tornRanges) {
+          mark("监控作业的数据页，逐份核对六点五秒和十秒的重算记录");
+          auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(4).center());
+          const auto text = qobject_cast<QPlainTextEdit *>(tabs->widget(4))->toPlainText();
+          check(text.contains("model_history_csv.csv  t = 6.5、10") &&
+                    text.contains("model_early.csv  t = 6.5") &&
+                    text.contains("model_late.csv  t = 10") &&
+                    !job.contains("replay_csv_offsets"), "replay summary " + text);
+          for (const auto &name : QStringList{"history_csv", "early", "late"})
+            check(QFile::copy(root.filePath("model_" + name + ".csv"),
+                              dir + "/raw-" + name + ".csv"), "raw " + name);
+          wait(1550);
+        }
         saveRanges(job, "");
         verifyMPI(job);
       }
@@ -24075,6 +24110,16 @@ $EndElements
                     check(history::additionalOutputs(params).size() == 3 &&
                               QJsonDocument::fromJson(params["step_times"].toByteArray()).array().size() == 4,
                           "MCP ranges and requests");
+                    if (tornRanges) {
+                      const auto times = QJsonDocument::fromJson(params["replayed_times"].toByteArray()).object();
+                      check(times.size() == 3 && times["model_early.csv"].toArray() == QJsonArray{6.5} &&
+                                times["model_late.csv"].toArray() == QJsonArray{10} &&
+                                times["model_history_csv.csv"].toArray() == QJsonArray{6.5, 10},
+                            "MCP recomputed samples");
+                      qInfo("E06BH PASS two interrupted state headers, recomputed samples, three histories and MCP");
+                      qInfo("cae_ui_e06_history_replay PASS");
+                      return;
+                    }
                     qInfo("E06BG PASS multi-step partial histories, stride, missing samples and MCP");
                     qInfo("cae_ui_e06_history_ranges PASS");
                     return;

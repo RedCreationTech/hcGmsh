@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E06BG · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E06BH · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -443,6 +443,12 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 连接当前求解会话，先调用 cae_session_get，再用 cae_model_read 只读查询 Jobs。按名称和 ID 定位 Balance，核对 mpi_ranks 和 recoveries 均为 2，step_times 含四步，历史输出引用覆盖主时程、early 和 late。分开列出实读值与缺失项。不要重新提交作业。
 
 [第 47 步](p0-e06bg/index.html#E06BG-47) · [复测](p0-e06bg/verification.md)。引用和时程内容分开验证。随附工程保存在提交前，运行状态需从求解会话读取。桌面绘图和 CSV 复核脚本核对早段 9 点、晚段 4 点。
+
+**核对状态头写入中断后的重算时刻（E06BH）**
+
+> 连接本轮求解会话，调用 cae_session_get 和 cae_model_read，只读查询 Jobs 中的 Balance。核对 status 为 Completed、recoveries 为 2。解析 params.replayed_times 的 JSON 字符串，按文件输出重算时刻。预期 model_history_csv.csv 为 [6.5, 10]、model_early.csv 为 [6.5]、model_late.csv 为 [10]。记录缺失时说明未读到重算信息，不得用预期值填充。不要提交或改写工程。
+
+[第 48 步](p0-e06bh/index.html#E06BH-48) · [复测](p0-e06bh/verification.md)。该字段只在实际生成去重副本时提供，反力数值另用随包脚本核对。
 
 
 **按步核对变幅载荷（E05Q）**

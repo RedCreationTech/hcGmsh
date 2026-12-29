@@ -275,6 +275,7 @@ VOLUMES = [
     ("p0-e06bf", "E06BF", "连续两次中断检查点写入后恢复三份时程", "双进程作业在第五和第六步写入网格时中断。依次恢复，核对两次重算、九帧场结果和不同采样间隔的三条曲线。"),
     ("p0-c1228", "C1228", "构造线、约束、三点圆弧、材料单位和装配视图", "通过简单草图、钢材和长方体实例演示七项操作。查看分项属性、单位换算、框选和相机切换，在信息栏完成平移与旋转。"),
     ("p0-e06bg", "E06BG", "连续恢复后按分析步对齐不同采样范围的时程", "双进程作业两次恢复后，比较左右支座不同时间段的反力，切换总时间与步时间、设置帧增量，检查空区间对已有曲线的影响。"),
+    ("p0-e06bh", "E06BH", "检查点写入两次中断后核对分段时程的重算值", "写入第七号和第十一号检查点时中断。查看监控数据页，核对主输出和早晚段的重算时刻，验证原始数据、绘图和 MCP 读回。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -347,7 +348,7 @@ def verify_contact_example(saved, folder):
         if f": {name}\n" not in project or not re.search(
                 rf"(?m)^ +{field}: {digest}$", project):
             raise ValueError(f"{folder} project path or hash mismatch for {name}")
-    if folder in ("p0-e05ay", "p0-e05az", "p0-e05ba", "p0-e05bb", "p0-e05bc", "p0-e05bd", "p0-e05be", "p0-e06bg"):
+    if folder in ("p0-e05ay", "p0-e05az", "p0-e05ba", "p0-e05bb", "p0-e05bc", "p0-e05bd", "p0-e05be", "p0-e06bg", "p0-e06bh"):
         history = saved.read(base + "History.gmp.yaml").decode()
         mesh_hash = hashlib.sha256(saved.read(base + "bar.msh")).hexdigest()
         if "path: bar.msh\n" not in history or f"sha256: {mesh_hash}\n" not in history:
@@ -628,6 +629,9 @@ def build():
     files.update([ROOT / "tests/verify_replay_histories.py", ROOT / "tests/verify_contact_recovery.py", ROOT / "tests/e06_mpi_solver.py",
                   DOCS / "p0-e05bd/Balance.gmp.yaml", DOCS / "p0-e05bd/History.gmp.yaml",
                   DOCS / "p0-e05bd/.work/case/Balance/Balance.i",
+                  ROOT / "src/CaeHistoryReplay.h",
+                  DOCS / "p0-e06bh/Balance.gmp.yaml", DOCS / "p0-e06bh/History.gmp.yaml",
+                  DOCS / "p0-e06bh/.work/case/Balance/Balance.i",
                   DOCS / "p0-e06bg/Balance.gmp.yaml", DOCS / "p0-e06bg/History.gmp.yaml",
                   DOCS / "p0-e06bg/.work/case/Balance/Balance.i",
                   DOCS / "p0-e05be/Balance.gmp.yaml", DOCS / "p0-e05be/History.gmp.yaml",
@@ -645,7 +649,7 @@ def build():
                 else:
                     out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
         with ZipFile(staged) as saved:
-            for folder in ("p0-e05au", "p0-e05av", "p0-e05aw", "p0-e05ax", "p0-e05ay", "p0-e05az", "p0-e05ba", "p0-e05bb", "p0-e05bc", "p0-e05bd", "p0-e05be", "p0-e06bg"):
+            for folder in ("p0-e05au", "p0-e05av", "p0-e05aw", "p0-e05ax", "p0-e05ay", "p0-e05az", "p0-e05ba", "p0-e05bb", "p0-e05bc", "p0-e05bd", "p0-e05be", "p0-e06bg", "p0-e06bh"):
                 verify_contact_example(saved, folder)
             bad = saved.testzip()
             if bad:
