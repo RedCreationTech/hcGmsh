@@ -403,12 +403,15 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
       previous = block;
     }
     QString symbols;
-    const auto laws = friction.value(pair->id);
+    const auto schedule = friction.value(pair->id);
+    const auto &laws = schedule.laws;
     if (!laws.empty()) {
       const auto clock = prefix + "clock";
+      const auto now = prefix + "now";
+      const bool ramp = !schedule.rampEnds.empty();
       for (const auto &entry : input.entries)
-        if (entry.name == clock) {
-          out.errors << pair->name + " · 分析时间名称已使用 " + clock;
+        if (entry.name == clock || (ramp && entry.name == now)) {
+          out.errors << pair->name + " · 分析时间名称已使用 " + entry.name;
           return;
         }
       // The contact kernel passes pressure in x and zero in t. Keep the
@@ -416,13 +419,34 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
       out.mortar_contact +=
           QString("[Postprocessors/%1]\n  type = TimePostprocessor\n"
                   "  execute_on = 'INITIAL TIMESTEP_END'\n  outputs = none\n[]\n").arg(clock);
-      symbols = QString("  symbol_names = 'clock'\n  symbol_values = '%1'\n").arg(clock);
+      if (ramp) {
+        // TIMESTEP_BEGIN supplies the time of this attempted increment.
+        // Never extrapolate it from a nominal dt (adaptive cuts and retries).
+        out.mortar_contact +=
+            QString("[Postprocessors/%1]\n  type = TimePostprocessor\n"
+                    "  execute_on = 'INITIAL TIMESTEP_BEGIN'\n  outputs = none\n[]\n").arg(now);
+        symbols = QString("  symbol_names = 'clock now'\n  symbol_values = '%1 %2'\n")
+                      .arg(clock, now);
+      } else {
+        symbols = QString("  symbol_names = 'clock'\n  symbol_values = '%1'\n").arg(clock);
+      }
       for (auto it = laws.cbegin(); it != laws.cend(); ++it) {
         if (it.key() == 0.)
           continue;
         const auto boundary = QString::number(it.key(), 'g', 17);
         boundaries.insert(it.key(), boundary);
-        mu = QString("if(clock>=%1,%2,%3)").arg(boundary, it.value(), mu);
+        auto target = it.value();
+        if (schedule.rampEnds.contains(it.key())) {
+          const double end = schedule.rampEnds.value(it.key());
+          const auto stop = QString::number(end, 'g', 17);
+          boundaries.insert(end, stop);
+          auto previousLaw = it;
+          const auto start = (--previousLaw).value();
+          target = QString("(%1)+((%2)-(%1))*min(1,max(0,(now-%3)/%4))")
+                       .arg(start, target, boundary, QString::number(end - it.key(), 'g', 17));
+          out.generation_report += pair->name + " · 摩擦线性变化 " + boundary + " → " + stop + "\n";
+        }
+        mu = QString("if(clock>=%1,%2,%3)").arg(boundary, target, mu);
       }
     }
     out.mortar_contact += QString("[Functions/%1mu]\n  type = ParsedFunction\n"
@@ -482,7 +506,7 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
     }
     const auto times = boundaries.values().join(' ');
     out.outputs.insert(QStringLiteral("[Outputs]\n").size(), "  sync_times = '" + times + "'\n");
-    out.generation_report += "接触摩擦 · 以下时刻收敛后，新步首增量切换属性 · " + times + "\n";
+    out.generation_report += "接触摩擦 · 换步和斜坡同步时刻 · " + times + "\n";
   }
   if (serial && !out.executioner.contains("[Preconditioning/"))
     out.executioner +=

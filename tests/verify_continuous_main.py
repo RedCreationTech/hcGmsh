@@ -177,6 +177,50 @@ def check_switch(folder, baseline):
         print(f"E05AZ PASS {key}, mu=0.08 at t={slip},7,8, Fx(5) {before:.6f} -> {reaction[5, 0]:.6f}")
 
 
+def check_friction_ramp(folder, immediate):
+    """Recover the linear transition from sliding points on either side."""
+    deck = (folder / 'model.i').read_text()
+    assert deck.count("type = TimePostprocessor") == 2
+    assert "sync_times = '4 8'" in deck and "(now-4)/4" in deck
+    assert "INITIAL TIMESTEP_BEGIN" in deck and "INITIAL TIMESTEP_END" in deck
+    history, fields, x, z = read(folder)
+    ref, _, ox, oz = read(immediate)
+    np.testing.assert_array_equal(x, ox)
+    np.testing.assert_array_equal(z, oz)
+
+    def close(actual, expected, tol=2e-6):
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=0, equal_nan=False)
+
+    fixed, roof = np.isclose(z, 0), z > 2
+    assert fixed.sum() == roof.sum() == 8
+    residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
+    balance = residual[:, fixed | roof].sum(axis=1)
+    close(balance, 0)
+    limit = np.interp(history["time"], [4, 8], [.2, .08])
+    print(f"E05BA PASS 10 frames, maximum imbalance {abs(balance).max():.3g}")
+    for key, gap, side, slip in [('A', .001, x < 2, 5), ('B', .003, x > 2, 6)]:
+        reaction = np.stack([history[f"Fixed{key}_reaction_{a}"] for a in "xyz"], axis=-1)
+        close(reaction, residual[:, fixed & side].sum(axis=1))
+        close(reaction[[0, 9]], 0)
+        # Different earlier laws, same coefficient and fully reversed slip at t=8.
+        close(reaction[8], [ref[f"Fixed{key}_reaction_{a}"][8] for a in "xyz"])
+        nodes = np.isclose(z, 1 + gap)
+        assert nodes.sum() == 4
+        n, t1, t2 = (fields[f"gmp_mortar_1_{k}"][:, nodes] for k in ('n', 't1', 't2'))
+        for component in (n, t1, t2):
+            close(component[[0, 9]], 0)
+        assert np.all(n[1:9] > 0)
+        ratio = np.hypot(t1, t2) / np.where(n > 1e-6, n, 1)
+        assert np.all(ratio <= limit[:, None] + 2e-7)
+        for i in [4, slip, 7, 8]:
+            close(ratio[i], limit[i], 2e-7)
+        assert np.all(t2[4] * t2[7:9] < 0)
+        sticking = 6 if key == "A" else 5
+        assert np.all(ratio[sticking] < limit[sticking] - .01)
+        print(f"E05BA PASS {key}, four points at t={slip} reach {limit[slip]:.2f}, "
+              f"Fx={reaction[slip, 0]:.6f}, t=7,8 reversed at 0.11 and 0.08")
+
+
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
     check(docs / "p0-e05ar", docs / "p0-e05aq")

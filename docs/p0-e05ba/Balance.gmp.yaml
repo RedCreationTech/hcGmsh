@@ -1,0 +1,480 @@
+model_name: Model-1
+current_object: e72c284a-18f0-4296-bc63-7771c05066c1
+module_objects:
+  2: 813de9db-9020-47ae-802d-edfaa9685ec2
+  7: 8882a4b1-9051-4180-a9e5-317ea7b1db0b
+  6: e72c284a-18f0-4296-bc63-7771c05066c1
+  9: 47450726-52b4-4faf-a2cf-3edcfc2fdad8
+schema_version: 2
+native_workflow:
+  model_revision: 27
+  project_uuid: 870104ef-0644-45e4-a2e5-d816fadd7190
+  version: 1
+version: 2
+saved_at: 2026-12-29T05:08:24Z
+application_profile:
+  id: hc_moose-opt
+  mapping_version: 1.4.0
+  solver_id: hc_moose-opt
+  solver_program: hc_moose-opt
+  status: prototype
+  support_level: prototype
+  version: 0.5.0
+unit_contract:
+  force: N
+  length: m
+  mass: kg
+  name: SI
+  pressure: Pa
+  temperature: K
+  time: s
+mesh_snapshot:
+  path: bar.msh
+  sha256: 48b88a14b7aba32d79e2237a0a49b276f414a8c756ba7d2f35e045fee1acb3da
+  physical_groups:
+    - name: concrete
+      dim: 3
+      tags:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+      entity_count: 5
+      element_count: 5
+    - name: Roof
+      dim: 2
+      tags:
+        - 6
+        - 12
+      entity_count: 2
+      element_count: 2
+    - name: FixedA
+      dim: 2
+      tags:
+        - 2
+      entity_count: 1
+      element_count: 1
+    - name: Base
+      dim: 2
+      tags:
+        - 3
+        - 9
+        - 13
+      entity_count: 3
+      element_count: 3
+    - name: SecondaryA
+      dim: 2
+      tags:
+        - 5
+      entity_count: 1
+      element_count: 1
+    - name: FixedB
+      dim: 2
+      tags:
+        - 8
+      entity_count: 1
+      element_count: 1
+    - name: SecondaryB
+      dim: 2
+      tags:
+        - 11
+      entity_count: 1
+      element_count: 1
+  summary:
+    mesh_dim: 3
+    node_count: 32
+    element_count: 14
+    element_type: HEX8
+model:
+  Parts:
+    []
+  Sketches:
+    []
+  Features:
+    []
+  Datums:
+    []
+  Materials:
+    - id: e0c47388-4021-4ad6-8b38-7d97ef5f1e16
+      name: elasticity
+      kind: Materials
+      status: ready
+      params:
+        block: concrete
+        poissons_ratio: 0
+        type: ComputeIsotropicElasticityTensor
+        youngs_modulus: 1000000
+    - id: e60a84ca-c723-48d9-963a-978d888d61fc
+      name: thermal
+      kind: Materials
+      status: ready
+      params:
+        block: concrete
+        eigenstrain_name: thermal_expansion
+        stress_free_temperature: 293.15
+        temperature: T
+        thermal_expansion_coeff: 1e-5
+        type: ComputeThermalExpansionEigenstrain
+    - id: 31ab726e-6d1a-4766-a13c-31d6618f00d0
+      name: stress
+      kind: Materials
+      status: ready
+      params:
+        block: concrete
+        type: ComputeLinearElasticStress
+  Sections:
+    []
+  Assembly:
+    []
+  Physics:
+    - id: 5f560d1c-c901-4882-9b50-84f032536d7f
+      name: solid
+      kind: Physics
+      status: ready
+      params:
+        action: QuasiStatic
+        add_variables: true
+        automatic_eigenstrain_names: true
+        block: concrete
+        generate_output: stress_xx stress_yy stress_zz
+        save_in_resid: true
+        strain: SMALL
+  Steps:
+    - id: 9590de5d-0137-4b4c-bb96-f25af03a3de7
+      name: Push
+      kind: Steps
+      status: ready
+      params:
+        _cae_disabled: false
+        _cae_join: true
+        _cae_switch: true
+        dt: 1
+        end_time: 4
+        nl_abs_tol: 1e-6
+        nl_rel_tol: 1e-10
+        num_steps: 10
+        petsc_options_iname: -pc_type
+        petsc_options_value: lu
+        scheme: implicit-euler
+        solve_type: PJFNK
+        type: Transient
+    - id: 30a68940-7b39-4a1f-86c2-d4f83476b968
+      name: Reverse
+      kind: Steps
+      status: ready
+      params:
+        _cae_disabled: false
+        _cae_force_ramp: true
+        _cae_join: false
+        dt: 1
+        end_time: 4
+        nl_abs_tol: 1e-6
+        nl_rel_tol: 1e-10
+        num_steps: 10
+        petsc_options_iname: -pc_type
+        petsc_options_value: lu
+        scheme: implicit-euler
+        solve_type: PJFNK
+        type: Transient
+    - id: e72c284a-18f0-4296-bc63-7771c05066c1
+      name: Release
+      kind: Steps
+      status: ready
+      params:
+        _cae_disabled: false
+        _cae_join: false
+        dt: 1
+        end_time: 1
+        nl_abs_tol: 1e-6
+        nl_rel_tol: 1e-10
+        num_steps: 10
+        petsc_options_iname: -pc_type
+        petsc_options_value: lu
+        scheme: implicit-euler
+        solve_type: PJFNK
+        type: Transient
+  BC:
+    - id: 813de9db-9020-47ae-802d-edfaa9685ec2
+      name: FixedA_disp_x
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedA
+        type: DirichletBC
+        value: 0
+        variable: disp_x
+    - id: 4e807222-380c-4fd1-812f-6e03107bbe19
+      name: FixedB_disp_x
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedB
+        type: DirichletBC
+        value: 0
+        variable: disp_x
+    - id: 23cee425-9a43-4e7a-a787-62a7ddfa7b77
+      name: Roof_disp_x
+      kind: BC
+      status: ready
+      params:
+        boundary: Roof
+        function: Slide
+        type: FunctionDirichletBC
+        variable: disp_x
+    - id: c67bee38-7b99-46b7-9f18-8fc81d01441f
+      name: FixedA_disp_y
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedA
+        type: DirichletBC
+        value: 0
+        variable: disp_y
+    - id: 669e0f0b-6b06-46dc-81b1-1167d269b517
+      name: FixedB_disp_y
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedB
+        type: DirichletBC
+        value: 0
+        variable: disp_y
+    - id: 4c61f3d8-3fd5-487f-bf14-8f8f64d38e39
+      name: Roof_disp_y
+      kind: BC
+      status: ready
+      params:
+        boundary: Roof
+        type: DirichletBC
+        value: 0
+        variable: disp_y
+    - id: ac02d734-85e1-4aa0-b0bf-87764ce0555c
+      name: FixedA_disp_z
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedA
+        type: DirichletBC
+        value: 0
+        variable: disp_z
+    - id: 685fd95a-3bc4-4755-8cc5-ac20757a135a
+      name: FixedB_disp_z
+      kind: BC
+      status: ready
+      params:
+        boundary: FixedB
+        type: DirichletBC
+        value: 0
+        variable: disp_z
+    - id: 326c3cc4-708f-4e8c-8663-7f5fe7ea342c
+      name: Roof_disp_z
+      kind: BC
+      status: ready
+      params:
+        boundary: Roof
+        function: Travel
+        type: FunctionDirichletBC
+        variable: disp_z
+  Loads:
+    []
+  Interactions:
+    - id: 8882a4b1-9051-4180-a9e5-317ea7b1db0b
+      name: PairA
+      kind: Interactions
+      status: ready
+      params:
+        _cae_start: 9590de5d-0137-4b4c-bb96-f25af03a3de7
+        _cae_updates: "{\"30a68940-7b39-4a1f-86c2-d4f83476b968\":{\"_active\":true,\"contact_property_id\":\"8db9c113-db4f-4f0a-bf15-ac998a19a4c5\",\"formulation\":null,\"friction_coefficient\":null,\"friction_coefficients\":null,\"friction_pressures\":null,\"model\":null,\"normalize_penalty\":\"true\",\"penalty\":\"1e12\",\"sliding\":null,\"tangential_tolerance\":\"0.001\",\"type\":\"Contact\"}}"
+        contact_property_id: 8d53cdff-a512-467b-9b45-62c416ae8275
+        primary: Base
+        secondary: SecondaryA SecondaryB
+        type: Contact
+  InteractionProperties:
+    - id: 8d53cdff-a512-467b-9b45-62c416ae8275
+      name: Steel
+      kind: InteractionProperties
+      status: ready
+      params:
+        formulation: mortar
+        friction_coefficient: 0.2
+        model: coulomb
+        tangential_defined: true
+        type: ContactProperty
+    - id: 8db9c113-db4f-4f0a-bf15-ac998a19a4c5
+      name: Glide
+      kind: InteractionProperties
+      status: ready
+      params:
+        formulation: mortar
+        friction_coefficient: 0.08
+        model: coulomb
+        tangential_defined: true
+        type: ContactProperty
+  Constraints:
+    []
+  Selections:
+    []
+  Functions:
+    - id: 3fbd0b1f-d68b-49a9-a5ef-70e60c415f9b
+      name: Travel
+      kind: Functions
+      status: ready
+      params:
+        type: PiecewiseLinear
+        x: 0 1 4 5 6 7 8 9
+        y: 0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0
+    - id: 6c0f740c-ad64-479c-9eaa-bf7851d94778
+      name: Slide
+      kind: Functions
+      status: ready
+      params:
+        type: PiecewiseLinear
+        x: 0 1 2 3 4 5 6 7 8 9
+        y: 0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.001
+  Variables:
+    - id: 66310078-b53d-43d3-a9cc-c2490b823b13
+      name: T
+      kind: Variables
+      status: ready
+      params:
+        family: LAGRANGE
+        initial_condition: 293.15
+        order: FIRST
+        role: auxiliary
+  VectorPostprocessors:
+    []
+  Outputs:
+    - id: 59a557ac-1d1c-4582-ab21-62bf74687967
+      name: HistoryFixedA
+      kind: Outputs
+      status: ready
+      params:
+        field_outputs: ""
+        hist_boundary: FixedA
+        hist_reaction_force: true
+        output_csv: true
+        output_exodus: true
+        type: Exodus
+    - id: deb68282-98ac-4a56-bfdd-77e0d84b5356
+      name: HistoryFixedB
+      kind: Outputs
+      status: ready
+      params:
+        field_outputs: ""
+        hist_boundary: FixedB
+        hist_reaction_force: true
+        output_csv: true
+        output_exodus: true
+        type: Exodus
+  Mesh:
+    - id: 47450726-52b4-4faf-a2cf-3edcfc2fdad8
+      name: bar
+      kind: Mesh
+      status: Generated
+      params:
+        model_source: ""
+        path: bar.msh
+        source: gmsh
+  Input Cases:
+    - id: fd5f4bed-791a-4fa9-9cb0-c2e1a0572369
+      name: Balance.i
+      kind: Input Cases
+      status: Generated
+      params:
+        generated_at: 2026-12-29T05:08:24Z
+        input_sha256: 6d4ea77b92ca2ce6f48ef46edeeb56ea43877be3140fa42568585f8c2adddfc2
+        model_revision: 27
+        path: .work/case/Balance/Balance.i
+        status: Generated
+        template_key: generated
+  Jobs:
+    []
+  Results:
+    []
+gmsh:
+  algo2d: 2
+  algo3d: 1
+  auto_mesh_on_import: true
+  auto_reload_geometry: true
+  custom_physical_groups_json: "[]"
+  elem_order: 1
+  entity_size_dim: 0
+  entity_size_ids: ""
+  entity_size_value: 0.1
+  field_dim: 1
+  field_dist_max: 1
+  field_dist_min: 0.1
+  field_entities: ""
+  field_size_max: 0.2
+  field_size_min: 0.05
+  high_order_opt: 0
+  mesh_dim: -1
+  mesh_size: 0.2
+  mesh_topology_mode: 0
+  model_source: ""
+  msh_version: 2
+  optimize: true
+  output_path: bar.msh
+  recombine: true
+  size_x: 1
+  size_y: 1
+  size_z: 1
+  smoothing: 10
+  use_sample_box: true
+moose:
+  custom_blocks: ""
+  exec_path: ""
+  extra_args: ""
+  generation_report: "GMP-ISE Model Tree Generation Report\nApplication profile: hc_moose-opt\nMapping registry: 1.4.0\nInput mode: structured\n\n[Mesh/file] <- Mesh path bar.msh\n[Materials/elasticity] <- Model Tree Materials/elasticity\n[Materials/thermal] <- Model Tree Materials/thermal\n[Materials/stress] <- Model Tree Materials/stress\n[Physics/SolidMechanics/QuasiStatic/solid] <- Model Tree Physics/solid\n[Functions/Travel] <- Model Tree Functions/Travel\n[Functions/Slide] <- Model Tree Functions/Slide\n[AuxVariables/T] <- Model Tree Variables/T\n[AuxVariables/T/initial_condition] <- Variables/T.initial_condition\n[BCs/FixedA_disp_x] <- Model Tree BC/FixedA_disp_x\n[BCs/FixedB_disp_x] <- Model Tree BC/FixedB_disp_x\n[BCs/Roof_disp_x] <- Model Tree BC/Roof_disp_x\n[BCs/FixedA_disp_y] <- Model Tree BC/FixedA_disp_y\n[BCs/FixedB_disp_y] <- Model Tree BC/FixedB_disp_y\n[BCs/Roof_disp_y] <- Model Tree BC/Roof_disp_y\n[BCs/FixedA_disp_z] <- Model Tree BC/FixedA_disp_z\n[BCs/FixedB_disp_z] <- Model Tree BC/FixedB_disp_z\n[BCs/Roof_disp_z] <- Model Tree BC/Roof_disp_z\n[Contact/PairA] <- Model Tree Interactions/PairA (primary=Base, secondary=SecondaryA SecondaryB, mapping=Contact/Contact)\n[Executioner] <- Model Tree Steps/Push\n[Outputs] package <- Model Tree Outputs/HistoryFixedA\n[Outputs] package <- Model Tree Outputs/HistoryFixedB\n[AuxVariables]/[AuxKernels]/[Postprocessors]/[Times] <- Outputs package\n\nPhysical Groups:\n- concrete (dim=3, entities=5, elements=5)\n- Roof (dim=2, entities=2, elements=2)\n- FixedA (dim=2, entities=1, elements=1)\n- Base (dim=2, entities=3, elements=3)\n- SecondaryA (dim=2, entities=1, elements=1)\n- FixedB (dim=2, entities=1, elements=1)\n- SecondaryB (dim=2, entities=1, elements=1)PairA · 摩擦线性变化 4 → 8\nPairA · 接触压力 gmp_mortar_1_n · 切向乘子 gmp_mortar_1_t1 / gmp_mortar_1_t2\n接触摩擦 · 换步和斜坡同步时刻 · 4 8\n共用主面 · 完整 SMP 和 MUMPS 直接求解。\n"
+  input_mode: structured
+  input_path: .work/case/Balance/Balance.i
+  input_text: "[Mesh/file]\n  type = FileMeshGenerator\n  file = bar.msh\n[]\n\n[BCs]\n  [FixedA_disp_x]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_x\n  []\n  [FixedB_disp_x]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_x\n  []\n  [Roof_disp_x]\n    type = FunctionDirichletBC\n    boundary = Roof\n    function = Slide\n    variable = disp_x\n  []\n  [FixedA_disp_y]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_y\n  []\n  [FixedB_disp_y]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_y\n  []\n  [Roof_disp_y]\n    type = DirichletBC\n    boundary = Roof\n    value = 0\n    variable = disp_y\n  []\n  [FixedA_disp_z]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_z\n  []\n  [FixedB_disp_z]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_z\n  []\n  [Roof_disp_z]\n    type = FunctionDirichletBC\n    boundary = Roof\n    function = Travel\n    variable = disp_z\n  []\n[]\n\n[Functions]\n  [Travel]\n    type = PiecewiseLinear\n    x = '0 1 4 5 6 7 8 9'\n    y = '0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0'\n  []\n  [Slide]\n    type = PiecewiseLinear\n    x = '0 1 2 3 4 5 6 7 8 9'\n    y = '0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.001'\n  []\n[]\n\n[Materials]\n  [elasticity]\n    type = ComputeIsotropicElasticityTensor\n    block = concrete\n    poissons_ratio = 0\n    youngs_modulus = 1000000\n  []\n  [thermal]\n    type = ComputeThermalExpansionEigenstrain\n    block = concrete\n    eigenstrain_name = thermal_expansion\n    stress_free_temperature = 293.15\n    temperature = T\n    thermal_expansion_coeff = 1e-5\n  []\n  [stress]\n    type = ComputeLinearElasticStress\n    block = concrete\n  []\n[]\n\n[Outputs]\n  sync_times = '4 8'\n  [field_exodus]\n    type = Exodus\n    execute_on = 'initial timestep_end'\n  []\n  [history_csv]\n    type = CSV\n    execute_on = 'initial timestep_end'\n  []\n[]\n\n[Executioner]\n  type = Transient\n  scheme = implicit-euler\n  end_time = 9\n  solve_type = PJFNK\n  nl_rel_tol = 1e-10\n  nl_abs_tol = 1e-06\n  num_steps = 30\n  petsc_options_iname = '-pc_type -pc_factor_mat_solver_type'\n  petsc_options_value = 'lu mumps'\n  dt = 1\n[]\n\n[Preconditioning/smp]\n  type = SMP\n  full = true\n[]\n\n[GlobalParams]\n  displacements = 'disp_x disp_y disp_z'\n[]\n\n[Physics/SolidMechanics/QuasiStatic/solid]\n  add_variables = true\n  block = concrete\n  strain = SMALL\n  generate_output = 'stress_xx stress_yy stress_zz'\n  save_in = 'resid_x resid_y resid_z'\n  automatic_eigenstrain_names = true\n[]\n\n[AuxVariables]\n  [resid_x]\n  []\n  [resid_y]\n  []\n  [resid_z]\n  []\n  [T]\n    order = FIRST\n    family = LAGRANGE\n    initial_condition = 293.15\n  []\n[]\n\n[Postprocessors]\n  [FixedA_reaction_x]\n    type = NodalSum\n    variable = resid_x\n    boundary = FixedA\n  []\n  [FixedA_reaction_y]\n    type = NodalSum\n    variable = resid_y\n    boundary = FixedA\n  []\n  [FixedA_reaction_z]\n    type = NodalSum\n    variable = resid_z\n    boundary = FixedA\n  []\n  [FixedB_reaction_x]\n    type = NodalSum\n    variable = resid_x\n    boundary = FixedB\n  []\n  [FixedB_reaction_y]\n    type = NodalSum\n    variable = resid_y\n    boundary = FixedB\n  []\n  [FixedB_reaction_z]\n    type = NodalSum\n    variable = resid_z\n    boundary = FixedB\n  []\n[]\n\n[Mesh/gmp_mortar_1_union]\n  type = ParsedGenerateSideset\n  input = file\n  combinatorial_geometry = '1'\n  included_boundaries = 'SecondaryA SecondaryB'\n  new_sideset_name = gmp_mortar_1_union\n  replace = false\n[]\n[Mesh/gmp_mortar_1_main]\n  type = LowerDBlockFromSidesetGenerator\n  input = gmp_mortar_1_union\n  sidesets = Base\n  new_block_name = gmp_mortar_1_main\n[]\n[Mesh/gmp_mortar_1_secondary]\n  type = LowerDBlockFromSidesetGenerator\n  input = gmp_mortar_1_main\n  sidesets = gmp_mortar_1_union\n  new_block_name = gmp_mortar_1_secondary\n[]\n[Postprocessors/gmp_mortar_1_clock]\n  type = TimePostprocessor\n  execute_on = 'INITIAL TIMESTEP_END'\n  outputs = none\n[]\n[Postprocessors/gmp_mortar_1_now]\n  type = TimePostprocessor\n  execute_on = 'INITIAL TIMESTEP_BEGIN'\n  outputs = none\n[]\n[Functions/gmp_mortar_1_mu]\n  type = ParsedFunction\n  symbol_names = 'clock now'\n  symbol_values = 'gmp_mortar_1_clock gmp_mortar_1_now'\n  expression = 'if(clock>=4,(0.20000000000000001)+((0.080000000000000002)-(0.20000000000000001))*min(1,max(0,(now-4)/4)),0.20000000000000001)'\n[]\n[Variables/gmp_mortar_1_n]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[Variables/gmp_mortar_1_t1]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[Variables/gmp_mortar_1_t2]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[UserObjects/gmp_mortar_1_vel]\n  type = LMWeightedVelocitiesUserObject\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  lm_variable_normal = gmp_mortar_1_n\n  lm_variable_tangential_one = gmp_mortar_1_t1\n  lm_variable_tangential_two = gmp_mortar_1_t2\n  secondary_variable = disp_x\n  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n[]\n[Constraints/gmp_mortar_1_law]\n  type = ComputeFrictionalForceLMMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n  use_displaced_mesh = true\n  function_friction = gmp_mortar_1_mu\n  c = 1e6\n  c_t = 1e6\n  friction_lm = gmp_mortar_1_t1\n  friction_lm_dir = gmp_mortar_1_t2\n  weighted_gap_uo = gmp_mortar_1_vel\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_nx]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_ny]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_nz]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1x]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1y]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1z]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t2x]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n[Constraints/gmp_mortar_1_t2y]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n[Constraints/gmp_mortar_1_t2z]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n"
+  last_snapshot_dir: ""
+  mesh_path: bar.msh
+  mpi_ranks: 4
+  runner_kind: 2
+  structured_input: "[Mesh/file]\n  type = FileMeshGenerator\n  file = bar.msh\n[]\n\n[BCs]\n  [FixedA_disp_x]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_x\n  []\n  [FixedB_disp_x]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_x\n  []\n  [Roof_disp_x]\n    type = FunctionDirichletBC\n    boundary = Roof\n    function = Slide\n    variable = disp_x\n  []\n  [FixedA_disp_y]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_y\n  []\n  [FixedB_disp_y]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_y\n  []\n  [Roof_disp_y]\n    type = DirichletBC\n    boundary = Roof\n    value = 0\n    variable = disp_y\n  []\n  [FixedA_disp_z]\n    type = DirichletBC\n    boundary = FixedA\n    value = 0\n    variable = disp_z\n  []\n  [FixedB_disp_z]\n    type = DirichletBC\n    boundary = FixedB\n    value = 0\n    variable = disp_z\n  []\n  [Roof_disp_z]\n    type = FunctionDirichletBC\n    boundary = Roof\n    function = Travel\n    variable = disp_z\n  []\n[]\n\n[Functions]\n  [Travel]\n    type = PiecewiseLinear\n    x = '0 1 4 5 6 7 8 9'\n    y = '0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0'\n  []\n  [Slide]\n    type = PiecewiseLinear\n    x = '0 1 2 3 4 5 6 7 8 9'\n    y = '0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.001'\n  []\n[]\n\n[Materials]\n  [elasticity]\n    type = ComputeIsotropicElasticityTensor\n    block = concrete\n    poissons_ratio = 0\n    youngs_modulus = 1000000\n  []\n  [thermal]\n    type = ComputeThermalExpansionEigenstrain\n    block = concrete\n    eigenstrain_name = thermal_expansion\n    stress_free_temperature = 293.15\n    temperature = T\n    thermal_expansion_coeff = 1e-5\n  []\n  [stress]\n    type = ComputeLinearElasticStress\n    block = concrete\n  []\n[]\n\n[Outputs]\n  sync_times = '4 8'\n  [field_exodus]\n    type = Exodus\n    execute_on = 'initial timestep_end'\n  []\n  [history_csv]\n    type = CSV\n    execute_on = 'initial timestep_end'\n  []\n[]\n\n[Executioner]\n  type = Transient\n  scheme = implicit-euler\n  end_time = 9\n  solve_type = PJFNK\n  nl_rel_tol = 1e-10\n  nl_abs_tol = 1e-06\n  num_steps = 30\n  petsc_options_iname = '-pc_type -pc_factor_mat_solver_type'\n  petsc_options_value = 'lu mumps'\n  dt = 1\n[]\n\n[Preconditioning/smp]\n  type = SMP\n  full = true\n[]\n\n[GlobalParams]\n  displacements = 'disp_x disp_y disp_z'\n[]\n\n[Physics/SolidMechanics/QuasiStatic/solid]\n  add_variables = true\n  block = concrete\n  strain = SMALL\n  generate_output = 'stress_xx stress_yy stress_zz'\n  save_in = 'resid_x resid_y resid_z'\n  automatic_eigenstrain_names = true\n[]\n\n[AuxVariables]\n  [resid_x]\n  []\n  [resid_y]\n  []\n  [resid_z]\n  []\n  [T]\n    order = FIRST\n    family = LAGRANGE\n    initial_condition = 293.15\n  []\n[]\n\n[Postprocessors]\n  [FixedA_reaction_x]\n    type = NodalSum\n    variable = resid_x\n    boundary = FixedA\n  []\n  [FixedA_reaction_y]\n    type = NodalSum\n    variable = resid_y\n    boundary = FixedA\n  []\n  [FixedA_reaction_z]\n    type = NodalSum\n    variable = resid_z\n    boundary = FixedA\n  []\n  [FixedB_reaction_x]\n    type = NodalSum\n    variable = resid_x\n    boundary = FixedB\n  []\n  [FixedB_reaction_y]\n    type = NodalSum\n    variable = resid_y\n    boundary = FixedB\n  []\n  [FixedB_reaction_z]\n    type = NodalSum\n    variable = resid_z\n    boundary = FixedB\n  []\n[]\n\n[Mesh/gmp_mortar_1_union]\n  type = ParsedGenerateSideset\n  input = file\n  combinatorial_geometry = '1'\n  included_boundaries = 'SecondaryA SecondaryB'\n  new_sideset_name = gmp_mortar_1_union\n  replace = false\n[]\n[Mesh/gmp_mortar_1_main]\n  type = LowerDBlockFromSidesetGenerator\n  input = gmp_mortar_1_union\n  sidesets = Base\n  new_block_name = gmp_mortar_1_main\n[]\n[Mesh/gmp_mortar_1_secondary]\n  type = LowerDBlockFromSidesetGenerator\n  input = gmp_mortar_1_main\n  sidesets = gmp_mortar_1_union\n  new_block_name = gmp_mortar_1_secondary\n[]\n[Postprocessors/gmp_mortar_1_clock]\n  type = TimePostprocessor\n  execute_on = 'INITIAL TIMESTEP_END'\n  outputs = none\n[]\n[Postprocessors/gmp_mortar_1_now]\n  type = TimePostprocessor\n  execute_on = 'INITIAL TIMESTEP_BEGIN'\n  outputs = none\n[]\n[Functions/gmp_mortar_1_mu]\n  type = ParsedFunction\n  symbol_names = 'clock now'\n  symbol_values = 'gmp_mortar_1_clock gmp_mortar_1_now'\n  expression = 'if(clock>=4,(0.20000000000000001)+((0.080000000000000002)-(0.20000000000000001))*min(1,max(0,(now-4)/4)),0.20000000000000001)'\n[]\n[Variables/gmp_mortar_1_n]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[Variables/gmp_mortar_1_t1]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[Variables/gmp_mortar_1_t2]\n  block = gmp_mortar_1_secondary\n  use_dual = true\n[]\n[UserObjects/gmp_mortar_1_vel]\n  type = LMWeightedVelocitiesUserObject\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  lm_variable_normal = gmp_mortar_1_n\n  lm_variable_tangential_one = gmp_mortar_1_t1\n  lm_variable_tangential_two = gmp_mortar_1_t2\n  secondary_variable = disp_x\n  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n[]\n[Constraints/gmp_mortar_1_law]\n  type = ComputeFrictionalForceLMMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n  use_displaced_mesh = true\n  function_friction = gmp_mortar_1_mu\n  c = 1e6\n  c_t = 1e6\n  friction_lm = gmp_mortar_1_t1\n  friction_lm_dir = gmp_mortar_1_t2\n  weighted_gap_uo = gmp_mortar_1_vel\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_nx]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_ny]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_nz]\n  type = NormalMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_n\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_gap_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1x]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1y]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t1z]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t1\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n[]\n[Constraints/gmp_mortar_1_t2x]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_x\n  component = x\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n[Constraints/gmp_mortar_1_t2y]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_y\n  component = y\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n[Constraints/gmp_mortar_1_t2z]\n  type = TangentialMortarMechanicalContact\n  primary_boundary = Base\n  secondary_boundary = gmp_mortar_1_union\n  primary_subdomain = gmp_mortar_1_main\n  secondary_subdomain = gmp_mortar_1_secondary\n  variable = gmp_mortar_1_t2\n  secondary_variable = disp_z\n  component = z\n  use_displaced_mesh = true\n  compute_lm_residuals = false\n  weighted_velocities_uo = gmp_mortar_1_vel\n  direction = direction_2\n[]\n"
+  template_key: generated
+  use_mpi: true
+  workdir: .work/case/Balance
+viewer:
+  array_component: -1
+  array_key: C:phys_id
+  auto_range: true
+  auto_refresh: false
+  current_file: bar.msh
+  deform_enable: false
+  deform_scale: 1
+  deform_vector: ""
+  mesh_dim: 3
+  mesh_opacity: 1
+  mesh_scalar_bar: true
+  mesh_shrink: 1
+  mesh_type: -1
+  output_selected: ""
+  pick_enable: false
+  pick_mode: 0
+  preset: Blue-Red
+  probe_enable: false
+  probe_mode: 0
+  range_max: 1
+  range_min: 1
+  refresh_ms: 1000
+  repr: 2
+  results_plot_curves: ""
+  scalar_bar_pos: 0
+  show_axes: true
+  show_edges: true
+  show_faces: true
+  show_nodes: false
+  show_outline: false
+  show_quality: false
+  show_shell: true
+  slice_axis: 0
+  slice_enable: false
+  slice_value: 50
+  table_rows: 100
+  vector_array: ""
+  vector_auto_sync_deform: true
+  view_preset: 4

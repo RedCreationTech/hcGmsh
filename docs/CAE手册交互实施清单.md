@@ -171,6 +171,7 @@
 | A165 | P1 [检查检测到的接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) | 添加 → 视口选择主面并确定 → 选择从面并确定 → 高亮复查 → 删除多余候选。 | [E05AX](p0-e05ax/verification.md) 已验命名网格面、右键与工具栏、重搜和实算。局部 CAD 面与双端待验 |
 | A166 | P1 [修改接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionmodifications.htm) · [合并](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) · [相互作用管理器](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnmanagemanager.htm) | 显示创建步列 → 批量指定 → 管理器修改和停用 → 合并 → 逐步检查。 | [E05AY](p0-e05ay/verification.md) 已验相容历史、合并面与恢复后的连续实算。动态切换实算与双端待验 |
 | A167 | P1 [分析过程中修改摩擦属性](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm) · [相互作用管理器](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnmanagemanager.htm) | 定义另一属性 → 编辑后续步单元格 → 更换属性 → 连续计算并核对反力。 | [E05AZ](p0-e05az/verification.md) 已验立即切换。渐变、指定幅值与双端待验 |
+| A168 | P1 [默认载荷变化](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-over.htm) · [摩擦变化](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEITNRefMap/simaitn-c-friction.htm) | 编辑后续步接触属性 → 编辑分析步 → 其他 → 默认载荷随时间的变化 → 瞬时或线性。 | [E05BA](p0-e05ba/verification.md) 实算验证常数间线性变化。压力表变化与双端待验。单独指定摩擦幅值属于输入文件能力 |
 
 ## 后续核验范围
 

@@ -320,9 +320,20 @@ int main(int argc, char** argv) {
       step_view::project(entries, &errors, nullptr, nullptr, nullptr, {}, &laws);
     };
     project(reverse);
-    const auto cycle = laws.value("Pair");
+    const auto cycle = laws.value("Pair").laws;
     CHECK(errors.empty() && cycle.size() == 3 && cycle.value(0).contains("x-") &&
           cycle.value(4).toDouble() == 0.08 && cycle.value(6) == cycle.value(0));
+    CHECK(laws.value("Pair").rampEnds.empty());
+    entries[1].params["_cae_force_ramp"] = true;
+    project(reverse);
+    CHECK(errors.join(" ").contains("压力表") && laws.empty());
+    entries[1].params["_cae_force_ramp"] = false;
+    entries[2].params["_cae_force_ramp"] = true;
+    project(reverse);
+    CHECK(errors.empty() && laws.value("Pair").rampEnds.size() == 1 &&
+          laws.value("Pair").rampEnds.value(6) == 9 && laws.value("Pair").laws == cycle);
+    entries[2].params["_cae_force_ramp"] = false;
+    qInfo("E05BA PASS immediate, ramp into pressure table, previous nodal pressure guard");
     project({{"contact_property_id", "Steel"}});
     CHECK(errors.empty() && laws.empty());
     for (auto change : QList<QVariantMap>{{{"_active", false}}, {{"secondary", "Right"}},

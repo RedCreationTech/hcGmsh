@@ -851,7 +851,9 @@ class CaeWorkspace : public QObject {
       pages[3]->setPlainText(out.executioner);
       notice(out.errors.empty()
                  ? combined->isChecked()
-                       ? (out.mortar_contact.contains("TimePostprocessor")
+                       ? (out.mortar_contact.contains("symbol_names = 'clock now'")
+                              ? "连续输入 · 摩擦按分析步线性变化，在输出请求页核对起止时刻。"
+                          : out.mortar_contact.contains("TimePostprocessor")
                               ? "连续输入 · 摩擦在换步后首个增量立即切换，在输出请求页核对同步时刻。"
                               : "连续输入 · 在分析过程页核对步边界和对象启停时间。")
                        : "按单步生成输入片段 · "
@@ -1129,7 +1131,7 @@ class CaeWorkspace : public QObject {
         auto change =
             new QCheckBox("按步切换载荷、边界条件与接触摩擦");
         change->setObjectName("caeSwitchSteps");
-        change->setToolTip("载荷与边界条件按幅值时间跨度切换。连续有效的同一拉格朗日接触对可在新步开始时立即切换摩擦属性。");
+        change->setToolTip("载荷与边界条件按幅值时间跨度切换。同一拉格朗日接触对按分析步的默认载荷变化方式切换摩擦。");
         change->setEnabled(join->isChecked());
         change->setChecked(data(first).value("_cae_switch").toBool());
         l->addWidget(change);
@@ -1283,6 +1285,25 @@ class CaeWorkspace : public QObject {
         edit(inc, "最小增量", "caeMin", p.value("dtmin", "1e-15").toString());
     auto high = edit(inc, "最大增量", "caeMaxDt",
                      p.value("dtmax", period->text()).toString());
+    auto instantaneous = new QRadioButton("瞬时");
+    auto ramp = new QRadioButton("在分析步内线性变化");
+    instantaneous->setObjectName("caeStepInstantaneous");
+    ramp->setObjectName("caeStepRamp");
+    auto variation = new QVBoxLayout;
+    variation->addWidget(instantaneous);
+    variation->addWidget(ramp);
+    solver->addRow("默认载荷随时间的变化", variation);
+    ramp->setToolTip("设置新建集中力和力矩的默认幅值，并控制连续接触对的摩擦变化。摩擦斜坡要求上一步为常数。");
+    auto setVariation = [=] {
+      const bool enabled = type->currentIndex() != 2;
+      instantaneous->setEnabled(enabled);
+      ramp->setEnabled(enabled);
+      const bool linear = createNew ? type->currentIndex() == 0
+                                    : p.value("_cae_force_ramp").toBool();
+      (linear ? ramp : instantaneous)->setChecked(true);
+    };
+    setVariation();
+    connect(type, &QComboBox::currentIndexChanged, box, setVariation);
     auto tol = edit(solver, "非线性相对容差", "caeRelTol",
                     p.value("nl_rel_tol", "1e-9").toString());
     auto iterations = edit(solver, "最大迭代次数", "caeIterations",
@@ -1331,9 +1352,14 @@ class CaeWorkspace : public QObject {
       if (type->currentIndex() > 2 && type->currentIndex() != 4)
         return;
       p["type"] = type->currentIndex() == 2 ? "Steady" : "Transient";
-      p["_cae_procedure"] = type->currentText();
-      if (createNew && type->currentIndex() == 0)
+      // Editing just the variation must not introduce control differences
+      // in an existing sequence of imported transient steps.
+      if (createNew || p.contains("_cae_procedure"))
+        p["_cae_procedure"] = type->currentText();
+      if (ramp->isEnabled() && ramp->isChecked())
         p["_cae_force_ramp"] = true;
+      else
+        p.remove("_cae_force_ramp");
       p["_cae_disabled"] = p.value("_cae_disabled", false);
       if (type->currentIndex() != 2) {
         if (!good(period))
@@ -1369,7 +1395,8 @@ class CaeWorkspace : public QObject {
       if (iterations->text().toInt() < 1)
         return fail(2, iterations, "迭代次数应为正整数");
       p["nl_rel_tol"] = tol->text();
-      p["nl_max_its"] = iterations->text();
+      if (createNew || p.contains("nl_max_its") || iterations->isModified())
+        p["nl_max_its"] = iterations->text();
       auto n = name->text().trimmed();
       if (save("Steps", old, n, p, after->currentIndex())) {
         current = stepId(n);
@@ -1748,6 +1775,14 @@ class CaeWorkspace : public QObject {
           base[key] = patch[key];
     } else {
       auto updates = step_view::changes(base);
+      if (k == "Interactions" && patch.value("type") == "Contact") {
+        // Editing a property must not freeze the inherited geometry. Retain
+        // an actual side change, including one made in an earlier period.
+        const auto prior = step_view::at(base, keys, keys.at(keys.indexOf(sid) - 1));
+        for (auto role : {"primary", "secondary"})
+          if (prior.contains(role) && patch.value(role) == prior.value(role))
+            patch.remove(role);
+      }
       patch["_active"] = true;
       updates[sid] = patch;
       step_view::setChanges(base, updates);
@@ -4677,6 +4712,7 @@ class CaeWorkspace : public QObject {
               method += properties.value(prop).name + " · ";
             method += contact::hasTable(next) ? propertyBehavior(next).label()
                                              : "μ = " + next.value("friction_coefficient").toString();
+            method += params.value("_cae_force_ramp").toBool() ? "（线性变化）" : "（瞬时）";
           }
           previous = law;
         }

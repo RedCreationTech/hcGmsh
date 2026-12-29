@@ -750,12 +750,17 @@ struct StepRange {
 };
 // Generated only from resolved numeric Coulomb laws. Never take a function
 // expression or a clock name from project fields.
-using FrictionSchedules = QMap<QString, QMap<double, QString>>;
+struct FrictionSchedule {
+  QMap<double, QString> laws;
+  QMap<double, double> rampEnds;
+};
+using FrictionSchedules = QMap<QString, FrictionSchedule>;
 
 inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
                             const QStringList &live, const QList<double> &time,
                             const contact::Properties &properties,
-                            FrictionSchedules &schedules) {
+                            const QSet<QString> &rampSteps,
+                            FrictionSchedules &schedules, QStringList *issues) {
   const auto &source = pair.params;
   if (pair.id.isEmpty() || source.value("_cae_disabled").toBool() ||
       source.value("type") != "Contact" || !source.contains("_cae_start") ||
@@ -766,7 +771,8 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
     if (!all.contains(it.key()) || all.indexOf(it.key()) <= all.indexOf(source.value("_cae_start").toString()))
       return false;
   QVariantMap geometry, first;
-  QMap<double, QString> laws;
+  FrictionSchedule schedule;
+  bool previousTable = false;
   for (qsizetype i = 0; i < live.size(); ++i) {
     auto current = at(source, all, live[i]);
     if (current.value("type") != "Contact" || !contact::resolve(current, properties) ||
@@ -778,19 +784,33 @@ inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
       return false;
     if (!i)
       first = current;
+    const bool usesTable = contact::hasTable(current);
     for (auto field : {"friction_coefficient", "friction_coefficients", "friction_pressures"})
       current.remove(field);
     if (!i)
       geometry = current;
     else if (current != geometry)
       return false;
-    if (!i || laws.last() != mu)
-      laws.insert(time[i], mu);
+    if (!i || schedule.laws.last() != mu) {
+      if (i && rampSteps.contains(live[i])) {
+        // Pressure in the function is the current iterate. The preceding
+        // step's nodal values cannot be reconstructed from that pressure.
+        if (previousTable) {
+          if (issues)
+            *issues << pair.name + " · 摩擦斜坡需要上一步末各点的摩擦系数。"
+                                   "前一步使用压力表，请改用瞬时变化。";
+          return false;
+        }
+        schedule.rampEnds.insert(time[i], time[i + 1]);
+      }
+      schedule.laws.insert(time[i], mu);
+    }
+    previousTable = usesTable;
   }
   // The same multiplier variables remain live across all periods. An
   // inactive period or a different interface must never take this path.
-  if (laws.size() > 1)
-    schedules.insert(pair.id, laws);
+  if (schedule.laws.size() > 1)
+    schedules.insert(pair.id, schedule);
   first["_cae_start"] = live.first();
   pair.params = first;
   return true;
@@ -810,6 +830,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
   QMap<QString, QVariantMap> functions;
   QSet<QString> used;
   QList<double> time{0.};
+  QSet<QString> rampSteps;
   bool switchObjects = false;
   QList<QPair<QString, double>> priorSteps;
   for (const auto &e : entries) {
@@ -827,6 +848,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
       switchObjects = e.params.value("_cae_join").toBool() &&
                       e.params.value("_cae_switch").toBool();
     live << e.id;
+    if (e.params.value("_cae_force_ramp").toBool())
+      rampSteps.insert(e.id);
     time << time.last() + e.params.value("end_time").toDouble();
   }
   QList<ProjectModelEntry> expanded;
@@ -1072,7 +1095,7 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
   FrictionSchedules schedules;
   for (auto e : prepared) {
     if (e.kind == "Interactions")
-      compileFriction(e, all, live, time, definitions, schedules);
+      compileFriction(e, all, live, time, definitions, rampSteps, schedules, issues);
     if ((e.kind != "Loads" && e.kind != "BC") ||
         !e.params.contains("_cae_start") ||
         !all.contains(e.params.value("_cae_start").toString())) {

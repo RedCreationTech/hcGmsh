@@ -267,6 +267,7 @@ VOLUMES = [
     ("p0-e05ax", "E05AX", "在视口补选和删除接触候选", "用视口点选主从面补齐漏检，删除多余候选，重算间隙后重新搜索。复核两对接触的十帧传力。"),
     ("p0-e05ay", "E05AY", "设置接触创建步并合并跨步记录", "批量设置创建步，处理不同步停用和属性修改。检查合并后的逐步输入，恢复传递后连续计算九秒。"),
     ("p0-e05az", "E05AZ", "跨步切换接触摩擦并核对连续传力", "反向步将压力相关摩擦换成常数 0.08。核对切换时刻和支座反力，最后卸载。"),
+    ("p0-e05ba", "E05BA", "在分析步内线性改变接触摩擦", "在分析步的其他页选线性变化，核对摩擦系数从 0.2 降至 0.08 的四个增量及支座反力。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -339,7 +340,7 @@ def verify_contact_example(saved, folder):
         if f": {name}\n" not in project or not re.search(
                 rf"(?m)^ +{field}: {digest}$", project):
             raise ValueError(f"{folder} project path or hash mismatch for {name}")
-    if folder in ("p0-e05ay", "p0-e05az"):
+    if folder in ("p0-e05ay", "p0-e05az", "p0-e05ba"):
         history = saved.read(base + "History.gmp.yaml").decode()
         mesh_hash = hashlib.sha256(saved.read(base + "bar.msh")).hexdigest()
         if "path: bar.msh\n" not in history or f"sha256: {mesh_hash}\n" not in history:
@@ -610,6 +611,8 @@ def build():
                   DOCS / "p0-e05ay/.work/case/Balance/Balance.i"])
     files.update([DOCS / "p0-e05az/Balance.gmp.yaml", DOCS / "p0-e05az/History.gmp.yaml",
                   DOCS / "p0-e05az/.work/case/Balance/Balance.i"])
+    files.update([DOCS / "p0-e05ba/Balance.gmp.yaml", DOCS / "p0-e05ba/History.gmp.yaml",
+                  DOCS / "p0-e05ba/.work/case/Balance/Balance.i"])
     archive = DOCS / "GMP-ISE-Review.zip"
     # A failed build must leave the previous verified archive available.
     with tempfile.TemporaryDirectory(dir=DOCS) as work:
@@ -623,7 +626,7 @@ def build():
                 else:
                     out.write(f, key, ZIP_STORED if f.suffix == ".mp4" else ZIP_DEFLATED)
         with ZipFile(staged) as saved:
-            for folder in ("p0-e05au", "p0-e05av", "p0-e05aw", "p0-e05ax", "p0-e05ay", "p0-e05az"):
+            for folder in ("p0-e05au", "p0-e05av", "p0-e05aw", "p0-e05ax", "p0-e05ay", "p0-e05az", "p0-e05ba"):
                 verify_contact_example(saved, folder)
             bad = saved.testzip()
             if bad:
