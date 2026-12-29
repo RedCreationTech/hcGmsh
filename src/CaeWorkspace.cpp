@@ -3214,7 +3214,8 @@ class CaeWorkspace : public QObject {
     controls->addWidget(filter);
     auto candidates = grid(layout, ContactCandidates::headers());
     candidates->setFixedHeight(173);
-    auto drafts = new ContactCandidates(candidates, property, filter, existing);
+    auto drafts = new ContactCandidates(candidates, property, filter, existing, ids(rows("Steps")),
+                                        QStringList{"Initial"} + names("Steps"));
     auto tool = [=](QString key, QString label, QString icon, Action fn) {
       auto b = button(controls, {}, key, fn);
       b->setFixedWidth(32);
@@ -3276,6 +3277,13 @@ class CaeWorkspace : public QObject {
         Data p = drafts->draft(i);
         const auto main = p["primary"].toString(), secondary = p["secondary"].toString();
         const bool tie = p["type"] == "Tie";
+        if (!tie) {
+          const auto h = drafts->history(i, drafts->changedSides(i));
+          if (!h.error.isEmpty()) {
+            rejectRow(i, h.error);
+            return;
+          }
+        }
         ModelEdit change;
         change.kind = tie ? "Constraints" : "Interactions";
         change.name = candidates->item(i, 0)->text().trimmed();
@@ -3597,14 +3605,9 @@ class CaeWorkspace : public QObject {
             const auto p = data(item);
             if (p.value("type") != "Contact" && p.value("type") != "Tie")
               continue;
-            const auto origin = p.value("_cae_start", "Initial").toString();
-            auto step = origin;
-            for (auto r : rows("Steps"))
-              if (id(r) == origin)
-                step = r->text(0);
             drafts->add(item->text(0), p.value("primary").toString(),
                         p.value("secondary").toString(), -1., p.value("type") == "Tie",
-                        id(item), p, step, contact::validSide(p.value("primary").toString(), surfaces) &&
+                        id(item), p, contact::validSide(p.value("primary").toString(), surfaces) &&
                             contact::validSide(p.value("secondary").toString(), surfaces));
           }
         existing->setProperty("loaded", true);

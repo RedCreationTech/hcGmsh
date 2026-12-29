@@ -1,0 +1,53 @@
+cae_ui_e05_step_pairs
+E05AY PASS MCP history contains Glide and Release off, no stale face overrides
+MCP 只读自测通过 · 握手、工具清单、会话和 29 个对象一致 · 版本 31
+E05AY PASS start cell, history guards, three-step merge, reopen, 10 frames and MCP
+cae_ui_e05_step_pairs PASS
+E05AY PASS stdio 2025-03-26 54 tools
+E05AY PASS axis on draw, edit and revolve
+E05AY PASS construction_line on draw and axis_entity_id on revolve
+E05AY PASS keep_changes_for advertises failure details and exact IDs
+E05AY PASS machining parent IDs advertised
+E05AY PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AY PASS pitch, flip_pitch, normal_to_path optional
+E05AY PASS optional shape Solid/Shell
+E05AY PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AY PASS mixed face groups and shell area advertised
+E05AY PASS optional allow_shell_split and shell_face_count
+E05AY PASS stdio face identity, effective section and change map advertised
+E05AY PASS stdio regeneration shell region list and migration map advertised
+E05AY PASS shell conflict rule advertised
+E05AY PASS reference axis, additional rotation and linked feature advertised
+E05AY PASS pure shell query, normal and projected directions advertised
+E05AY PASS curved shell reference samples, local axes and material_error advertised
+E05AY PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AY PASS three datum system types and defining axes advertised
+E05AY PASS optional material_probe accepts 1 to 32 triples on read only
+E05AY PASS shell datum link, system and varying reference axes advertised
+E05AY PASS face-level polar contacts and segment endpoints advertised
+E05AY PASS effective shell normal and original geometry advertised
+E05AY PASS orphan shell metadata advertised
+E05AY PASS M3D membrane metadata advertised
+E05AY PASS mixed surfaces and solids metadata advertised
+E05AY PASS section fields and source units advertised
+E05AY PASS composite shell metadata advertised
+E05AY PASS preintegration metadata advertised
+E05AY PASS nodal thickness metadata advertised
+E05AY PASS element thickness metadata advertised
+E05AY PASS ply-specific thickness metadata advertised
+E05AY PASS ply rotation metadata advertised
+E05AY PASS named orientation metadata advertised
+E05AY PASS polar orientation metadata advertised
+E05AY PASS shared contact properties and reference metadata advertised
+E05AY PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.38 sec
+E05AY PASS merged surfaces across step overrides, property change, deactivate and reject conflicts
+E05AY PASS 10 frames, support + roof max imbalance 2.63e-10
+E05AY PASS PairA, preload Fz=1775.483404, transfer Fz(1)=-51.916877, Fx(4)=68.133927, reverse limit t=7, p(4)=1359.8124..2474.9634
+E05AY PASS PairB, preload Fz=723.643367, transfer Fz(1)=51.916877, Fx(4)=-68.133927, reverse limit t=6, p(4)=578.2710..680.7926
+E05AY PASS peak displacement delta 1.92e-13, reaction delta 4.57e-08
+E05AY PASS vs direct edit, 10 nodal fields and 6 reactions, 10 frames, max difference 1.55e-07
+E05AY PASS History Push/Reverse/Release, stable IDs, history, merged surfaces and local mesh
+E05AY PASS Balance Push/Reverse/Release, stable IDs, history, merged surfaces and local mesh

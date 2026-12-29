@@ -213,7 +213,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "gap_pairs",
                               "merge_pairs",
                               "angle_pairs",
-                              "manual_pairs"}[scenario],
+                              "manual_pairs",
+                              "step_pairs"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -245,7 +246,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 141   ? "E05AX"
+      qInfo().noquote() << (scenario == 142   ? "E05AY"
+                            : scenario == 141 ? "E05AX"
                             : scenario == 140 ? "E05AW"
                             : scenario == 139 ? "E05AV"
                             : scenario == 138 ? "E05AU"
@@ -481,7 +483,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool bulkPairs = scenario == 137;
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
-  const bool mergePairs = scenario == 139;
+  const bool stepPairs = scenario == 142;
+  const bool mergePairs = scenario == 139 || stepPairs;
   const bool anglePairs = scenario == 140;
   const bool manualPairs = scenario == 141;
   const bool detectPairs = manualPairs || scenario == 135 || editPairs || gapPairs || mergePairs || anglePairs;
@@ -20802,7 +20805,13 @@ $EndElements
           p["_cae_disabled"] = false;
           if (contactPairs)
             p["end_time"] = frictionSlide ? "9" : "4";
-          if (mixed || contactPairs)
+          if (stepPairs) {
+            for (QString step : {"Push", "Reverse", "Release"}) {
+              p["end_time"] = step == "Release" ? "1" : "4";
+              p["_cae_join"] = step == "Push";
+              add(k, step, p);
+            }
+          } else if (mixed || contactPairs)
             add(k, "Push", p);
           else
             for (auto name : {"Push", "Tip", "Release"})
@@ -20913,6 +20922,10 @@ $EndElements
         sharedId = find_root_item("InteractionProperties")->child(0)
                        ->data(0, PropertyEditor::kObjectIdRole).toString();
         check(!sharedId.isEmpty(), "test property id");
+        if (stepPairs)
+          add("InteractionProperties", "Glide",
+              {{"type", "ContactProperty"}, {"model", "coulomb"}, {"formulation", "mortar"},
+               {"tangential_defined", true}, {"friction_coefficient", "0.08"}});
       }
       push_context_to_moose_panel();
       refresh_module_pages();
@@ -20959,7 +20972,184 @@ $EndElements
           check(false, "candidate context menu " + name);
         };
         const QString baseFaces = anglePairs ? "BaseA BaseB Bridge" : "Base";
-        if (manualPairs) {
+        if (stepPairs) {
+          auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
+          auto toggle = [&](QString key) {
+            auto w = get(key);
+            click(w, {9, w->height() / 2});
+          };
+          auto columns = [&] {
+            check(table()->isColumnHidden(10), "hidden create step");
+            button("caePairColumns");
+            toggle("caePairColumn10");
+            button("caeColumnsOK");
+            check(!table()->isColumnHidden(10), "show create step");
+          };
+          auto open = [&] {
+            button("caeFindPairs");
+            toggle("caeShowExistingPairs");
+            columns();
+            check(table()->rowCount()==2 && !get("caeOK")->isEnabled(), "saved rows clean");
+          };
+          auto both = [&] {
+            pick(0,10);
+            pick(1,10,Qt::ShiftModifier);
+          };
+          auto setStep = [&](int row, QString value) {
+            auto c = table()->cellWidget(row, 10)->findChild<QComboBox *>();
+            check(c && c->isEnabled() && c->findText(value)>=0, "editable step " + value);
+            c->setCurrentText(value);
+            wait(740);
+          };
+          auto changeLaw = [&](int row) {
+            cell(row,4);
+            button("caeEdit");
+            choose("caeInteractionProperty","Glide");
+            wait(900);
+            button("caeOK");
+            check(text(row,4)=="已修改", "Reverse override " + message());
+          };
+          mark("检出两对接触，显示隐藏的创建步列");
+          button("caeFindPairs");
+          choose("caePairProperty","Steel");
+          input("caePairDistance","0.0032");
+          button("caeSearchPairs");
+          wait(870);
+          check(table()->rowCount()==2, "two detected");
+          columns();
+          table()->item(0,0)->setText("PairA");
+          table()->item(1,0)->setText("PairB");
+          mark("第二行选 Reverse，拦截不同创建步的合并");
+          setStep(1,"Reverse");
+          both();
+          button("caeMergePairs");
+          check(table()->rowCount()==2 && message().contains("创建步不同"), "start mismatch");
+          wait(960);
+          mark("多选创建步，右键统一为 Push");
+          both();
+          context(1,10,"编辑单元格…");
+          choose("caeCellValue","Push");
+          button("caeCellsOK");
+          check(text(0,10)=="Push" && text(1,10)=="Push", "batch Push");
+          wait(910);
+          button("caeOK");
+          check(text(0,2).isEmpty() && text(0,3)=="已创建" && text(1,4)=="已传递",
+                "created in Push");
+          savedPairs << objectKey("Interactions",0) << objectKey("Interactions",1);
+          mark("在 Reverse 步把两处属性改为 Glide");
+          changeLaw(0);
+          changeLaw(1);
+          mark("仅在 Release 步停用第二处接触");
+          cell(1,5);
+          button("caeDisable");
+          check(text(1,5)=="已停用" && text(0,5)=="已传递", "only B disabled");
+          button("caeClose");
+          const auto before = model_session_.revision();
+          mark("创建步移到已有修改处，阻止覆盖历史");
+          open();
+          setStep(0,"Reverse");
+          button("caeOK");
+          check(message().contains("早于") && model_session_.revision()==before, "unsafe start " + message());
+          wait(840);
+          mark("恢复 Push，定位到启停冲突的 Release 步");
+          setStep(0,"Push");
+          both();
+          button("caeMergePairs");
+          check(table()->rowCount()==2 && message().contains("Release") &&
+                    model_session_.revision()==before, "history mismatch " + message());
+          wait(1100);
+          button("caeCancel");
+          mark("在管理器中同步停用第一处接触");
+          button("caeInteractions");
+          cell(0,5);
+          button("caeDisable");
+          check(text(0,5)=="已停用" && text(1,5)=="已停用", "both disabled");
+          button("caeClose");
+          const auto matched = model_session_.revision();
+          mark("合并后取消，保留两条完整历史");
+          open();
+          both();
+          button("caeMergePairs");
+          check(table()->rowCount()==1 && text(0,2)=="SecondaryA SecondaryB", "merge draft " + message());
+          wait(890);
+          button("caeCancel");
+          check(model_session_.revision()==matched && objectKey("Interactions",1)==savedPairs[1],
+                "cancel preserves history");
+          mark("按首行合并，核对创建、修改和停用");
+          open();
+          both();
+          context(0,10,"合并");
+          button("caeOK");
+          check(table()->rowCount()==1 && text(0,3)=="已创建" && text(0,4)=="已修改" &&
+                    text(0,5)=="已停用" && objectKey("Interactions",0)==savedPairs.first() &&
+                    model_session_.revision()==matched+1, "merged history");
+          wait(1150);
+          button("caeClose");
+          mark("保存重开，反向步保留 Glide 和两个从面");
+          check(save_project(project) && QFile::copy(project,dir+"/History.gmp.yaml") &&
+                    load_project(project), "reopen with history");
+          auto query = scope();
+          query["kind"] = "Interactions";
+          const auto objects = native_model_rpc("cae_model_read", query)["objects"].toArray();
+          check(objects.size() == 1 && objects.first().toObject()["object_id"] == savedPairs.first(),
+                "MCP merged ID before recovery");
+          const auto fields = objects.first().toObject()["params"].toObject();
+          const auto updates = QJsonDocument::fromJson(fields["_cae_updates"].toString().toUtf8()).object();
+          const auto reverse = updates.value(objectKey("Steps", 1)).toObject();
+          check(fields["_cae_start"] == objectKey("Steps", 0) &&
+                    fields["secondary"] == "SecondaryA SecondaryB" &&
+                    fields["contact_property_name"] == "Steel" && updates.size() == 2 &&
+                    reverse["contact_property_id"] == objectKey("InteractionProperties", 1) &&
+                    !reverse.contains("primary") && !reverse.contains("secondary") &&
+                    !updates.value(objectKey("Steps", 2)).toObject().value("_active").toBool(true),
+                "MCP union, override and deactivation before recovery");
+          qInfo("E05AY PASS MCP history contains Glide and Release off, no stale face overrides");
+          viewer_->set_mesh_file(mesh_snapshot_.mesh_path);
+          viewer_->apply_stage_view(4);
+          module(7);
+          button("caeInteractions");
+          cell(0,4);
+          button("caeEdit");
+          check(qobject_cast<QComboBox *>(get("caeSecondary"))->currentText()=="SecondaryA SecondaryB" &&
+                    qobject_cast<QComboBox *>(get("caeInteractionProperty"))->currentText()=="Glide",
+                "merged later step editor");
+          wait(1350);
+          button("caeCancel");
+          button("caeClose");
+          mark("逐步预览，确认卸载步没有接触项");
+          module(6);
+          button("caeSteps");
+          button("caePreviewSteps");
+          auto tabs = qobject_cast<QTabWidget *>(get("caePreviewTabs"));
+          tabs->setCurrentIndex(2);
+          auto page = qobject_cast<QPlainTextEdit *>(get("caePreview2"));
+          choose("caePreviewStep","Push");
+          check(page->toPlainText().contains("gmp_mortar_1_union"), "Push union " + message());
+          wait(700);
+          choose("caePreviewStep","Reverse");
+          check(page->toPlainText().contains("gmp_mortar_1_union"), "Reverse union " + message());
+          wait(850);
+          choose("caePreviewStep","Release");
+          check(!page->toPlainText().contains("gmp_mortar_"), "disabled preview");
+          wait(960);
+          mark("有效定义不同，连续输入应阻止求解");
+          toggle("caePreviewCombined");
+          check(message().contains("有效定义不变"), "reject changing contact " + message());
+          wait(1200);
+          button("caePreviewBack");
+          button("caeClose");
+          mark("恢复传递并激活卸载步，全程使用 Steel");
+          module(7);
+          button("caeInteractions");
+          cell(0,4);
+          button("caeReset");
+          cell(0,5);
+          button("caeActivate");
+          check(text(0,3)=="已创建" && text(0,4)=="已传递" && text(0,5)=="已传递",
+                "reactivated and inherited");
+          wait(1100);
+          button("caeClose");
+        } else if (manualPairs) {
           const auto initial = model_session_.revision();
           auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
           auto camera = viewer_->renderer_->GetActiveCamera();
@@ -22192,6 +22382,11 @@ $EndElements
         button("caeInteractions");
         auto deck = preview_input();
         if (mergePairs) {
+          if (stepPairs) {
+            check(deck.text.contains("end_time = 9") && deck.text.contains("num_steps = 30"),
+                  "joined periods " + deck.errors.join(",") + deck.text);
+            cell(0,3);
+          }
           check(deck.errors.empty() && deck.text.count("type = ParsedGenerateSideset") == 1 &&
                     deck.text.contains("included_boundaries = 'SecondaryA SecondaryB'") &&
                     deck.text.count("type = LowerDBlockFromSidesetGenerator") == 2 &&
@@ -23225,7 +23420,7 @@ $EndElements
           auto props =
               native_model_rpc("cae_model_read", request)["objects"].toArray();
           auto def = props.first().toObject()["params"].toObject();
-          check(props.size() == 1 &&
+          check(props.size() == (stepPairs ? 2 : 1) &&
                     props.first().toObject()["name"] == "Steel" &&
                     props.first().toObject()["object_id"].toString() ==
                         sharedId &&
@@ -23252,6 +23447,13 @@ $EndElements
                     p["contact_property_id"].toString() == sharedId &&
                     p["formulation"] == "mortar" && p["contact_property_name"] == "Steel",
                 "MCP union and stable identity");
+          if (stepPairs) {
+            check(p["_cae_start"].toString()==objectKey("Steps",0) &&
+                      p["_cae_updates"].toString()=="{}", "MCP final step references");
+            qInfo("E05AY PASS start cell, history guards, three-step merge, reopen, 10 frames and MCP");
+            qInfo("cae_ui_e05_step_pairs PASS");
+            return;
+          }
           qInfo("E05AV PASS merge candidates, saved contacts, sort, cancel, single union, ten frames and MCP");
           qInfo("cae_ui_e05_merge_pairs PASS");
           return;

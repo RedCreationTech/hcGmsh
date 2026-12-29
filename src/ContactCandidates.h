@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ContactFaces.h"
+#include "ContactHistory.h"
 #include <QtWidgets>
 #include <algorithm>
 #include <functional>
@@ -20,9 +20,9 @@ public:
   }
 
   ContactCandidates(QTableWidget *table, QComboBox *properties, QLineEdit *filter,
-                    QCheckBox *existing)
+                    QCheckBox *existing, const QStringList &stepIds, const QStringList &stepNames)
       : QObject(table), grid(table), properties(properties), filter(filter),
-        existing(existing) {
+        existing(existing), stepIds(stepIds), stepNames(stepNames) {
     grid->setSelectionMode(QAbstractItemView::ExtendedSelection);
     grid->setSelectionBehavior(QAbstractItemView::SelectItems);
     grid->setEditTriggers(QAbstractItemView::DoubleClicked |
@@ -32,13 +32,17 @@ public:
     const int widths[] = {102, 110, 110, 74, 91, 111, 95, 107, 93, 93, 106};
     for (int i = 0; i < grid->columnCount(); ++i)
       grid->setColumnWidth(i, widths[i]);
+    int stepWidth = 130;
+    for (const auto &name : stepNames)
+      stepWidth = qMax(stepWidth, grid->fontMetrics().horizontalAdvance(name) + 68);
+    grid->setColumnWidth(Start, qMin(320, stepWidth));
     for (int i : {Main, Secondary, Suppressed, Start})
       grid->hideColumn(i);
     connect(grid->selectionModel(), &QItemSelectionModel::selectionChanged, this,
             [this](const QItemSelection &selected, const QItemSelection &deselected) {
       auto paint = [this](const QItemSelection &selection, bool active) {
         for (const auto &index : selection.indexes()) {
-          if (index.column() < Type || index.column() > Suppressed ||
+          if (index.column() < Type || index.column() > Start ||
               !grid->cellWidget(index.row(), index.column()))
             continue;
           auto editor = combo(index.row(), index.column());
@@ -74,7 +78,7 @@ public:
 
   void add(QString name, QString main, QString secondary, double distance,
            bool tie, const QString &id = {}, const QVariantMap &params = {},
-           const QString &step = "Initial", bool surfacePair = true) {
+           bool surfacePair = true) {
     QSignalBlocker guard(grid);
     int i = grid->rowCount();
     grid->insertRow(i);
@@ -98,7 +102,7 @@ public:
     }
     item(i, Main)->setText(main);
     item(i, Secondary)->setText(secondary);
-    item(i, Start)->setText(step);
+    const auto step = params.value("_cae_start", "Initial").toString();
     if (distance >= 0.)
       item(i, Gap)->setData(Qt::DisplayRole, distance);
     else
@@ -135,11 +139,17 @@ public:
                                   method == "node" ? 1 : method == "surface" ? 2 : 0);
     auto adjust = choices(i, Adjust, {"否", "是"}, params.value("adjust", true).toBool());
     choices(i, Suppressed, {"否", "是"}, params.value("_cae_disabled").toBool());
+    auto start = choices(i, Start, stepNames, stepIds.indexOf(step));
+    for (int j = 0; j < stepIds.size(); ++j)
+      start->setItemData(j, stepIds[j]);
+    start->setPlaceholderText("创建步失效");
+    start->setToolTip(start->currentText());
+    connect(start, &QComboBox::currentTextChanged, start, &QWidget::setToolTip);
     auto configure = [=](int index) {
       // Hide non-applicable controls inside their cell containers. The view
       // itself re-shows its index widgets whenever rows are sorted or filtered.
-      for (auto control : {attr, sliding, discretization, adjust}) {
-        const bool enabled = (control == attr || control == sliding) != bool(index);
+      for (auto control : {attr, sliding, start, discretization, adjust}) {
+        const bool enabled = (control != discretization && control != adjust) != bool(index);
         control->setEnabled(enabled);
         control->setVisible(enabled);
         auto cell = item(title->row(), control->property("column").toInt());
@@ -158,6 +168,18 @@ public:
   bool converts(int i) const {
     return !objectId(i).isEmpty() &&
            (original(i).value("type") == "Tie") != bool(combo(i, Type)->currentIndex());
+  }
+
+  contact::History history(int i, bool merging) const {
+    return {original(i), stepIds, stepNames, combo(i, Start)->currentData().toString(), merging};
+  }
+
+  bool changedSides(int i) const {
+    if (objectId(i).isEmpty() || converts(i))
+      return false;
+    const auto p = original(i);
+    return p.value("primary") != item(i, Main)->text() ||
+           p.value("secondary") != item(i, Secondary)->text();
   }
 
   QVariantMap draft(int i) const {
@@ -182,8 +204,15 @@ public:
       return p;
     }
     p["type"] = "Contact";
-    if (!saved)
-      p["_cae_start"] = "Initial";
+    const auto start = combo(i, Start)->currentData().toString();
+    if (!saved || start != p.value("_cae_start", "Initial"))
+      p["_cae_start"] = start;
+    if (changedSides(i) && p.contains("_cae_updates")) {
+      const auto h = history(i, true);
+      if (h.error.isEmpty())
+        p["_cae_updates"] = QString::fromUtf8(
+            QJsonDocument::fromVariant(h.updates).toJson(QJsonDocument::Compact));
+    }
     if (combo(i, Sliding)->currentIndex())
       p["sliding"] = "small";
     else if (p.value("sliding") == "small")
@@ -251,9 +280,14 @@ public:
       return "请至少选择两行";
     const int first = rows.first();
     QStringList main, secondary, ids;
+    const auto initial = history(first, true);
     for (int i : rows) {
-      if (!combo(i, Type)->isEnabled())
-        return "跨步记录和未解析的表面不能合并";
+      const auto h = history(i, true);
+      if (!h.error.isEmpty())
+        return item(i, Name)->text() + " · " + h.error;
+      auto conflict = initial.conflict(h, stepIds, stepNames);
+      if (!conflict.isEmpty())
+        return conflict;
       if (objectId(i).isEmpty() != objectId(first).isEmpty())
         return "请分别合并新候选和已有记录";
       if (!included(i))
@@ -330,7 +364,7 @@ public:
       int i = cell->row(), col = cell->column();
       if (grid->isRowHidden(i) || grid->isColumnHidden(col))
         continue;
-      if (col < Type || col > Suppressed || (column >= 0 && col != column))
+      if (col < Type || col > Start || (column >= 0 && col != column))
         return {};
       auto editor = combo(i, col);
       if (!editor->isEnabled())
@@ -528,5 +562,6 @@ private:
   QComboBox *properties;
   QLineEdit *filter;
   QCheckBox *existing;
+  QStringList stepIds, stepNames;
 };
 } // namespace gmp

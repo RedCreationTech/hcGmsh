@@ -6,6 +6,7 @@
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
 #include "../src/CaeXYOperation.h"
+#include "../src/ContactHistory.h"
 #include "../src/InpAnalysis.h"
 #include "../src/InpProperties.h"
 #include "../src/PlasticKeywords.h"
@@ -52,6 +53,46 @@ static QMap<QString, QString> parse(const QString& text) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  {
+    const QStringList keys{"Initial", "A", "B", "C"}, names{"Initial", "Push", "Reverse", "Release"};
+    auto definition = [](const QString &face) {
+      QVariantMap p{{"type", "Contact"}, {"primary", "Base"}, {"secondary", face},
+                    {"_cae_start", "A"}, {"contact_property_id", "Steel"}};
+      step_view::setChanges(p, {{"B", QVariantMap{{"primary", "Base"}, {"secondary", face},
+                                                  {"contact_property_id", "Rubber"}, {"_active", true}}},
+                                {"C", QVariantMap{{"_active", false}}}});
+      return p;
+    };
+    auto a = definition("Left"), b = definition("Right");
+    auto history = [&](const QVariantMap &p, QString step = "A") {
+      return contact::History(p, keys, names, step, true);
+    };
+    const auto h = history(a);
+    CHECK(h.error.isEmpty() && h.conflict(history(b), keys, names).isEmpty());
+    a["secondary"] = "Left Right";
+    step_view::setChanges(a, h.updates);
+    CHECK(step_view::at(a, keys, "Initial").isEmpty());
+    CHECK(step_view::at(a, keys, "A").value("contact_property_id") == "Steel");
+    const auto reverse = step_view::at(a, keys, "B");
+    CHECK(reverse.value("secondary") == "Left Right" && reverse.value("contact_property_id") == "Rubber");
+    CHECK(step_view::at(a, keys, "C").isEmpty());
+    CHECK(history(b, "B").error.contains("Reverse") && !history(b, "Gone").error.isEmpty());
+    CHECK(h.conflict(history(b, "Initial"), keys, names).contains("创建步"));
+    step_view::setChanges(b, {{"B", QVariantMap{{"secondary", "Other"}}}});
+    CHECK(history(b).error.contains("Reverse"));
+    step_view::setChanges(b, {{"B", QVariantMap{{"contact_property_id", "Steel"}}}});
+    CHECK(h.conflict(history(b), keys, names).contains("Reverse"));
+    auto changed = h.updates;
+    changed.remove("C");
+    step_view::setChanges(b, changed);
+    CHECK(h.conflict(history(b), keys, names).contains("Release"));
+    for (QString raw : {"{", "[]", R"({"Gone":{}})", R"({"B":null})",
+                         R"({"B":{"_active":"false"}})", R"({"B":{"type":"Tie"}})"}) {
+      b["_cae_updates"] = raw;
+      CHECK(!history(b).error.isEmpty());
+    }
+    qInfo("E05AY PASS merged surfaces across step overrides, property change, deactivate and reject conflicts");
+  }
   {
     MooseInputGenerator::Input in;
     in.mesh_snapshot.mesh_sha256 = "mesh-v1";

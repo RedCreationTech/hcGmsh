@@ -169,6 +169,7 @@
 | A163 | P1 [合并接触对](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) | 多选行 → 右键或表格上方合并 → 核对主从面并集与首行参数 → 确定。 | [E05AV](p0-e05av/verification.md) 已验新候选、已有接触、取消、十帧实算。跨步、曲面连通性和双端待验 |
 | A164 | P1 [附加检测条件](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnautodetectionfilter.htm) · [高级搜索](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionadvanced.htm) | 常规设延伸角 → 高级设合并角、过闭合和错位 → 查找 → 核对候选。 | [E05AW](p0-e05aw/verification.md) 已验网格夹角、红零、过滤与分段主面。CAD 和双端待验 |
 | A165 | P1 [检查检测到的接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) | 添加 → 视口选择主面并确定 → 选择从面并确定 → 高亮复查 → 删除多余候选。 | [E05AX](p0-e05ax/verification.md) 已验命名网格面、右键与工具栏、重搜和实算。局部 CAD 面与双端待验 |
+| A166 | P1 [修改接触对](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionmodifications.htm) · [合并](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm) · [相互作用管理器](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnmanagemanager.htm) | 显示创建步列 → 批量指定 → 管理器修改和停用 → 合并 → 逐步检查。 | [E05AY](p0-e05ay/verification.md) 已验相容历史、合并面与恢复后的连续实算。动态切换实算与双端待验 |
 
 ## 后续核验范围
 
