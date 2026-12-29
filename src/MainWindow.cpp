@@ -22556,6 +22556,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   if (!qEnvironmentVariableIsEmpty("GMP_E05_SOLVER")) {
     steps.append({"cae_ui_e05_contact_pairs", [this, dir] { run_cae_contract(dir, 130); }, this});
     steps.append({"cae_ui_e05_pressure_friction", [this, dir] { run_cae_contract(dir, 133); }, this});
+    steps.append({"cae_ui_e05_shared_main", [this, dir] { run_cae_contract(dir, 134); }, this});
     steps.append({"cae_ui_e05_shared_contact", [this, dir] { run_cae_contract(dir, 132); }, this});
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});

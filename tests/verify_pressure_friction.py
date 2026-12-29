@@ -5,7 +5,7 @@ import numpy as np
 from netCDF4 import Dataset, chartostring
 
 
-def check(folder):
+def check(folder, label="E05AP"):
     history = np.genfromtxt(folder / "history.csv", names=True, delimiter=",")
     times = np.arange(10)
     np.testing.assert_array_equal(history["time"], times)
@@ -64,7 +64,7 @@ def check(folder):
             assert np.all(ratio[8] < ratio[4] - .01)
             for frame in set(range(1, 9)) - set(sliding):
                 assert np.all(ratio[frame] < limit[frame] - .01)
-            print(f"E05AP PASS Pair{key}, 4 nodes x 10 frames, reverse t={reverse}, "
+            print(f"{label} PASS Pair{key}, 4 nodes x 10 frames, reverse t={reverse}, "
                   f"p(4,8)={n[4].mean():.6f},{n[8].mean():.6f}, "
                   f"mu(4,8)={ratio[4].mean():.8f},{ratio[8].mean():.8f}, "
                   f"max sliding error={abs(ratio[sliding]-limit[sliding]).max():.3g}")

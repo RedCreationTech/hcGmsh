@@ -203,7 +203,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "contact_pairs",
                               "friction_slide",
                               "shared_contact",
-                              "pressure_friction"}[scenario],
+                              "pressure_friction",
+                              "shared_main"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -235,7 +236,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 133   ? "E05AP"
+      qInfo().noquote() << (scenario == 134   ? "E05AQ"
+                            : scenario == 133 ? "E05AP"
                             : scenario == 132 ? "E05AO"
                             : scenario == 131 ? "E05AN"
                             : scenario == 130 ? "E05AM"
@@ -460,14 +462,15 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool tied =
       scenario == 111 || gapped || partialTie || sharedTie || variableGap;
   const bool mixed = scenario == 110 || tied;
-  const bool pressureFriction = scenario == 133;
+  const bool sharedMain = scenario == 134;
+  const bool pressureFriction = scenario == 133 || sharedMain;
   const bool sharedContact = scenario == 132 || pressureFriction;
   QString sharedId;
   const bool frictionSlide = scenario == 131 || sharedContact;
   const bool contactPairs = scenario == 130 || frictionSlide;
   if (contactPairs) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + "contact-pairs.msh", mesh),
+    check(QFile::copy(src + (sharedMain ? "shared-main.msh" : "contact-pairs.msh"), mesh),
           "contact pairs fixture");
   } else if (variableGap) {
     mesh = dir + "/bar.msh";
@@ -20876,8 +20879,10 @@ $EndElements
           input("caeName", "Pair" + key);
           choose("caeStep", "Initial");
           button("caeContinue");
-          mark(second ? "先复选第一对主从面" : "主面选择下方实体顶面 MainA");
-          choose("caePrimary", "MainA");
+          mark(second ? "先复选第一对主从面"
+                      : sharedMain ? "主面选两块底座共用的 Base"
+                                   : "主面选择下方实体顶面 MainA");
+          choose("caePrimary", sharedMain ? "Base" : "MainA");
           button("caeContinue");
           if (!second)
             mark("从面选择上方实体底面 SecondaryA");
@@ -20891,11 +20896,14 @@ $EndElements
                       .contains("重复"),
                   "duplicate pair");
             wait(1300);
-            mark("改选 MainB 与 SecondaryB");
-            choose("caePrimary", "MainB");
+            mark(sharedMain ? "保留 Base，只改从面为 SecondaryB"
+                            : "改选 MainB 与 SecondaryB");
+            if (!sharedMain)
+              choose("caePrimary", "MainB");
             choose("caeSecondary", "SecondaryB");
             check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains(
-                      "MainB → SecondaryB"),
+                      sharedMain ? "Base → SecondaryB · 与 PairA 共用主面"
+                                 : "MainB → SecondaryB"),
                   "updated surface feedback");
           }
           if (sharedContact) {
@@ -21122,6 +21130,20 @@ $EndElements
                           ->currentIndex() == 2,
                   "LM formulation");
           wait(1200);
+          if (sharedMain) {
+            mark("交换主从面，检查 Base 兼作从面的冲突");
+            button("caeSwap");
+            button("caeOK");
+            check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("从面须独立"),
+                  "role conflict");
+            wait(1600);
+            mark("再次交换，保留共用主面和原属性");
+            button("caeSwap");
+            check(qobject_cast<QLabel *>(get("caeMessage"))->text().contains("与 PairA 共用主面") &&
+                      qobject_cast<QComboBox *>(get("caeInteractionProperty"))->currentData() == sharedId,
+                  "restore shared main");
+            wait(1600);
+          }
           mark("试解除引用，取消后保持共享");
           select("caeInteractionProperty", 0);
           check(get("caeContactProperty")->isEnabled() &&
@@ -21167,7 +21189,7 @@ $EndElements
           check(deck.errors.empty() &&
                     deck.text.count("function_friction = ") == 2 &&
                     deck.text.count("type = LowerDBlockFromSidesetGenerator") ==
-                        4 &&
+                        (sharedMain ? 3 : 4) &&
                     deck.text.count(
                         "type = TangentialMortarMechanicalContact") == 12 &&
                     !deck.text.contains("[Contact]") &&
@@ -21179,6 +21201,22 @@ $EndElements
           check(again.errors.empty() &&
                     again.text.count("function_friction = ") == 2,
                 "repeat deck");
+          if (sharedMain) {
+            check(again.text.count("sidesets = Base") == 1 &&
+                      again.text.count("primary_subdomain = gmp_mortar_1_main") == 22 &&
+                      !again.text.contains("gmp_mortar_2_main"),
+                  "single lower-dimensional main");
+            for (bool reverse : {false, true}) {
+              auto bad = model;
+              for (auto &e : bad.entries)
+                if (e.kind == "Interactions" && e.name == "PairB") {
+                  e.params["primary"] = "SecondaryB";
+                  e.params["secondary"] = reverse ? "Base" : "SecondaryA";
+                }
+              check(InputWorkflow::preview(bad, {}, {}).errors.join(",").contains("从面须独立"),
+                    "prevent reused secondary or role conflict");
+            }
+          }
           for (auto &e : model.entries)
             if (e.kind == "InteractionProperties") {
               e.params["formulation"] = "penalty";
@@ -21920,7 +21958,8 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(pressureFriction ? "作业摘要显示两组压力相关摩擦"
+        mark(sharedMain ? "核对共用主面、独立从面和两处 Steel"
+             : pressureFriction ? "作业摘要显示两组压力相关摩擦"
              : sharedContact  ? "作业摘要显示两处 Steel 与独立罚刚度"
              : frictionSlide  ? "核对两组摩擦系数和罚刚度"
                               : "核对主从面、罚刚度与两种归一化设置");
@@ -21935,8 +21974,8 @@ $EndElements
         else if (frictionSlide)
           check(summary.contains("μ = 0.2") && summary.contains("μ = 0.35"),
                 summary);
-        check(summary.contains("MainA → SecondaryA") &&
-                  summary.contains("MainB → SecondaryB") &&
+        check(summary.contains(sharedMain ? "Base → SecondaryA" : "MainA → SecondaryA") &&
+                  summary.contains(sharedMain ? "Base → SecondaryB" : "MainB → SecondaryB") &&
                   (pressureFriction ||
                    (summary.contains("按面积") && summary.contains("逐节点"))),
               summary);
@@ -22148,7 +22187,7 @@ $EndElements
                       p["contact_property_name"] == "Steel",
                   "MCP reference");
           if (pressureFriction) {
-            check(p["primary"] == "Main" + key &&
+            check(p["primary"] == (sharedMain ? QString("Base") : "Main" + key) &&
                       p["secondary"] == "Secondary" + key &&
                       p["formulation"] == "mortar" && p["model"] == "coulomb" &&
                       p["friction_pressures"] == "0 1000 2000" &&
@@ -22170,6 +22209,12 @@ $EndElements
                   p.contains("normalize_penalty") &&
                   p["normalize_penalty"].toBool() == (key == "A"),
               "MCP pair " + key);
+        }
+        if (sharedMain) {
+          qInfo("E05AQ PASS shared primary, swap conflict and recovery, two "
+                "secondaries, deck regeneration, ten frames and MCP");
+          qInfo("cae_ui_e05_shared_main PASS");
+          return;
         }
         if (pressureFriction) {
           qInfo("E05AP PASS pressure table, invalid order, edit cancellation, "

@@ -1,0 +1,50 @@
+cae_ui_e05_shared_main
+MCP 只读自测通过 · 握手、工具清单、会话和 27 个对象一致 · 版本 27
+E05AQ PASS shared primary, swap conflict and recovery, two secondaries, deck regeneration, ten frames and MCP
+cae_ui_e05_shared_main PASS
+E05AQ PASS stdio 2025-03-26 54 tools
+E05AQ PASS axis on draw, edit and revolve
+E05AQ PASS construction_line on draw and axis_entity_id on revolve
+E05AQ PASS keep_changes_for advertises failure details and exact IDs
+E05AQ PASS machining parent IDs advertised
+E05AQ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AQ PASS pitch, flip_pitch, normal_to_path optional
+E05AQ PASS optional shape Solid/Shell
+E05AQ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AQ PASS mixed face groups and shell area advertised
+E05AQ PASS optional allow_shell_split and shell_face_count
+E05AQ PASS stdio face identity, effective section and change map advertised
+E05AQ PASS stdio regeneration shell region list and migration map advertised
+E05AQ PASS shell conflict rule advertised
+E05AQ PASS reference axis, additional rotation and linked feature advertised
+E05AQ PASS pure shell query, normal and projected directions advertised
+E05AQ PASS curved shell reference samples, local axes and material_error advertised
+E05AQ PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AQ PASS three datum system types and defining axes advertised
+E05AQ PASS optional material_probe accepts 1 to 32 triples on read only
+E05AQ PASS shell datum link, system and varying reference axes advertised
+E05AQ PASS face-level polar contacts and segment endpoints advertised
+E05AQ PASS effective shell normal and original geometry advertised
+E05AQ PASS orphan shell metadata advertised
+E05AQ PASS M3D membrane metadata advertised
+E05AQ PASS mixed surfaces and solids metadata advertised
+E05AQ PASS section fields and source units advertised
+E05AQ PASS composite shell metadata advertised
+E05AQ PASS preintegration metadata advertised
+E05AQ PASS nodal thickness metadata advertised
+E05AQ PASS element thickness metadata advertised
+E05AQ PASS ply-specific thickness metadata advertised
+E05AQ PASS ply rotation metadata advertised
+E05AQ PASS named orientation metadata advertised
+E05AQ PASS polar orientation metadata advertised
+E05AQ PASS shared contact properties and reference metadata advertised
+E05AQ PASS paired pressure and friction columns advertised
+1/1 Test #5: gmp_project_store ................   Passed    1.43 sec
+E05AP PASS pressure table, projection, finite ranges, strict ordering and no scalar fallback
+E05AQ PASS PairA, 4 nodes x 10 frames, reverse t=8, p(4,8)=1500.367522,1300.248969, mu(4,8)=0.24004410,0.21602988, max sliding error=5.55e-17
+E05AQ PASS PairB, 4 nodes x 10 frames, reverse t=6, p(4,8)=501.209734,300.600910, mu(4,8)=0.14009678,0.12404807, max sliding error=1.89e-12
+E05AQ PASS 60 reactions, max difference 0
+E05AQ PASS displacement, 32 nodes x 10 frames, max difference 0
+E05AQ PASS multiplier, 32 nodes x 10 frames, max difference 0

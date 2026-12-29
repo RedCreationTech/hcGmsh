@@ -161,6 +161,7 @@
 | A155 | P1 [接触属性中的切向行为](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEGSARefMap/simagsa-c-cntpreprocesslap.htm) | 从力学菜单设置罚函数和摩擦系数，核对两级取消及滑移。 | [E05AN](p0-e05an/verification.md) 两组常系数实算通过，HC 共用法向和切向约束实施方法。共享命名属性、变系数和双端待验 |
 | A156 | P1 [面到面接触的属性选择与新建](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itnhelpsurftosurfstd.htm) | 新建、选择及复用属性。编辑选项，检查两处引用和求解输入。 | [E05AO](p0-e05ao/verification.md) 两对共享常系数及往复滑移实算通过。热电、法向属性、共享面、跨步和双端待验 |
 | A157 | P1 [摩擦系数对接触压力的依赖](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm) | 切向行为中勾选压力相关数据，输入摩擦系数及压力，验证局部滑动极限。 | [E05AP](p0-e05ap/verification.md) HC 拉格朗日乘子法两对三点插值实算通过。压力相关罚函数、其他依赖和双端待验 |
+| A158 | P1 [表面与表面接触](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-m-ItnHelpSurftosurf-sb.htm) | 先选主面再选从面，第二对选择同一主面及另一从面，编辑时交换并恢复。 | [E05AQ](p0-e05aq/verification.md) 分片主面与独立从面实算。连续主面、共享从面及双端待验 |
 
 ## 后续核验范围
 

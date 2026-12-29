@@ -296,7 +296,8 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
                         MooseInputGenerator::Output &out) {
   QString previous = "file";
   int serial = 0;
-  QSet<QString> used;
+  QMap<QString, QString> mainBlocks;
+  QSet<QString> secondarySides;
   for (const auto *pair : items) {
     const auto &p = pair->params;
     if (p.value("formulation") != "mortar")
@@ -319,14 +320,24 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
     const QString prefix = QString("gmp_mortar_%1_").arg(++serial);
     for (const auto &name : {"primary", "secondary"}) {
       const auto side = p.value(name).toString().trimmed();
-      if (side.isEmpty() || used.contains(side) ||
-          side.contains(QRegularExpression(R"([\s'\[\]#])"))) {
-        out.errors << pair->name + " · 拉格朗日摩擦需为每对接触指定独立主从面";
+      const bool main = QString(name) == "primary";
+      if (side.isEmpty() || side.contains(QRegularExpression(R"([\s'\[\]#])"))) {
+        out.errors << pair->name + " · 请选择单个有效的主面和从面";
         return;
       }
-      used.insert(side);
-      const QString block =
-          prefix + (QString(name) == "primary" ? "main" : "secondary");
+      // A main surface owns one lower-dimensional block. Multipliers and
+      // weighted velocities are defined independently on each secondary.
+      if (secondarySides.contains(side) || (!main && mainBlocks.contains(side))) {
+        out.errors << pair->name + " · 拉格朗日接触的从面须独立且不能兼作主面 · " + side;
+        return;
+      }
+      if (main && mainBlocks.contains(side))
+        continue;
+      const QString block = prefix + (main ? "main" : "secondary");
+      if (main)
+        mainBlocks.insert(side, block);
+      else
+        secondarySides.insert(side);
       out.mortar_contact +=
           QString("[Mesh/%1]\n  type = LowerDBlockFromSidesetGenerator\n"
                   "  input = %2\n  sidesets = %3\n  new_block_name = %1\n[]\n")
@@ -338,10 +349,11 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
                               .arg(prefix, mu);
     const QString common =
         QString("  primary_boundary = %1\n  secondary_boundary = %2\n"
-                "  primary_subdomain = %3main\n  secondary_subdomain = "
+                "  primary_subdomain = %4\n  secondary_subdomain = "
                 "%3secondary\n")
-            .arg(p.value("primary").toString(), p.value("secondary").toString(),
-                 prefix);
+            .arg(p.value("primary").toString().trimmed(),
+                 p.value("secondary").toString().trimmed(), prefix,
+                 mainBlocks.value(p.value("primary").toString().trimmed()));
     const QString disp =
         "  disp_x = disp_x\n  disp_y = disp_y\n  disp_z = disp_z\n";
     const QString components[] = {"n", "t1", "t2"};

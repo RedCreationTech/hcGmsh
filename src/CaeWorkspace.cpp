@@ -3762,11 +3762,19 @@ class CaeWorkspace : public QObject {
           if (other->text(0) == old)
             continue;
           const auto active = step_view::at(data(other), keys, sid);
-          if (active.value("type") == "Contact" &&
-              !active.value("_cae_disabled").toBool() &&
-              active.value("primary") == a->currentText() &&
-              active.value("secondary") == b->currentText()) {
+          if (active.value("type") != "Contact" ||
+              active.value("_cae_disabled").toBool())
+            continue;
+          const auto main = active.value("primary").toString();
+          const auto secondary = active.value("secondary").toString();
+          if (main == a->currentText() && secondary == b->currentText()) {
             notice("主从面与 " + other->text(0) + " 重复，请重新选择");
+            return;
+          }
+          if (behavior->mortar && (secondary == b->currentText() ||
+                                  main == b->currentText() ||
+                                  secondary == a->currentText())) {
+            notice("与 " + other->text(0) + " 冲突。拉格朗日接触可共用主面，从面须独立且不能兼作主面。");
             return;
           }
         }
@@ -3816,11 +3824,27 @@ class CaeWorkspace : public QObject {
     });
     button(actions, "取消", "caeCancel", [=] { manager(k, old); });
     auto stage = std::make_shared<int>(0);
+    auto pairHint = [=] {
+      const auto sid = stepId(step->currentText());
+      QStringList shared;
+      for (auto other : rows(k)) {
+        if (other->text(0) == old)
+          continue;
+        const auto active = step_view::at(data(other), keys, sid);
+        if (active.value("type") == "Contact" &&
+            !active.value("_cae_disabled").toBool() &&
+            active.value("primary") == a->currentText() &&
+            active.value("secondary") != b->currentText())
+          shared << other->text(0);
+      }
+      const auto pair = "当前主从面 · " + a->currentText() + " → " + b->currentText();
+      return shared.empty() ? pair : pair + " · 与 " + shared.join("、") + " 共用主面";
+    };
     if (!constraint)
       for (auto surface : {a, b})
         connect(surface, &QComboBox::currentTextChanged, box, [=] {
           if (*stage == 3 && !general())
-            notice("当前主从面 · " + a->currentText() + " → " + b->currentText());
+            notice(pairHint());
         });
     auto display = [=](int i) {
       *stage = i;
@@ -3871,6 +3895,7 @@ class CaeWorkspace : public QObject {
           picking = nullptr;
           notice(general() ? "通用接触仅保存定义，当前求解映射不支持，提交前请"
                              "抑制或删除。"
+                 : !constraint ? pairHint()
                  : embedded()
                      ? "内嵌区域仅保存定义。当前求解器不支持，提交前需抑制或删除。"
                      : "主面为红色，从面为品红色。提交前按应用档案校验。");
