@@ -50,7 +50,9 @@ python3 -B tools/verify_cae_narration.py
 | 06 | [BV1JD2PzmEYE](https://www.bilibili.com/video/BV1JD2PzmEYE/) | 作业恢复、时程与场结果、多视口 |
 | 07 | [BV16i2Tz9Ewh](https://www.bilibili.com/video/BV16i2Tz9Ewh/) | 文件交换、调度、MCP 建模、复合壳 |
 
-历史单稿 E02K 保持原样，去重时计入历史回执。后续草图视频追加到 02 主稿。专题 05 的首批追加示例为原有 41 P，新增 E05AP～E05BE 共 16 个文件，预期追加为 P42～P57。实际进度以创作中心和系列回查为准。
+[E02K 大批量草图自动约束](https://www.bilibili.com/video/BV1Cp2NzREo8/?p=11) 已并入专题 02 的 P11。原 P1～P10 的 CID 和顺序保持不变。确认 P11 公开可播放后，已按用户要求删除单稿 `BV1M72NzFEMP`。保留本地成片与退役回执，视频清单指向主稿 P11。后续草图视频从主稿最新末尾继续追加。
+
+专题 05 的首批追加示例为原有 41 P，新增 E05AP～E05BE 共 16 个文件，预期追加为 P42～P57。实际进度以创作中心和系列回查为准。
 
 ### 视频范围
 

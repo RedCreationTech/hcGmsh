@@ -45,6 +45,26 @@ class QueueTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     films.inventory()
 
+    def test_merged_sketch_redirect(self):
+        with TemporaryDirectory() as tmp, patch.object(films, 'HOME', Path(tmp)):
+            bv = films.PRIMARY['02']
+            parts = [dict(sha256=str(i), title=f'草图 {i}', file=f'{i}.mp4', desc='草图')
+                     for i in range(1, 13)]
+            parts[10]['title'] = 'E02K 大批量草图自动约束'
+            retired = films.HOME / 'retired'
+            retired.mkdir()
+            films.save(retired / 'BV1M72NzFEMP.json', dict(parts=[parts[10]], moved_to=bv, part=11))
+            films.save(films.HOME / (bv + '.json'), dict(bvid=bv, status='已公开并收录',
+                       meta=films.metadata('02', parts[:11]), parts=parts[:11]))
+            groups = {'02': parts}
+            self.assertEqual(list(films.plan(groups, ['02'])), [('02', parts[11:])])
+            self.assertEqual(films.primary('02')['parts'][-1], parts[10])
+            films.write_index(groups)
+            index = (films.HOME / '视频清单.csv').read_text(encoding='utf-8-sig')
+            row, = [line for line in index.splitlines() if 'E02K' in line]
+            self.assertIn(f'已公开并收录,https://www.bilibili.com/video/{bv}?p=11,', row)
+            self.assertNotIn('BV1M72NzFEMP', index)
+
     def test_receipt_and_increment(self):
         with TemporaryDirectory() as tmp, patch.object(films, 'HOME', Path(tmp)):
             first = dict(sha256='v1', file='a.mp4', title='E02 草图', desc='画圆')

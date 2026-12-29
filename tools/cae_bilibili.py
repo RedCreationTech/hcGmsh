@@ -23,7 +23,7 @@ TOPICS = {
     '06': ('计算结果怎么查？多视口、时程曲线与断点恢复', '从两组计算结果的时间对齐开始，演示筛选、探查、材料方向与壳截面结果。最后检查中断后恢复和多份历史输出。'),
     '07': ('文件交换、脚本调度、MCP 建模与复合壳', '从文件读写和任务队列开始，转到多视口、MCP 草图和扫掠建模，最后演示壳面拾取、厚度分布与铺层方向。'),
 }
-# Primary uploads only. The separate historical E02K receipt still deduplicates.
+# Only append to these primary uploads. E02K is now P11 of topic 02.
 PRIMARY = {
     '01': 'BV1T72NzFE2L', '02': 'BV1Cp2NzREo8', '03': 'BV1Zv2Nz2EiW',
     '04': 'BV1df2Pz3Eh3', '05': 'BV1U52NzcE1M', '06': 'BV1JD2PzmEYE',
