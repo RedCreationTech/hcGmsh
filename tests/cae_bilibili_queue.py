@@ -59,6 +59,51 @@ class QueueTests(unittest.TestCase):
             csv = (films.HOME / '视频清单.csv').read_text()
             self.assertIn('BVtest?p=1', csv)
             self.assertEqual(csv.count('待上传'), 1)
+            # E02K was published independently. Only append to the designated main BV.
+            bv = films.PRIMARY['02']
+            old_meta = films.metadata('02', [first])
+            upload = dict(cid=10, filename='first')
+            base = dict(bvid=bv, aid=11, uid=12, verified=True, status='已公开并收录',
+                        parts=[first], uploaded=[upload], meta=old_meta)
+            films.save(films.HOME / 'BVtest.json', dict(parts=[first], bvid='BVtest',
+                       meta=meta, status='审核中'))
+            films.save(films.HOME / (bv + '.json'), base)
+            self.assertEqual(films.primary('02'), base)
+            original = dict(upload, title=first['title'], desc='线上说明')
+            config = dict(archive=dict(old_meta, mid=12, bvid=bv, aid=11, state=0,
+                                       cover='原封面'), videos=[original])
+            added = [dict(cid=20, title=new['title'], filename='second', desc=new['desc'])]
+            payload = films.append_payload(base, config, added)
+            self.assertEqual(payload['videos'], [original] + added)
+            self.assertEqual(payload['cover'], '原封面')
+            self.assertTrue(payload['title'].endswith('（2P）'))
+            self.assertTrue(old_meta['title'].endswith('（1P）'))
+            receipt = films.merged_receipt(base, dict(parts=[new], uploaded=added, bvid=bv))
+            self.assertEqual(receipt['parts'], [first, new])
+            self.assertEqual(receipt['uploaded'][0], upload)
+            self.assertFalse(receipt['verified'])
+            with self.assertRaises(ValueError):
+                films.append_payload(base, dict(config, videos=[dict(original, cid=30)]), added)
+            with self.assertRaisesRegex(ValueError, '可见性'):
+                hidden = dict(config, archive=dict(config['archive'], is_space_hidden=1))
+                films.append_payload(base, hidden, added)
+            with self.assertRaises(ValueError):
+                films.append_payload(dict(base, verified=False), config, added)
+            with self.assertRaises(ValueError):
+                films.append_payload(base, config, [dict(added[0], cid=10)])
+            retired = films.HOME / 'retired'
+            retired.mkdir()
+            old = dict(first, sha256='retired')
+            films.save(retired / 'BVold.json', dict(parts=[old]))
+            self.assertEqual(films.pending({'02': [old, first, new, new]})['02'], [new])
+            state = films.HOME / '02.json'
+            films.save(state, dict(parts=[new], uploaded=[], submitting=True))
+            with self.assertRaisesRegex(ValueError, '创作中心'):
+                list(films.plan(groups, ['02']))
+            films.save(state, dict(parts=[new], uploaded=[]))
+            changed = {'02': [dict(new, sha256='v3')]}
+            with self.assertRaisesRegex(ValueError, '已变化'):
+                list(films.plan(changed, ['02']))
 
 
 if __name__ == '__main__':

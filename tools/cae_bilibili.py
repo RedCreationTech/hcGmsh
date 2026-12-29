@@ -23,6 +23,12 @@ TOPICS = {
     '06': ('计算结果怎么查？多视口、时程曲线与断点恢复', '从两组计算结果的时间对齐开始，演示筛选、探查、材料方向与壳截面结果。最后检查中断后恢复和多份历史输出。'),
     '07': ('文件交换、脚本调度、MCP 建模与复合壳', '从文件读写和任务队列开始，转到多视口、MCP 草图和扫掠建模，最后演示壳面拾取、厚度分布与铺层方向。'),
 }
+# Primary uploads only. The separate historical E02K receipt still deduplicates.
+PRIMARY = {
+    '01': 'BV1T72NzFE2L', '02': 'BV1Cp2NzREo8', '03': 'BV1Zv2Nz2EiW',
+    '04': 'BV1df2Pz3Eh3', '05': 'BV1U52NzcE1M', '06': 'BV1JD2PzmEYE',
+    '07': 'BV16i2Tz9Ewh',
+}
 SUPPLEMENTS = [
     ('p0-r26/cae-ui-tour.mp4', '03 文件交换与宏回放', '演示 STEP、IGS、INP 文件交换、宏回放和队列切换。'),
     ('p0-r26/results.mp4', '04 多视口结果联动', '切换计算结果，核对双视口联动、场帧和曲线。'),
@@ -117,26 +123,132 @@ def metadata(key, parts, incremental=False):
     return meta
 
 
+def retired_hashes():
+    return {p['sha256'] for f in (HOME / 'retired').glob('BV*.json')
+            for p in json.loads(f.read_text())['parts']}
+
+
 def pending(groups):
     done = {part['sha256'] for post in receipts() for part in post['parts']}
-    return {k: [p for p in rows if p['sha256'] not in done] for k, rows in groups.items()}
+    done.update(retired_hashes())
+    queue = {key: [] for key in groups}
+    for key, rows in groups.items():
+        for row in rows:
+            if row['sha256'] not in done:
+                queue[key].append(row)
+                done.add(row['sha256'])
+    return queue
 
 
-async def submit(key, parts, uid, cred, groups):
+def plan(groups, keys):
+    queue = pending(groups)
+    for key in keys:
+        rows = queue[key]
+        state = HOME / (key + '.json')
+        if state.exists():
+            saved = json.loads(state.read_text())
+            if saved.get('submitting') or saved.get('bvid'):
+                raise ValueError('请先到创作中心核对未完成的投稿 ' + key)
+            chosen = saved['parts']
+            if not chosen or any(p not in rows for p in chosen):
+                raise ValueError('在传文件已变化，请核对 ' + key)
+            rows = chosen
+        if rows:
+            yield key, rows
+
+
+def primary(key):
+    bv = PRIMARY.get(key)
+    matches = [r for r in receipts() if r['meta']['title'].startswith(f'{SERIES} {key}｜')]
+    if bv:
+        matches = [r for r in matches if r['bvid'] == bv]
+    if len(matches) == 1:
+        return matches[0]
+    if bv or matches:
+        raise ValueError('专题主稿回执缺失或不唯一，禁止另投 ' + key)
+    return None
+
+
+async def edit_config(bvid, cred):
+    from bilibili_api import video_uploader as api
+    # VideoEditor.start rebuilds only the old pages. Use its read-only preload
+    # and final submit separately so the original CIDs can be kept verbatim.
+    editor = api.VideoEditor(bvid, {}, credential=cred)
+    await editor._fetch_configs()
+    return editor._VideoEditor__old_configs
+
+
+def verify_original(base, config):
+    archive = config['archive']
+    videos = config['videos']
+    old = base['parts']
+    if (not base.get('verified') or archive['state'] != 0 or
+            any(archive[k] != base[k] for k in ('aid', 'bvid')) or
+            int(archive['mid']) != base['uid'] or not old or
+            len(videos) != len(old) or len(base['uploaded']) != len(old)):
+        raise ValueError('原稿不可编辑或身份、分段数量有变化，请核对 ' + base['bvid'])
+    for v, part, saved in zip(videos, old, base['uploaded']):
+        if (v['title'] != part['title'] or int(v['cid']) != int(saved['cid'])
+                or v['filename'] != saved['filename']):
+            raise ValueError('原稿分段内容或顺序已变化，请核对 ' + base['bvid'])
+    meta = dict(base['meta'])
+    for k in ('title', 'desc', 'tag', 'tid', 'copyright', 'no_reprint', 'interactive', 'neutral_mark'):
+        if meta.get(k) != archive.get(k):
+            raise ValueError('原稿设置已变化，请核对 ' + k)
+    if (archive.get('is_only_self') or archive.get('is_space_hidden') or
+            archive.get('no_public')):
+        raise ValueError('原稿可见性有变化，请核对 ' + base['bvid'])
+    if not archive['cover']:
+        raise ValueError('缺少原封面')
+
+
+def append_payload(base, config, added):
+    verify_original(base, config)
+    if not added:
+        raise ValueError('缺少新分段')
+    archive = config['archive']
+    videos = config['videos']
+    meta = dict(base['meta'])
+    pages = [{k: v[k] for k in ('title', 'desc', 'filename', 'cid')} for v in videos]
+    pages.extend(added)
+    if len(set(int(v['cid']) for v in pages)) != len(pages):
+        raise ValueError('分段编号重复')
+    meta['title'] = re.sub(r'（[0-9]+P）$', f'（{len(pages)}P）', meta['title'])
+    if len(meta['title']) > 80:
+        raise ValueError('追加后标题过长')
+    return dict(meta, videos=pages, cover=archive['cover'], new_web_edit=1)
+
+
+def merged_receipt(base, post):
+    if not base:
+        return post
+    return dict(post, parts=base['parts'] + post['parts'],
+                uploaded=base['uploaded'] + post['uploaded'], verified=False)
+
+
+async def submit(key, parts, uid, cred, groups, base):
     from bilibili_api import video_uploader as api
 
+    if base:
+        if base['uid'] != uid:
+            raise ValueError('账号与原稿回执不一致')
+        original = await edit_config(base['bvid'], cred)
+        # Validate the entire prefix before transferring anything.
+        verify_original(base, original)
     incremental = parts != groups[key]
-    meta = metadata(key, parts, incremental)
+    meta = dict(base['meta']) if base else metadata(key, parts, incremental)
     cover = HOME / 'covers' / (key + '.png')
-    if not cover.exists() or incremental:
+    if not cover.exists() or (incremental and not base):
         cover.parent.mkdir(exist_ok=True)
         subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(ROOT / parts[0]['file']),
                         '-frames:v', '1', '-vf', 'scale=1146:716', str(cover)], check=True)
     pages = [api.VideoUploaderPage(str(ROOT / p['file']), p['title'], p['desc']) for p in parts]
     state = HOME / (key + '.json')
-    post = dict(uid=uid, meta=meta, parts=parts)
+    post = dict(uid=uid, meta=meta, parts=parts, target=base['bvid'] if base else None)
     if state.exists():
         old = json.loads(state.read_text())
+        if old.get('target', post['target']) != post['target']:
+            raise ValueError('续传的目标稿件已变化')
         if old['parts'] != parts or old['uid'] != uid or old.get('submitting'):
             raise ValueError('请先到创作中心核对未完成的投稿 ' + key)
         if old['meta'] != meta and old['uploaded']:
@@ -177,9 +289,25 @@ async def submit(key, parts, uid, cred, groups):
             print(key, i + 1, '/', len(parts), page.title, flush=True)
             return data
 
+        async def _upload_cover(self):
+            if base:
+                return original['archive']['cover']
+            return await super()._upload_cover()
+
         async def _submit(self, videos, cover_url=''):
+            if base:
+                current = await edit_config(base['bvid'], cred)
+                if current['archive']['cover'] != original['archive']['cover']:
+                    raise ValueError('上传期间封面已变化，请核对原稿')
+                payload = append_payload(base, current, videos)
+                post['meta'] = dict(base['meta'], title=payload['title'])
             post['submitting'] = True
             save(state, post)
+            if base:
+                # The editor adds credentials to payload. Never persist that object.
+                editor = api.VideoEditor(base['bvid'], payload, credential=cred)
+                await editor._submit()
+                return dict(aid=base['aid'], bvid=base['bvid'])
             return await super()._submit(videos, cover_url)
 
     result = await Uploader(pages, meta, cred, str(cover)).start()
@@ -187,9 +315,13 @@ async def submit(key, parts, uid, cred, groups):
         raise ValueError('没有获取到 BV 号，请核对创作中心')
     post.update(bvid=result['bvid'], aid=result['aid'], status='已投稿，待核对审核及系列收录')
     del post['submitting']
-    save(state, post)
-    state.rename(HOME / (result['bvid'] + '.json'))
-    print('已投稿', result['bvid'], flush=True)
+    save(HOME / (result['bvid'] + '.json'), merged_receipt(base, post))
+    state.unlink()
+    if base:
+        print("已提交追加，待回查", result['bvid'], len(base['parts']) + 1,
+              "至", len(base['parts']) + len(parts), flush=True)
+    else:
+        print("已投稿", result['bvid'], flush=True)
 
 
 def receipts():
@@ -197,7 +329,7 @@ def receipts():
 
 
 def write_index(groups):
-    published = {}
+    published = {digest: ('已退役，仅本地保留', '') for digest in retired_hashes()}
     for post in receipts():
         for i, part in enumerate(post['parts'], 1):
             published[part['sha256']] = (post['status'], f"https://www.bilibili.com/video/{post['bvid']}?p={i}")
@@ -234,8 +366,6 @@ async def review(args, cred):
     for post in receipts():
         if post['uid'] != args.uid:
             raise ValueError('本地回执属于其他账号')
-        if args.sync and post.get('verified') and post['aid'] in visible:
-            continue
         vid = video.Video(bvid=post['bvid'], credential=cred)
         details = await creative_center.get_archive_parts(vid)
         parts = details.get('part_list') or []
@@ -256,20 +386,23 @@ async def sync(args, groups, cred):
     await review(args, cred)
     write_index(groups)
     if args.check:
+        for k, rows in plan(groups, groups):
+            base = primary(k)
+            if base and base.get('verified'):
+                current = await edit_config(base['bvid'], cred)
+                verify_original(base, current)
+                print(k, base['bvid'], '已核对原稿，待追加', len(rows))
         return
     keys = [args.submit] if args.submit else list(TOPICS)
-    for k in keys:
-        rows = pending(groups)[k]
-        if not rows:
+    for k, rows in plan(groups, keys):
+        base = primary(k)
+        if base and not base.get('verified'):
+            print(k, base['bvid'], '原稿未通过回查，保留待追加文件', flush=True)
             continue
-        state = HOME / (k + '.json')
-        if state.exists():
-            # Finish exactly the previously staged parts even when new volumes were added.
-            chosen = json.loads(state.read_text())['parts']
-            if any(p not in rows for p in chosen):
-                raise ValueError('在传文件已变化，请核对 ' + k)
-            rows = chosen
-        await submit(k, rows, args.uid, cred, groups)
+        if not base and args.submit != k:
+            print(k, '首次建稿前须确认线上没有对应专题', flush=True)
+            continue
+        await submit(k, rows, args.uid, cred, groups, base)
         write_index(groups)
         if args.sync:
             await asyncio.sleep(70)
@@ -289,7 +422,12 @@ def main():
     groups = prepare()
     queue = pending(groups)
     for k, rows in queue.items():
-        print(k, TOPICS[k][0], '待投稿', len(rows), '/', len(groups[k]))
+        target = primary(k) if rows else None
+        if target:
+            first = len(target['parts']) + 1
+            print(k, TOPICS[k][0], '待追加', target['bvid'], f'P{first}～P{first+len(rows)-1}')
+        else:
+            print(k, TOPICS[k][0], '待投稿', len(rows), '/', len(groups[k]))
     try:
         if args.submit or args.sync or args.check:
             if not args.uid or not args.series:
