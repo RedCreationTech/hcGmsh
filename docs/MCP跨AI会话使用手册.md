@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05BA · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05BB · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -651,6 +651,13 @@ contact_property_name 展开的是创建步引用。后续引用需按分析步�
 > 请在本轮 Balance.gmp.yaml 上只用 cae_session_get、cae_model_read。读取 Steps、Interactions 和 InteractionProperties。确认 Push 启用连续求解和按步切换，Reverse 的 _cae_force_ramp 为真。PairA 在 Push 引用 0.2，Reverse 通过 _cae_updates 引用 0.08，不应重复记录主从面。请算出四个一秒增量的目标系数，并注明尚需场值检验。
 
 [第 24 步](p0-e05ba/index.html#E05BA-24) · [复测](p0-e05ba/verification.md)。History 工程仍为瞬时变化。模型里读到的是目标值，实算结果必须另查场值和反力。
+
+**核对压力表目标（E05BB）**
+
+> 在本轮 Balance.gmp.yaml 中只用 cae_session_get 和 cae_model_read。按标识关联 PairA 的 Reverse 修改记录与 Glide。检查 friction_pressures 和 friction_coefficients 分别为 0、1000、2000 和 0.04、0.08、0.12，不能同时存在 friction_coefficient。确认 Release 没有覆盖，Reverse 开启 _cae_force_ramp，列出各步时间范围。
+
+[第 31 步](p0-e05bb/index.html#E05BB-31) · [复测](p0-e05bb/verification.md)。MCP 回读的目标表需结合逐点压力和分析时间求值。
+
 
 
 

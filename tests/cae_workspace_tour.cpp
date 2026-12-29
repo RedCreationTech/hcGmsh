@@ -216,7 +216,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "manual_pairs",
                               "step_pairs",
                               "friction_steps",
-                              "friction_ramp"}[scenario],
+                              "friction_ramp",
+                              "pressure_ramp"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -248,7 +249,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 144   ? "E05BA"
+      qInfo().noquote() << (scenario == 145   ? "E05BB"
+                            : scenario == 144 ? "E05BA"
                             : scenario == 143 ? "E05AZ"
                          : scenario == 142   ? "E05AY"
                             : scenario == 141 ? "E05AX"
@@ -487,7 +489,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool bulkPairs = scenario == 137;
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
-  const bool frictionRamp = scenario == 144;
+  const bool pressureRamp = scenario == 145;
+  const bool frictionRamp = scenario == 144 || pressureRamp;
   const bool frictionSteps = scenario == 143 || frictionRamp;
   const bool stepPairs = scenario == 142 || frictionSteps;
   const bool mergePairs = scenario == 139 || stepPairs;
@@ -20813,7 +20816,7 @@ $EndElements
             p["end_time"] = frictionSlide ? "9" : "4";
           if (stepPairs) {
             for (QString step : {"Push", "Reverse", "Release"}) {
-              p["end_time"] = step == "Release" ? "1" : "4";
+              p["end_time"] = step == "Release" ? (pressureRamp ? "2" : "1") : "4";
               p["_cae_join"] = step == "Push";
               add(k, step, p);
             }
@@ -20875,14 +20878,16 @@ $EndElements
       if (frictionSlide) {
         add("Functions", "Travel",
             {{"type", "PiecewiseLinear"},
-             {"x", pressureFriction ? "0 1 4 5 6 7 8 9" : "0 1 8 9"},
-             {"y", pressureFriction
+             {"x", pressureRamp ? "0 1 4 5 6 7 8 9 10" : pressureFriction ? "0 1 4 5 6 7 8 9" : "0 1 8 9"},
+             {"y", pressureRamp ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 -0.00325 0"
+                   : pressureFriction
                        ? "0 -0.004 -0.004 -0.004 -0.0036 -0.0036 -0.0036 0"
                        : "0 -0.004 -0.004 0"}});
         add("Functions", "Slide",
             {{"type", "PiecewiseLinear"},
-             {"x", "0 1 2 3 4 5 6 7 8 9"},
-             {"y", pressureFriction ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 "
+             {"x", pressureRamp ? "0 1 2 3 4 5 6 7 8 9 10" : "0 1 2 3 4 5 6 7 8 9"},
+             {"y", pressureRamp ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 -0.0008 -0.003 -0.005 -0.001"
+                   : pressureFriction ? "0 0 0.00015 0.00045 0.004 0.0038 0.003 "
                                       "-0.0008 -0.003 -0.001"
                    : sharedContact
                        ? "0 0 0.00015 0.0006 0.003 0.0028 0.002 "
@@ -20988,6 +20993,26 @@ $EndElements
             }
           check(false, "candidate context menu " + name);
         };
+        auto frictionGrid = [&] {
+          return qobject_cast<QTableWidget *>(get("caeFrictionTable"));
+        };
+        auto pressureMenu = [&](int r, int c, const QString &label) {
+          auto grid = frictionGrid();
+          const auto index = grid->model()->index(r, c);
+          grid->scrollTo(index);
+          grid->setCurrentCell(r, c);
+          auto pos = grid->visualRect(index).center();
+          QContextMenuEvent e(QContextMenuEvent::Mouse, pos, grid->viewport()->mapToGlobal(pos));
+          QApplication::sendEvent(grid->viewport(), &e);
+          wait(850);
+          auto menu = qobject_cast<QMenu *>(get("materialTableMenu"));
+          for (auto action : menu->actions())
+            if (action->text() == label) {
+              click(menu, menu->actionGeometry(action).center());
+              return;
+            }
+          check(false, "pressure menu " + label);
+        };
         const QString baseFaces = anglePairs ? "BaseA BaseB Bridge" : "Base";
         if (frictionRamp) {
           auto toggle = [&](QString key) {
@@ -21005,6 +21030,64 @@ $EndElements
           auto linear = [&] {
             return qobject_cast<QRadioButton *>(get("caeStepRamp"))->isChecked();
           };
+          if (pressureRamp) {
+            mark("编辑 Glide，勾选接触压力相关数据");
+            button("caeInteractionProperties");
+            cell(1, 0);
+            check(text(1, 0) == "Glide", "table target");
+            button("caeEdit");
+            toggle("caePressureDependent");
+            auto g = frictionGrid();
+            check(g->rowCount() == 2 && g->isVisible(), "pressure table");
+            wait(850);
+            mark("右键从文件读取，检查两列数据的起始位置");
+            pressureMenu(0, 1, "从文件读取…");
+            input("asciiPath", src + "pressure-ramp.csv");
+            auto col = qobject_cast<QSpinBox *>(get("asciiColumn"));
+            check(col->value() == 2, "pressure import start");
+            button("asciiOk");
+            check(qobject_cast<QLabel *>(get("asciiError"))->text().contains("超出") &&
+                      !g->item(0, 1) && g->rowCount() == 2, "atomic pressure import");
+            wait(1150);
+            mark("改从第一列读入三行摩擦系数和接触压力");
+            col->stepDown();
+            button("asciiOk");
+            check(g->rowCount() == 3 && g->item(2, 0)->text() == "0.12" &&
+                      g->item(2, 1)->text() == "2000", "pressure import");
+            wait(1100);
+            mark("在中间插入空行，确认错误指向缺失的单元格");
+            pressureMenu(1, 0, "在上方插入行");
+            check(g->rowCount() == 4, "insert before");
+            button("caePropertyOK");
+            check(g->currentRow() == 1 && g->currentColumn() == 0 &&
+                      qobject_cast<QLabel *>(get("caePropertyMessage"))->text().contains("第 2 行"),
+                  "missing coefficient");
+            wait(1000);
+            mark("删除空行，在末格按回车追加一行");
+            pressureMenu(1, 0, "删除行");
+            check(g->rowCount() == 3 && g->item(1, 1)->text() == "1000", "delete inserted row");
+            g->setCurrentCell(2, 1);
+            QKeyEvent next(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(g, &next);
+            check(g->rowCount() == 4 && g->currentRow() == 3, "append on Enter");
+            wait(920);
+            toggle("caePressureDependent");
+            check(qobject_cast<QLineEdit *>(get("caeFriction"))->text() == "0.08", "constant draft");
+            toggle("caePressureDependent");
+            check(g->item(0, 0)->text() == "0.04", "first point preserved");
+            button("caePropertyOK");
+            mark("重开检查三行有效数据，删除后取消");
+            button("caeEdit");
+            check(frictionGrid()->rowCount() == 3, "exclude trailing blank");
+            pressureMenu(0, 0, "删除行");
+            button("caePropertyCancel");
+            button("caeEdit");
+            check(frictionGrid()->rowCount() == 3 &&
+                      frictionGrid()->item(0, 0)->text() == "0.04", "cancel row delete");
+            wait(1150);
+            button("caePropertyCancel");
+            button("caeClose");
+          }
           mark("核对 Push 创建的 Steel 与合并从面");
           button("caeInteractions");
           cell(0, 3);
@@ -22378,17 +22461,15 @@ $EndElements
             mark("勾选使用接触压力相关数据");
             auto toggle = get("caePressureDependent");
             click(toggle, {9, toggle->height() / 2});
-            auto grid = [&] {
-              return qobject_cast<QTableWidget *>(get("caeFrictionTable"));
-            };
+            auto grid = frictionGrid;
             auto cell = [&](int r, int c) {
-              auto edit = qobject_cast<QLineEdit *>(grid()->cellWidget(r, c));
-              check(edit && edit->isVisible(), "pressure grid");
-              return edit;
+              auto current = grid()->item(r, c);
+              check(current && grid()->isVisible(), "pressure grid");
+              return current;
             };
             auto put = [&](int r, int c, QString text) {
-              cell(r, c)->setFocus();
-              cell(r, c)->setText(text);
+              grid()->setCurrentCell(r, c);
+              grid()->setItem(r, c, new QTableWidgetItem(text));
               wait(330);
             };
             check(!grid()->isColumnHidden(1) &&
@@ -22409,7 +22490,7 @@ $EndElements
             wait(1600);
             mark("改为 1000，添加压力 2000 的第三行");
             put(1, 1, "1000");
-            button("caeAddFrictionRow");
+            pressureMenu(1, 1, "在下方插入行");
             put(2, 0, "0.3");
             put(2, 1, "2000");
             check(!qobject_cast<QLabel *>(get("caePropertyMessage"))->text().contains("严格递增"),"clear stale pressure error");
@@ -22420,7 +22501,7 @@ $EndElements
             mark("试删第三行，取消后重开检查原表");
             button("caeEdit");
             grid()->setCurrentCell(2, 0);
-            button("caeRemoveFrictionRow");
+            pressureMenu(2, 0, "删除行");
             check(grid()->rowCount() == 2, "remove pressure point");
             wait(1000);
             button("caePropertyCancel");
@@ -22507,7 +22588,8 @@ $EndElements
         auto deck = preview_input();
         if (mergePairs) {
           if (stepPairs) {
-            check(deck.text.contains("end_time = 9") && deck.text.contains("num_steps = 30"),
+            check(deck.text.contains(pressureRamp ? "end_time = 10" : "end_time = 9") &&
+                      deck.text.contains("num_steps = 30"),
                   "joined periods " + deck.errors.join(",") + deck.text);
             cell(0,3);
           }
@@ -23339,7 +23421,8 @@ $EndElements
       input("caeName", "Balance");
       button("caeContinue");
       if (contactPairs) {
-        mark(frictionRamp ? "作业摘要核对从 0.2 线性变化至 0.08"
+        mark(pressureRamp ? "核对 Glide 的三行压力表和线性变化"
+             : frictionRamp ? "作业摘要核对从 0.2 线性变化至 0.08"
              : mergePairs ? "核对一个主面、合并从面和 Steel"
              : sharedMain ? "核对共用主面、独立从面和两处 Steel"
              : pressureFriction ? "作业摘要显示两组压力相关摩擦"
@@ -23348,7 +23431,8 @@ $EndElements
                               : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
         if (frictionSteps)
-          check(summary.contains("Reverse · Glide · μ = 0.08") &&
+          check(summary.contains(pressureRamp ? "Reverse · Glide · 压力相关 · 3 行"
+                                              : "Reverse · Glide · μ = 0.08") &&
                     summary.contains(frictionRamp ? "（线性变化）" : "（瞬时）"), summary);
         if (mergePairs)
           check(summary.count("Steel") == 1 &&
@@ -23433,13 +23517,14 @@ $EndElements
               "copy " + key + " " + job[key].toString());
       }
       if (contactPairs) {
-        mark(frictionSlide ? "查看九个增量及初始帧"
+        mark(pressureRamp ? "查看十个增量和初始帧"
+             : frictionSlide ? "查看九个增量及初始帧"
                            : "查看初始帧与四个加载、卸载增量");
         button("caeBack");
         button("caeResults");
         wait(950);
         check(qobject_cast<QComboBox *>(get("caeFrame"))->count() ==
-                  (frictionSlide ? 10 : 5),
+                  (pressureRamp ? 11 : frictionSlide ? 10 : 5),
               "contact frames");
         auto field = qobject_cast<QComboBox *>(get("caePrimaryField"));
         const QString pressureField =
@@ -23481,10 +23566,17 @@ $EndElements
           choose("caeCurve", "FixedA_reaction_x");
           select("caeFrame", 2);
           wait(1500);
-          for (int frame : {3, 4, 5, 6, 7, 8}) {
+          for (int frame : {3, 4, 5, 6, 7, 8, 9}) {
+            if (frame == 9 && !pressureRamp)
+              continue;
             if (!frictionSteps && (frame == 5 || frame == 6))
               continue;
-            mark(frictionRamp && frame == 5 ? "第五秒，左侧达到摩擦极限 0.17"
+            mark(pressureRamp && frame == 5 ? "第五秒，压力不同，左侧各点的极限不同"
+                 : pressureRamp && frame == 6 ? "第六秒，右侧达到压力相关摩擦极限"
+                 : pressureRamp && frame == 7 ? "第七秒，反向滑移时按当前压力插值"
+                 : pressureRamp && frame == 8 ? "第八秒，斜坡结束，完全采用压力表"
+                 : pressureRamp && frame == 9 ? "第九秒，继续减压，摩擦系数随压力变化"
+                 : frictionRamp && frame == 5 ? "第五秒，左侧达到摩擦极限 0.17"
                  : frictionRamp && frame == 6 ? "第六秒，右侧达到摩擦极限 0.14"
                  : frictionRamp && frame == 7 ? "第七秒，两侧反向滑移，极限为 0.11"
                  : frictionRamp && frame == 8 ? "第八秒，摩擦系数达到目标 0.08"
@@ -23501,18 +23593,21 @@ $EndElements
                  : frame == 7 ? "第七秒，FixedB 切向反力先反向"
                               : "第八秒，FixedA 切向反力也反向");
             if (frame >= 6)
-              choose("caeCurve", frame == 8 ? "FixedA_reaction_x" : "FixedB_reaction_x");
+              choose("caeCurve", frame >= 8 ? "FixedA_reaction_x" : "FixedB_reaction_x");
             select("caeFrame", frame);
             wait(1750);
             check(field->currentData() == "P:disp_" &&
                       component->currentIndex() == horizontal &&
                       viewer_->result_viewport_->primary_component() == 0 &&
-                      get("caeHistoryCurve")->property("samples").toInt() == 10,
+                      get("caeHistoryCurve")->property("samples").toInt() == (pressureRamp ? 11 : 10),
                   "friction histories");
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
             const double expected =
-                frictionRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
+                pressureRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
+                                : frame == 5 ? -320.986504 : frame == 6 ? 63.354899
+                                : frame == 7 ? 144.163668 : frame == 8 ? 48.525446 : 35.810323)
+                : frictionRamp ? (frame == 3 ? -298.252633 : frame == 4 ? -369.513183
                                 : frame == 5 ? -314.046799 : frame == 6 ? 70.122140
                                 : frame == 7 ? 142.451156 : 31.625184)
                 : frictionSteps && frame >= 5 ? (frame == 5 ? -186.815157
@@ -23540,10 +23635,10 @@ $EndElements
                                expected) < 1.e-4,
                   "contact frame reaction " + value);
           }
-          mark("第九秒，法向卸载后接触压力归零");
+          mark(pressureRamp ? "第十秒，卸载后接触压力归零" : "第九秒，法向卸载后接触压力归零");
           field->setCurrentIndex(pressure);
           field->activated(pressure);
-          select("caeFrame", 9);
+          select("caeFrame", pressureRamp ? 10 : 9);
           wait(1750);
           check(field->currentData() == pressureField, "unload pressure");
         } else {
@@ -23612,6 +23707,17 @@ $EndElements
               auto steps = native_model_rpc("cae_model_read", request)["objects"].toArray();
               check(steps.size() == 3 && steps[1].toObject()["params"].toObject()["_cae_force_ramp"]
                         .toVariant().toBool(), "MCP step default");
+              if (pressureRamp) {
+                request["kind"] = "InteractionProperties";
+                auto props = native_model_rpc("cae_model_read", request)["objects"].toArray();
+                auto law = props[1].toObject()["params"].toObject();
+                check(law["friction_pressures"] == "0 1000 2000" &&
+                          law["friction_coefficients"] == "0.04 0.08 0.12" &&
+                          !law.contains("friction_coefficient"), "MCP pressure table");
+                qInfo("E05BB PASS pressure table import, cancel, ramp, inherited pressure, 11 frames and MCP");
+                qInfo("cae_ui_e05_pressure_ramp PASS");
+                return;
+              }
               qInfo("E05BA PASS step default, cancel, reopen, two clocks, 10 frames, MCP");
               qInfo("cae_ui_e05_friction_ramp PASS");
               return;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ContactProperties.h"
+#include "MaterialDataTable.h"
 #include <QtWidgets>
 #include <cmath>
 
@@ -108,79 +109,41 @@ public:
     pressure->setObjectName("caePressureDependent");
     pressure->setChecked(!draft.pressures.empty());
     column->addWidget(pressure);
-    table = new QTableWidget(1, 1);
-    table->setObjectName("caeFrictionTable");
-    table->setHorizontalHeaderLabels({"摩擦系数"});
-    table->horizontalHeader()->setStretchLastSection(true);
-    table->verticalHeader()->setVisible(false);
+    // A constant and a pressure table are separate drafts. Switching the
+    // dependency off and on must not overwrite the first pressure point.
+    auto scalar = new QTableWidget(1, 1);
+    scalar->setHorizontalHeaderLabels({"摩擦系数"});
+    scalar->horizontalHeader()->setStretchLastSection(true);
+    scalar->verticalHeader()->setVisible(false);
     value = new QLineEdit(draft.coefficient);
     value->setObjectName("caeFriction");
     value->setAccessibleName("摩擦系数");
-    table->setCellWidget(0, 0, value);
-    table->setRowHeight(0, value->sizeHint().height() + 4);
-    table->setFixedHeight(table->rowHeight(0) +
-                          table->horizontalHeader()->sizeHint().height() +
-                          2 * table->frameWidth() + 2);
-    column->addWidget(table);
-    const int singleHeight = table->height();
-    auto actions = new QWidget;
-    auto buttons = new QHBoxLayout(actions);
-    buttons->setContentsMargins(0, 0, 0, 0);
-    auto insert = new QPushButton("添加行");
-    insert->setObjectName("caeAddFrictionRow");
-    auto erase = new QPushButton("删除行");
-    erase->setObjectName("caeRemoveFrictionRow");
-    for (auto b : {insert, erase}) {
-      b->setAutoDefault(false);
-      buttons->addWidget(b);
-    }
-    column->addWidget(actions);
-    table->setColumnCount(2);
+    scalar->setCellWidget(0, 0, value);
+    scalar->setRowHeight(0, value->sizeHint().height() + 4);
+    scalar->setFixedHeight(scalar->rowHeight(0) +
+                           scalar->horizontalHeader()->sizeHint().height() +
+                           2 * scalar->frameWidth() + 2);
+    column->addWidget(scalar);
+    table = new MaterialDataTable(2, nullptr);
+    table->setObjectName("caeFrictionTable");
     table->setHorizontalHeaderLabels({"摩擦系数", "接触压力"});
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->setRowCount(qMax(2, int(draft.pressures.size())));
+    for (int r = 0; r < draft.pressures.size(); ++r) {
+      table->setItem(r, 0, new QTableWidgetItem(draft.coefficients.value(r)));
+      table->setItem(r, 1, new QTableWidgetItem(draft.pressures[r]));
+    }
+    table->setFixedHeight(table->horizontalHeader()->sizeHint().height() +
+                          4 * table->verticalHeader()->defaultSectionSize() +
+                          2 * table->frameWidth());
+    column->addWidget(table);
     auto message = new QLabel;
-    const QString lmHint = "HC 求解使用当前接触压力计算摩擦系数。";
     auto clearTableError = [=] {
       if (formulation->currentIndex() == 3 && pressure->isChecked())
-        message->setText(lmHint);
+        message->setText("右键可插入、删除、粘贴或从文件读取。末格按 Enter 追加行。");
     };
-    auto populate = [=](int row, QString mu, QString p) {
-      if (row >= table->rowCount())
-        table->insertRow(row);
-      for (int c = 0; c < 2; ++c) {
-        if (!row && !c)
-          continue;
-        auto cell = new QLineEdit(c ? p : mu);
-        cell->setAccessibleName(QString("第 %1 行%2")
-                                    .arg(row + 1)
-                                    .arg(c ? "接触压力" : "摩擦系数"));
-        table->setCellWidget(row, c, cell);
-        connect(cell, &QLineEdit::textChanged, this, clearTableError);
-      }
-      table->setRowHeight(row, value->sizeHint().height() + 4);
-    };
-    for (int i = 0; i < qMax(2, int(draft.pressures.size())); ++i)
-      populate(i, draft.coefficients.value(i), draft.pressures.value(i));
-    connect(insert, &QPushButton::clicked, this, [=] {
-      const int row = table->rowCount();
-      populate(row, {}, {});
-      table->setCurrentCell(row, 0);
-      table->cellWidget(row, 0)->setFocus();
-    });
-    connect(erase, &QPushButton::clicked, this, [=] {
-      int row = table->currentRow();
-      if (row < 0)
-        row = table->rowCount() - 1;
-      if (!row) {
-        for (int c = 0; c < 2; ++c)
-          cell(0, c)->setText(cell(1, c)->text());
-        row = 1;
-      }
-      table->removeRow(row);
-      clearTableError();
-      if (table->rowCount() < 2)
-        populate(1, {}, {});
-    });
+    connect(table, &QTableWidget::cellChanged, this, clearTableError);
+    connect(table->model(), &QAbstractItemModel::rowsRemoved, this, clearTableError);
     auto hint = new QLabel;
     hint->setWordWrap(true);
     column->addWidget(hint);
@@ -209,13 +172,8 @@ public:
       pressure->setVisible(!general);
       pressure->setEnabled(lm);
       pressure->setToolTip("HC 求解支持拉格朗日乘子法的压力相关摩擦");
-      table->setColumnHidden(1, !tabular);
-      for (int r = 1; r < table->rowCount(); ++r)
-        table->setRowHidden(r, !tabular);
-      table->setFixedHeight(tabular ? singleHeight + 3 * table->rowHeight(0)
-                                    : singleHeight);
-      table->verticalHeader()->setVisible(tabular);
-      actions->setVisible(tabular);
+      scalar->setVisible(!tabular);
+      table->setVisible(tabular);
       message->setText(
           !group->isHidden()
               ? (general ? "通用接触仅保存定义。"
@@ -250,9 +208,9 @@ public:
       group->hide();
       formulation->setCurrentIndex(0);
       pressure->setChecked(false);
-      for (int i = 0; i < table->rowCount(); ++i)
-        for (int j = 0; j < 2; ++j)
-          cell(i, j)->clear();
+      value->clear();
+      table->clearContents();
+      table->setRowCount(2);
       refresh();
       mechanical->setFocus();
     });
@@ -261,12 +219,32 @@ public:
     connect(value, &QLineEdit::textChanged, this, refresh);
     connect(controls, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(controls, &QDialogButtonBox::accepted, this, [=] {
-      if (!behavior().valid()) {
-        if (behavior().mortar && pressure->isChecked()) {
-          message->setText("至少填写两行，摩擦系数和接触压力须为有限非负数，压"
-                           "力须严格递增。");
+      const auto law = behavior();
+      if (law.mortar && pressure->isChecked()) {
+        double previous = -1.;
+        for (int r = 0; r < law.pressures.size(); ++r) {
+          const auto error = [=](int col, QString reason) {
+            message->setText(QString("第 %1 行 · ").arg(r + 1) + reason);
+            table->setCurrentCell(r, col);
+            table->setFocus();
+          };
+          double mu, p;
+          if (!parseMaterialNumber(law.coefficients[r], mu) || mu < 0.)
+            return error(0, "摩擦系数须为有限非负数");
+          if (!parseMaterialNumber(law.pressures[r], p) || p < 0. || p <= previous)
+            return error(1, "接触压力须为有限非负数且严格递增");
+          previous = p;
+        }
+        if (law.pressures.size() < 2) {
+          message->setText("至少填写两行摩擦系数和接触压力。");
+          if (table->rowCount() < 2)
+            table->setRowCount(2);
+          table->setCurrentCell(law.pressures.size(), 0);
+          table->setFocus();
           return;
         }
+      }
+      if (!law.valid()) {
         message->setText("摩擦系数必须是有限的非负数");
         value->setFocus();
         value->selectAll();
@@ -285,9 +263,18 @@ public:
                               {},
                               {}};
     if (result.mortar && pressure->isChecked()) {
-      for (int r = 0; r < table->rowCount(); ++r) {
-        result.coefficients << cell(r, 0)->text().trimmed();
-        result.pressures << cell(r, 1)->text().trimmed();
+      auto entry = [&](int r, int c) {
+        const auto item = table->item(r, c);
+        return item ? item->text().trimmed().replace('D', 'E').replace('d', 'e') : QString();
+      };
+      // Enter on the last cell creates an empty next row. Interior gaps
+      // and half-filled rows remain visible to validation.
+      int count = table->rowCount();
+      while (count && entry(count - 1, 0).isEmpty() && entry(count - 1, 1).isEmpty())
+        --count;
+      for (int r = 0; r < count; ++r) {
+        result.coefficients << entry(r, 0);
+        result.pressures << entry(r, 1);
       }
     }
     return result;
@@ -295,9 +282,6 @@ public:
   bool penaltySelected() const { return formulation->currentIndex() == 1; }
 
 private:
-  QLineEdit *cell(int row, int column) const {
-    return qobject_cast<QLineEdit *>(table->cellWidget(row, column));
-  }
   QCheckBox *pressure;
   QTableWidget *table;
   QListWidget *options;

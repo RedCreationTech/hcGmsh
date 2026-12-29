@@ -5,9 +5,9 @@ import numpy as np
 from netCDF4 import Dataset, chartostring
 
 
-def read(folder):
+def read(folder, *, frames=10):
     history = np.genfromtxt(folder / "history.csv", names=True, delimiter=",")
-    times = np.arange(10)
+    times = np.arange(frames)
     np.testing.assert_array_equal(history["time"], times)
     with Dataset(folder / "field.e") as ds:
         ds.set_auto_mask(False)
@@ -219,6 +219,58 @@ def check_friction_ramp(folder, immediate):
         assert np.all(ratio[sticking] < limit[sticking] - .01)
         print(f"E05BA PASS {key}, four points at t={slip} reach {limit[slip]:.2f}, "
               f"Fx={reaction[slip, 0]:.6f}, t=7,8 reversed at 0.11 and 0.08")
+
+
+def check_pressure_ramp(folder, constant):
+    """E05BB uses the current multiplier for the moving target, including Release."""
+    history, fields, x, z = read(folder, frames=11)
+    baseline, before, ox, oz = read(constant)
+    np.testing.assert_array_equal(x, ox)
+    np.testing.assert_array_equal(z, oz)
+    assert fields.keys() == before.keys() and history.dtype.names == baseline.dtype.names
+
+    def close(actual, expected, tol=2e-6):
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=0, equal_nan=False)
+
+    for name, values in fields.items():
+        close(values[:5], before[name][:5], 1e-9 if name.startswith('disp_') else 2e-6)
+    for name in history.dtype.names:
+        close(history[name][:5], baseline[name][:5])
+    fixed, roof = np.isclose(z, 0), z > 2
+    assert fixed.sum() == roof.sum() == 8
+    residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
+    balance = residual[:, fixed | roof].sum(axis=1)
+    close(balance, 0)
+    fraction = np.interp(history["time"], [4, 8], [0., 1.])[:, None]
+    print(f"E05BB PASS 11 frames, t=0..4 match E05BA, maximum imbalance {abs(balance).max():.3g}")
+    for key, gap, side in [('A', .001, x < 2), ('B', .003, x > 2)]:
+        reaction = np.stack([history[f"Fixed{key}_reaction_{a}"] for a in "xyz"], axis=-1)
+        close(reaction, residual[:, fixed & side].sum(axis=1))
+        close(reaction[[0, 10]], 0)
+        nodes = np.isclose(z, 1 + gap)
+        assert nodes.sum() == 4
+        n, t1, t2 = (fields[f"gmp_mortar_1_{k}"][:, nodes] for k in ('n', 't1', 't2'))
+        for component in (n, t1, t2):
+            close(component[[0, 10]], 0)
+        assert np.all(n[1:10] > 0)
+        ratio = np.hypot(t1, t2) / np.where(n > 1e-6, n, 1)
+        target = np.interp(n, [0, 1000, 2000], [.04, .08, .12])
+        limit = .2 + (target - .2) * fraction
+        assert np.all(ratio <= limit + 2e-7)
+        close(ratio[[4, 7, 8, 9]], limit[[4, 7, 8, 9]], 2e-7)
+        assert np.all(t2[4] * t2[7:10] < 0)
+        if key == 'A':
+            sliding = n[5] < 2000
+            assert sliding.sum() == 2
+            close(ratio[5, sliding], limit[5, sliding], 2e-7)
+            assert np.all(ratio[5, ~sliding] < limit[5, ~sliding] - .001)
+            assert np.all(ratio[6] < limit[6] - .01)
+        else:
+            assert np.all(ratio[5] < limit[5] - .01)
+            close(ratio[6], limit[6], 2e-7)
+        assert np.all(ratio[9] < ratio[8] - .005)
+        print(f"E05BB PASS {key}, t=8 mu {ratio[8].min():.6f}..{ratio[8].max():.6f}, "
+              f"t=9 mu {ratio[9].min():.6f}..{ratio[9].max():.6f}, Fx(9)={reaction[9, 0]:.6f}")
 
 
 if __name__ == "__main__":

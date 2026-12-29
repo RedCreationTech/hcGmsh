@@ -282,6 +282,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 241 | [E05AY 复测](p0-e05ay/verification.md) · [含历史工程](p0-e05ay/History.gmp.yaml) · [00:00.00～02:14.35](p0-e05ay/index.html#E05AY-01) | 两端建立 Push、Reverse、Release。显示创建步列，将两对接触同时指定在 Push 创建。Reverse 改 Glide，Release 停用。比较不同启停与同步后合并的行为，记录首行名称、两个从面、反向步属性、停用和恢复。只在恢复 Steel 后核对九秒实算。 |
 | 242 | [E05AZ 复测](p0-e05az/verification.md) · [实算工程](p0-e05az/Balance.gmp.yaml) · [00:00.00～02:27.55](p0-e05az/index.html#E05AZ-01) | 在两端定义压力表 Steel 和常数 0.08 的 Glide，编辑 Reverse 单元格并更换属性，Release 传递。选择步首立即改变，核对第 4 秒仍用原表，第 5 秒起使用新极限，第 9 秒卸载。分别记录菜单路径、步状态及支座反力，区分求解器差异。 |
 | 243 | [E05BA 复测](p0-e05ba/verification.md) · [实算工程](p0-e05ba/Balance.gmp.yaml) · [00:00.00～01:32.70](p0-e05ba/index.html#E05BA-01) | 两端在反向步将摩擦从 0.20 改到 0.08。编辑分析步 → 其他 → 默认载荷随时间的变化，分别试瞬时和线性。检查取消、重开及卸载步传递。记录第 5～8 秒滑移点的摩擦比、支座反力和差异，粘着点只核对上限。 |
+| 244 | [E05BB 复测](p0-e05bb/verification.md) · [实算工程](p0-e05bb/Balance.gmp.yaml) · [00:00.00～02:01.35](p0-e05bb/index.html#E05BB-01) | 两端在压力表第二列右键读入两列文件，记录越界行为，改为第一列后核对三行及插删、回车、取消。将反向步的常数改为压力表并线性变化，比较第 5～9 秒八个接触点的压力、摩擦极限与两侧反力。 |
 
 ## 3　交付记录
 
@@ -289,4 +290,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～243 逐行复制 | | | | 待验 |
+| 01～244 逐行复制 | | | | 待验 |
