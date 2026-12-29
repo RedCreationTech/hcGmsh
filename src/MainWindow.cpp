@@ -22589,6 +22589,7 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
     steps.append({"cae_ui_e05_friction_slide", [this, dir] { run_cae_contract(dir, 131); }, this});
     steps.append({"cae_ui_e05_load_balance", [this, dir] { run_cae_contract(dir, 108); }, this});
   }
+  steps.append({"cae_ui_e06_job_progress", [this, dir] { run_cae_contract(dir, 152); }, this});
   if (!qEnvironmentVariableIsEmpty("GMP_E06_MESH_SOLVER"))
     steps.append({"cae_ui_e06_mesh_checkpoint", [this, dir] { run_cae_contract(dir, 107); }, this});
     steps.append({"cae_ui_e06_repeat_checkpoint", [this, dir] { run_cae_contract(dir, 149); }, this});

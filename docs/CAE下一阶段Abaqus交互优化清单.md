@@ -351,6 +351,7 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 - [x] [E06BF](p0-e06bf/verification.md) 同一双进程作业在写第五和第六步网格时各中断一次。两处重算记录按文件核对，原始 CSV 保留，结果与完整计算一致。跨节点、队列、不同步范围、Windows 与 Abaqus 待验。
 - [x] [E06BG](p0-e06bg/verification.md) 第 6、9 秒两次恢复后，左右支座分别保留早段 9 点、晚段 4 点。复核总时间、步时间、帧增量和无样本保留原图。跨节点、队列、Windows 与 Abaqus 实机待验。
 - [x] [E06BH](p0-e06bh/verification.md) 两次写入状态头中断，逐份核对重算位置与 14、9、4 个实际采样点。原始 CSV 保留，作业监控与 MCP 记录 6.5、10 秒重算。跨节点、队列、Windows 与 Abaqus 待验。
+- [x] [E06BI](p0-e06bi/verification.md) 修复监控中分析步固定为 1、步时间显示总时间的问题。回放 E06BH 实算日志，完整计算与两次续算后分别显示 15、3 行。长日志、远端实时监控和 Windows 与 Abaqus 实机待验。
 - 待验 MOOSE 整片缺失、连续中断和多步时程对齐、跨节点并行、大检查点和远端队列续算、无保存崩溃恢复、真实接触压力和能量场、更多单元与形变叠加、多步大场逐帧切换、原生 ODB、Windows 和同版 Abaqus 逐项实测。详见[证据和复测步骤](p0-r23/verification.md)。
 
 ### R24 文件、宏与调度
@@ -893,6 +894,12 @@ R14～R24 均有定向验证记录，未启动批次为 0。R14～R24 仍需 Win
 | E06BH / TASK-020 | 十四帧场值和两侧反力 | 待录 | [03:32.80～04:08.80](p0-e06bh/index.html#E06BH-27) | [复测](p0-e06bh/verification.md) | 通过 | 待核 | 待签 |
 | E06BH / TASK-020 | 分段取值、步时间、抽帧与空区间 | 待录 | [04:08.80～04:30.05](p0-e06bh/index.html#E06BH-41) | [复测](p0-e06bh/verification.md) | 通过 | 待核 | 待签 |
 | E06BH / TASK-020 | 独立 MCP 读取三份时程重算记录 | 待录 | [04:30.05～04:34.50](p0-e06bh/index.html#E06BH-48) | [复测](p0-e06bh/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 作业管理器打开完整计算监控 | 待录 | [00:00.00～00:05.50](p0-e06bi/index.html#E06BI-01) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 步边界与增量重新计数 | 待录 | [00:05.50～00:10.30](p0-e06bi/index.html#E06BI-03) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 未收敛尝试与自动缩步 | 待录 | [00:10.30～00:15.10](p0-e06bi/index.html#E06BI-05) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 第二步结束与第三步开始 | 待录 | [00:15.10～00:19.90](p0-e06bi/index.html#E06BI-07) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 恢复作业显示三个增量与切换历次日志 | 待录 | [00:19.90～00:34.15](p0-e06bi/index.html#E06BI-09) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
+| E06BI / TASK-020 | 独立 MCP 回读两个作业的时间快照 | 待录 | [00:34.15～00:38.50](p0-e06bi/index.html#E06BI-14) | [复测](p0-e06bi/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 连续三步与端面总力 | 待录 | [00:00.00～00:10.75](p0-e05q/index.html#E05Q-01) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 停用、空白格和恢复传递 | 待录 | [00:10.75～00:18.05](p0-e05q/index.html#E05Q-04) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |
 | E05Q / TASK-018 | 变幅三分量集中力 | 待录 | [00:18.05～00:28.30](p0-e05q/index.html#E05Q-07) | [复测](p0-e05q/verification.md) | 通过 | 待核 | 待签 |

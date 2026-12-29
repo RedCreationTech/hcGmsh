@@ -222,7 +222,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_ramp",
                               "pressure_ramp", "pressure_start", "pressure_cycle",
                               "pressure_recovery", "repeat_checkpoint",
-                              "history_ranges", "history_replay"}[scenario],
+                              "history_ranges", "history_replay", "job_progress"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -254,7 +254,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (tornRanges       ? "E06BH"
+      qInfo().noquote() << (scenario == 152   ? "E06BI"
+                          : tornRanges       ? "E06BH"
                           : scenario == 150   ? "E06BG"
                           : repeatMesh        ? "E06BF"
                           : scenario == 148   ? "E05BE"
@@ -1469,6 +1470,119 @@ $EndElements
   };
   if (recording)
     recordTourWindow(this, recorder, clock, pointer, clip);
+  if (scenario == 152) {
+    const auto base = src + "monitor/";
+    const auto sample = QFileInfo(__FILE__).absolutePath() + "/../docs/p0-e06bh/";
+    auto stageFile = [&](QString file, QString target) {
+      check(QFile::copy(base + file + ".txt", dir + "/" + target), "log " + file);
+    };
+    stageFile("full", "full.log");
+    stageFile("initial", "run.log");
+    stageFile("middle", "recover-1.log");
+    stageFile("final", "recover-2.log");
+    check(QFile::copy(sample + "model.i", dir + "/model.i") &&
+              QFile::copy(sample + "bar.msh", dir + "/bar.msh"), "monitor deck");
+    QList<QPair<QString, QVariantMap>> steps;
+    for (const auto &step : QList<QPair<QString, int>>{
+             {"Push", 4}, {"Reverse", 4}, {"Restore", 3}, {"Release", 1}})
+      steps.append({step.first, {{"_cae_disabled", false}, {"_cae_join", true},
+                                 {"type", "Transient"}, {"end_time", step.second}}});
+    const auto frozen = history::stepTimes(steps);
+    for (bool recovered : {false, true}) {
+      const QString name = recovered ? "Balance-Recovered" : "Balance-Full";
+      check(add_child_item(find_root_item("Jobs"), name, "Jobs",
+                           {{"archived", true}, {"status", "Completed"}, {"job_id", name},
+                            {"mesh", dir + "/bar.msh"}, {"input", dir + "/model.i"},
+                            {"recoveries", recovered ? 2 : 0}, {"step_times", frozen},
+                            {"log", dir + (recovered ? "/recover-2.log" : "/full.log")}}),
+            name);
+    }
+    viewer_->set_mesh_file(dir + "/bar.msh");
+    viewer_->apply_stage_view(4);
+    viewer_->orbit_camera(-12, 5, 1.55);
+    module(10);
+    mark("打开作业管理器，选中四步接触算例的完整计算记录");
+    button("caeJobs");
+    auto pick = [&](QString name) {
+      auto found = table()->findItems(name, Qt::MatchExactly);
+      check(found.size() == 1, name);
+      cell(found.first()->row(), 0);
+    };
+    pick("Balance-Full");
+    mark("打开监控，核对第四步末尾的总时间和步时间");
+    button("caeMonitorJob");
+    auto focus = [&](int i, QStringList expected) {
+      auto t = table();
+      check(t->rowCount() > i && t->columnCount() == 8, "monitor dimensions");
+      for (int j = 0; j < expected.size(); ++j)
+        if (!expected[j].isEmpty())
+          check(text(i, j) == expected[j], QString("row %1 col %2 got %3").arg(i).arg(j).arg(text(i, j)));
+      t->scrollToItem(t->item(i, 0), QAbstractItemView::PositionAtCenter);
+      wait(230);
+      cell(i, 0);
+      wait(1500);
+    };
+    check(table()->rowCount() == 15, "full attempts");
+    focus(14, {"4", "1", "1", {}, "12", "1", "1"});
+    mark("回看第一步末帧，四秒整仍归第一步");
+    focus(4, {"1", "4", "1", {}, "4", "4", "1"});
+    mark("下一增量进入第二步，增量和步时间从一开始");
+    focus(5, {"2", "1", "1", {}, "5", "1", "1"});
+    mark("第二步第三个增量首次尝试未收敛，显示一 U");
+    focus(7, {"2", "3", "1U", "50", "7", "3", "1"});
+    mark("同一增量再次尝试，缩步到六点五秒");
+    focus(8, {"2", "3", "2", {}, "6.5", "2.5", "0.5"});
+    check(table()->item(8, 0)->toolTip() == "Reverse" &&
+              table()->item(8, 1)->toolTip().contains("7"), "solver index");
+    mark("第二步在第八秒结束，步时间为四秒");
+    focus(10, {"2", "5", "1", {}, "8", "4", "0.5"});
+    mark("第三步从第八秒起算，九秒处是第一个增量");
+    focus(11, {"3", "1", "1", {}, "9", "1", "1"});
+    mark("切换到恢复两次的作业，打开最后一次续算的监控");
+    button("caeBack");
+    pick("Balance-Recovered");
+    button("caeMonitorJob");
+    check(table()->rowCount() == 3, "current log only");
+    mark("续算首行是第三步第二个增量，步时间两秒");
+    focus(0, {"3", "2", "1", {}, "10", "2", "1"});
+    mark("第三步结束时总时间十一秒，步时间三秒");
+    focus(1, {"3", "3", "1", {}, "11", "3", "1"});
+    mark("进入第四步，核对最后一次迭代和残差");
+    focus(2, {"4", "1", "1", "48", "12", "1", "1", "4.233594e-13"});
+    mark("切换历次日志，核对前两次状态头中断记录");
+    auto tabs = qobject_cast<QTabWidget *>(get("caeMonitor"));
+    click(tabs->tabBar(), tabs->tabBar()->tabRect(5).center());
+    auto log = qobject_cast<QPlainTextEdit *>(get("caePreviousLog"));
+    check(log->toPlainText().contains("writing 0011"), "last log");
+    wait(1000);
+    select("caePreviousAttempts", 0);
+    check(log->toPlainText().contains("writing 0007") && table()->rowCount() == 3 &&
+              text(2, 0) == "4", "current attempts isolated");
+    wait(1050);
+    button("caeBack");
+    button("caeClose");
+    mark("启动独立 MCP，核对两个作业的四步快照与恢复次数");
+    QString reason;
+    check(!action_mcp_bridge_->isChecked() && start_mcp_bridge(0, &reason), reason);
+    auto stop = qScopeGuard([&] { stop_mcp_bridge(); });
+    button("caeExchange");
+    checkBridge();
+    auto request = scope();
+    request["kind"] = "Jobs";
+    const auto jobs = native_model_rpc("cae_model_read", request)["objects"].toArray();
+    check(jobs.size() == 2, "MCP job count");
+    for (const auto &value : jobs) {
+      const auto job = value.toObject();
+      const auto p = job["params"].toObject();
+      check(p["step_times"].toString() == frozen &&
+                p["recoveries"].toVariant().toInt() == (job["name"] == "Balance-Full" ? 0 : 2),
+            "MCP archived timeline");
+    }
+    button("caeClose");
+    qInfo("E06BI PASS full 15 attempts, cutback 1U/2, resumed 3 increments, snapshots and MCP");
+    qInfo("cae_ui_e06_job_progress PASS");
+    return;
+  }
   if (scenario == 115) {
     auto tree = results_navigation_tree_;
     auto viewport = tree->viewport();

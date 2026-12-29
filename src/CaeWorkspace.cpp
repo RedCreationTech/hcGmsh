@@ -5,6 +5,7 @@
 #include "CaeHistory.h"
 #include "CaeHistoryReplay.h"
 #include "CaeInterchange.h"
+#include "CaeJobProgress.h"
 #include "CaeLoadNodes.h"
 #include "CaeModelTransfer.h"
 #include "CaeRemoteJob.h"
@@ -5453,7 +5454,7 @@ class CaeWorkspace : public QObject {
     if (!item)
       return;
     auto p = data(item);
-    auto l = window("监控作业 · " + name, 650);
+    auto l = window("监控作业 · " + name, 790);
     box->setProperty("jobMonitor", name);
     if (p["queue"].toBool()) {
       auto destination = new QLabel;
@@ -5466,8 +5467,12 @@ class CaeWorkspace : public QObject {
       destination->setWordWrap(true);
       l->addWidget(destination);
     }
-    auto progress = grid(l, {"分析步", "增量", "步时间", "非线性迭代", "残差"});
-    progress->setFixedHeight(106);
+    auto progress = grid(l, {"分析步", "增量", "尝试", "迭代", "总时间", "步时间", "时间增量", "残差"});
+    progress->setFixedHeight(183);
+    progress->horizontalHeaderItem(2)->setToolTip("同一增量的求解尝试，U 表示未收敛");
+    progress->horizontalHeaderItem(3)->setToolTip("最近一次非线性迭代编号");
+    progress->horizontalHeader()->setSectionResizeMode(7, QHeaderView::ResizeToContents);
+    gmp::monitor::Progress submitted(p.value("step_times").toByteArray());
     auto tabs = new QTabWidget;
     tabs->setObjectName("caeMonitor");
     l->addWidget(tabs);
@@ -5527,6 +5532,14 @@ class CaeWorkspace : public QObject {
       attemptsBox->addItem("首次提交 · run.log", "run.log");
       for (auto it = logs.cbegin(); it != logs.cend(); ++it)
         attemptsBox->addItem(QString("第 %1 次恢复 · %2").arg(it.key()).arg(it.value()), it.value());
+      for (int i = 0; i < attemptsBox->count(); ++i) {
+        const QFileInfo file(dir, attemptsBox->itemData(i).toString());
+        if (file.isFile() && !file.isSymLink()) {
+          auto text = readText(file.filePath());
+          text.remove(QRegularExpression("\x1b\\[[0-9;]*m"));
+          submitted.parse(text);
+        }
+      }
       auto loadLog = [=] {
         const QFileInfo file(dir, attemptsBox->currentData().toString());
         auto text = file.isFile() && !file.isSymLink() ? readText(file.filePath())
@@ -5598,12 +5611,6 @@ class CaeWorkspace : public QObject {
       QStringList err, warn;
       if (!d["reason"].toString().isEmpty())
         err << d["reason"].toString();
-      static const QRegularExpression step(
-          R"(Time Step\s+(\d+).*?time\s*=\s*([\d.eE+-]+))",
-          QRegularExpression::CaseInsensitiveOption);
-      static const QRegularExpression residual(
-          R"(^\s*(\d+) Nonlinear \|R\| = ([\d.eE+-]+))");
-      QString inc = "—", time = "—";
       for (auto s : text.split('\n')) {
         if (s.contains("error", Qt::CaseInsensitive) ||
             s.contains("fail", Qt::CaseInsensitive) ||
@@ -5611,15 +5618,19 @@ class CaeWorkspace : public QObject {
           err << s;
         if (s.contains("warn", Qt::CaseInsensitive))
           warn << s;
-        auto match = step.match(s);
-        if (match.hasMatch()) {
-          inc = match.captured(1);
-          time = match.captured(2);
-          append({"1", inc, time, "—", "—"});
+      }
+      auto current = submitted;
+      for (const auto &entry : current.parse(text)) {
+        append(entry.cells());
+        const int index = progress->rowCount() - 1;
+        if (!entry.name.isEmpty())
+          progress->item(index, 0)->setToolTip(entry.name);
+        if (!entry.global.isEmpty())
+          progress->item(index, 1)->setToolTip("求解器增量 " + entry.global);
+        if (entry.failed) {
+          progress->item(index, 2)->setForeground(QColor("#ac3516"));
+          progress->item(index, 2)->setToolTip("该次尝试未收敛");
         }
-        auto res = residual.match(s);
-        if (res.hasMatch())
-          append({"1", inc, time, res.captured(1), res.captured(2)});
       }
       progress->scrollToBottom();
       errors->setPlainText(err.join('\n'));

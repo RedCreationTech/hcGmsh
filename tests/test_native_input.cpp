@@ -3,6 +3,7 @@
 #include "../src/CaeComplexValue.h"
 #include "../src/CaeHistory.h"
 #include "../src/CaeHistoryReplay.h"
+#include "../src/CaeJobProgress.h"
 #include "../src/CaeResultProjection.h"
 #include "../src/CaeXYCurve.h"
 #include "../src/CaeXYLayout.h"
@@ -55,6 +56,27 @@ static QMap<QString, QString> parse(const QString& text) {
 
 int main(int argc, char** argv) {
   QCoreApplication app(argc, argv);
+  {
+    const QByteArray snapshot = R"([{"name":"A","begin":0,"end":4},{"name":"B","begin":4,"end":8}])";
+    monitor::Progress progress(snapshot);
+    const auto attempts = progress.parse(
+        "Time Step 4, time = 4, dt = 1\nSolve Converged!\n"
+        "Time Step 5, time = 5, dt = 1\n50 Nonlinear |R| = 7.265629e+03\nDIVERGED\n"
+        "Time Step 5, time = 4.5, dt = 5e-1\n2 Nonlinear |R| = 9e-12\nSolve Converged!");
+    CHECK(attempts.size() == 3 && attempts[0].step == "1" && attempts[0].local == "4");
+    CHECK(attempts[1].failed && attempts[1].cells()[2] == "1U" && attempts[1].iteration == "50");
+    CHECK(attempts[2].step == "2" && attempts[2].increment == "1" && attempts[2].attempt == "2" &&
+          attempts[2].local == "0.5" && attempts[2].dt == "5e-1" && attempts[2].residual == "9e-12");
+    const QString resume = "Time Step 6, time = 5.5, dt = 1";
+    CHECK(progress.parse(resume).first().increment == "2");
+    auto missing = monitor::Progress(snapshot).parse(resume).first();
+    CHECK(missing.increment == "—" && missing.local == "1.5" && missing.step == "2");
+    CHECK(progress.parse("Time Step 9, time = 9").first().step == "—");
+    CHECK(monitor::Progress("invalid").parse(resume).first().local == "—");
+    CHECK(monitor::Progress(QByteArray{}).parse(resume).first().increment == "6");
+    CHECK(monitor::Progress(QByteArray{}).parse("0 Nonlinear |R| = 4\n1 Nonlinear |R| = 5e-8").size() == 2);
+    qInfo("E06BI PASS boundaries, cutback, resumed and missing history, invalid snapshot, steady log");
+  }
   {
     QTemporaryDir dir;
     CHECK(dir.isValid());

@@ -1,0 +1,160 @@
+Num Processors:          2
+Time Step 7, time = 7, dt = 1
+0 Nonlinear |R| = 7.487794e+03
+1 Nonlinear |R| = 7.447947e+03
+2 Nonlinear |R| = 7.408784e+03
+3 Nonlinear |R| = 7.370118e+03
+4 Nonlinear |R| = 7.331881e+03
+5 Nonlinear |R| = 7.293979e+03
+6 Nonlinear |R| = 7.290320e+03
+7 Nonlinear |R| = 7.286663e+03
+8 Nonlinear |R| = 7.283010e+03
+9 Nonlinear |R| = 7.279357e+03
+10 Nonlinear |R| = 7.275707e+03
+11 Nonlinear |R| = 7.272057e+03
+12 Nonlinear |R| = 7.268411e+03
+13 Nonlinear |R| = 7.268047e+03
+14 Nonlinear |R| = 7.267684e+03
+15 Nonlinear |R| = 7.267320e+03
+16 Nonlinear |R| = 7.266957e+03
+17 Nonlinear |R| = 7.266593e+03
+18 Nonlinear |R| = 7.266230e+03
+19 Nonlinear |R| = 7.265867e+03
+20 Nonlinear |R| = 7.265821e+03
+21 Nonlinear |R| = 7.265784e+03
+22 Nonlinear |R| = 7.265748e+03
+23 Nonlinear |R| = 7.265712e+03
+24 Nonlinear |R| = 7.265675e+03
+25 Nonlinear |R| = 7.265639e+03
+26 Nonlinear |R| = 7.265603e+03
+27 Nonlinear |R| = 7.265566e+03
+28 Nonlinear |R| = 7.265563e+03
+29 Nonlinear |R| = 7.265559e+03
+30 Nonlinear |R| = 7.265556e+03
+31 Nonlinear |R| = 7.265555e+03
+32 Nonlinear |R| = 7.265555e+03
+33 Nonlinear |R| = 7.265554e+03
+34 Nonlinear |R| = 7.265554e+03
+35 Nonlinear |R| = 7.265554e+03
+36 Nonlinear |R| = 7.265553e+03
+37 Nonlinear |R| = 7.265553e+03
+38 Nonlinear |R| = 7.265553e+03
+39 Nonlinear |R| = 7.265553e+03
+40 Nonlinear |R| = 7.265553e+03
+41 Nonlinear |R| = 7.265553e+03
+42 Nonlinear |R| = 7.265553e+03
+43 Nonlinear |R| = 7.265553e+03
+44 Nonlinear |R| = 7.265553e+03
+45 Nonlinear |R| = 7.265553e+03
+46 Nonlinear |R| = 7.265553e+03
+47 Nonlinear |R| = 7.265553e+03
+48 Nonlinear |R| = 7.265553e+03
+49 Nonlinear |R| = 7.265553e+03
+50 Nonlinear |R| = 7.265553e+03
+Nonlinear solve did not converge due to DIVERGED_MAX_IT iterations 50
+Time Step 7, time = 6.5, dt = 0.5
+0 Nonlinear |R| = 1.262694e+03
+1 Nonlinear |R| = 1.143167e+03
+2 Nonlinear |R| = 9.657503e+02
+3 Nonlinear |R| = 8.606904e+02
+4 Nonlinear |R| = 7.716634e+02
+5 Nonlinear |R| = 6.931161e+02
+6 Nonlinear |R| = 6.230171e+02
+7 Nonlinear |R| = 5.602395e+02
+8 Nonlinear |R| = 5.039408e+02
+9 Nonlinear |R| = 4.533440e+02
+10 Nonlinear |R| = 4.078721e+02
+11 Nonlinear |R| = 3.669806e+02
+12 Nonlinear |R| = 3.301995e+02
+13 Nonlinear |R| = 2.971291e+02
+14 Nonlinear |R| = 2.673784e+02
+15 Nonlinear |R| = 2.406273e+02
+16 Nonlinear |R| = 2.165394e+02
+17 Nonlinear |R| = 2.059371e+02
+18 Nonlinear |R| = 2.038768e+02
+19 Nonlinear |R| = 2.018373e+02
+20 Nonlinear |R| = 1.999156e+02
+21 Nonlinear |R| = 1.799034e+02
+22 Nonlinear |R| = 1.781045e+02
+23 Nonlinear |R| = 1.763228e+02
+24 Nonlinear |R| = 1.745594e+02
+25 Nonlinear |R| = 1.743849e+02
+26 Nonlinear |R| = 1.742104e+02
+27 Nonlinear |R| = 1.740363e+02
+28 Nonlinear |R| = 1.738623e+02
+29 Nonlinear |R| = 1.736886e+02
+30 Nonlinear |R| = 1.736712e+02
+31 Nonlinear |R| = 1.736538e+02
+32 Nonlinear |R| = 1.736364e+02
+33 Nonlinear |R| = 1.736228e+02
+34 Nonlinear |R| = 6.119059e+00
+35 Nonlinear |R| = 8.655928e-05
+36 Nonlinear |R| = 1.874367e-08
+Solve Converged!
+Warning:  This MeshOutput subclass only supports meshes which have been serialized!
+Warning:  This MeshOutput subclass only supports meshes which have been serialized!
+Time Step 8, time = 7.5, dt = 1
+0 Nonlinear |R| = 3.181922e+04
+1 Nonlinear |R| = 2.507513e+04
+2 Nonlinear |R| = 2.099309e+04
+3 Nonlinear |R| = 1.810625e+04
+4 Nonlinear |R| = 1.493516e+04
+5 Nonlinear |R| = 9.268830e+03
+6 Nonlinear |R| = 7.476756e+03
+7 Nonlinear |R| = 6.419258e+00
+8 Nonlinear |R| = 9.271543e-05
+9 Nonlinear |R| = 9.534464e-09
+Solve Converged!
+Time Step 9, time = 8, dt = 0.5
+0 Nonlinear |R| = 1.216414e+04
+1 Nonlinear |R| = 9.041106e+03
+2 Nonlinear |R| = 2.636361e+03
+3 Nonlinear |R| = 8.586378e+02
+4 Nonlinear |R| = 7.891028e-01
+5 Nonlinear |R| = 1.023059e-05
+6 Nonlinear |R| = 2.447207e-09
+Solve Converged!
+Time Step 10, time = 9, dt = 1
+0 Nonlinear |R| = 1.002497e+03
+1 Nonlinear |R| = 9.806374e+02
+2 Nonlinear |R| = 9.303216e+02
+3 Nonlinear |R| = 8.975737e+02
+4 Nonlinear |R| = 8.972005e+02
+5 Nonlinear |R| = 8.747107e+02
+6 Nonlinear |R| = 8.627374e+02
+7 Nonlinear |R| = 8.616463e+02
+8 Nonlinear |R| = 5.702702e+02
+9 Nonlinear |R| = 1.106434e+02
+10 Nonlinear |R| = 9.897819e-03
+11 Nonlinear |R| = 2.990186e-07
+Solve Converged!
+Time Step 11, time = 10, dt = 1
+0 Nonlinear |R| = 1.002497e+03
+1 Nonlinear |R| = 9.904400e+02
+2 Nonlinear |R| = 9.851507e+02
+3 Nonlinear |R| = 9.832337e+02
+4 Nonlinear |R| = 9.339724e+02
+5 Nonlinear |R| = 9.246323e+02
+6 Nonlinear |R| = 9.153857e+02
+7 Nonlinear |R| = 9.144703e+02
+8 Nonlinear |R| = 9.135559e+02
+9 Nonlinear |R| = 9.126423e+02
+10 Nonlinear |R| = 9.117297e+02
+11 Nonlinear |R| = 9.116385e+02
+12 Nonlinear |R| = 9.115473e+02
+13 Nonlinear |R| = 9.115356e+02
+14 Nonlinear |R| = 8.659521e+02
+15 Nonlinear |R| = 8.572925e+02
+16 Nonlinear |R| = 8.564352e+02
+17 Nonlinear |R| = 8.555788e+02
+18 Nonlinear |R| = 8.554305e+02
+19 Nonlinear |R| = 8.553449e+02
+20 Nonlinear |R| = 8.552594e+02
+21 Nonlinear |R| = 8.551739e+02
+22 Nonlinear |R| = 8.550900e+02
+23 Nonlinear |R| = 3.999851e+02
+24 Nonlinear |R| = 5.510402e-02
+25 Nonlinear |R| = 8.284023e-06
+26 Nonlinear |R| = 6.818032e-09
+Solve Converged!
+E06BH SIGKILL rank 0 writing 0011 header, 4096 bytes

@@ -1,0 +1,45 @@
+cae_ui_e06_job_progress
+MCP 只读自测通过 · 握手、工具清单、会话和 3 个对象一致 · 版本 0
+E06BI PASS full 15 attempts, cutback 1U/2, resumed 3 increments, snapshots and MCP
+cae_ui_e06_job_progress PASS
+E06BI PASS stdio 2025-03-26 54 tools
+E06BI PASS axis on draw, edit and revolve
+E06BI PASS construction_line on draw and axis_entity_id on revolve
+E06BI PASS keep_changes_for advertises failure details and exact IDs
+E06BI PASS machining parent IDs advertised
+E06BI PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BI PASS pitch, flip_pitch, normal_to_path optional
+E06BI PASS optional shape Solid/Shell
+E06BI PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BI PASS mixed face groups and shell area advertised
+E06BI PASS optional allow_shell_split and shell_face_count
+E06BI PASS stdio face identity, effective section and change map advertised
+E06BI PASS stdio regeneration shell region list and migration map advertised
+E06BI PASS shell conflict rule advertised
+E06BI PASS reference axis, additional rotation and linked feature advertised
+E06BI PASS pure shell query, normal and projected directions advertised
+E06BI PASS curved shell reference samples, local axes and material_error advertised
+E06BI PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BI PASS three datum system types and defining axes advertised
+E06BI PASS optional material_probe accepts 1 to 32 triples on read only
+E06BI PASS shell datum link, system and varying reference axes advertised
+E06BI PASS face-level polar contacts and segment endpoints advertised
+E06BI PASS effective shell normal and original geometry advertised
+E06BI PASS orphan shell metadata advertised
+E06BI PASS M3D membrane metadata advertised
+E06BI PASS mixed surfaces and solids metadata advertised
+E06BI PASS section fields and source units advertised
+E06BI PASS composite shell metadata advertised
+E06BI PASS preintegration metadata advertised
+E06BI PASS nodal thickness metadata advertised
+E06BI PASS element thickness metadata advertised
+E06BI PASS ply-specific thickness metadata advertised
+E06BI PASS ply rotation metadata advertised
+E06BI PASS named orientation metadata advertised
+E06BI PASS polar orientation metadata advertised
+E06BI PASS shared contact properties and reference metadata advertised
+E06BI PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.50 sec
+E06BI PASS boundaries, cutback, resumed and missing history, invalid snapshot, steady log
