@@ -527,19 +527,21 @@ void CaeViewports::historyOutput() {
   auto fields = channels.keys();
   fields.sort(Qt::CaseInsensitive);
   const bool frequency = axis == "frequency";
-  const auto data = channels.first().frames;
+  // Each request may cover only part of the same job. A step's ordinal in
+  // the submission snapshot is stable even if a CSV omits all its samples.
+  QMap<int, QString> stepNames;
+  const bool annotated = channels.first().frames->annotated;
   int maxSamples = 0;
   bool hasPairs = false;
   for (const auto &channel : channels) {
     hasPairs |= channel.paired;
     maxSamples = std::max(maxSamples, int(channel.frames->samples.size()));
-    bool match = data->steps.size() == channel.frames->steps.size();
-    for (int k = 0; match && k < data->steps.size(); ++k)
-      match = data->steps[k].range.name == channel.frames->steps[k].range.name;
-    if (!match) {
-      w->statusBar()->showMessage("历史输出分析步范围不匹配", 6000);
+    if (channel.frames->annotated != annotated || !channel.frames->error.isEmpty()) {
+      w->statusBar()->showMessage("历史输出与分析步范围不匹配", 6000);
       return;
     }
+    for (const auto &step : channel.frames->steps)
+      stepNames.insert(step.range.ordinal, step.range.name);
   }
   const auto contract =
       QJsonDocument::fromJson(job.params.value("units").toByteArray()).object();
@@ -632,8 +634,9 @@ void CaeViewports::historyOutput() {
   auto rows = new QFormLayout(steps);
   auto selection = new QListWidget;
   selection->setObjectName("historySteps");
-  for (const auto &s : std::as_const(data->steps)) {
-    auto item = new QListWidgetItem(s.range.name, selection);
+  for (auto it = stepNames.cbegin(); it != stepNames.cend(); ++it) {
+    auto item = new QListWidgetItem(it.value(), selection);
+    item->setData(Qt::UserRole, it.key());
     item->setCheckState(Qt::Checked);
   }
   rows->addRow(selection);
@@ -750,6 +753,16 @@ void CaeViewports::historyOutput() {
     auto numeric = repo->numericForm();
     QMap<QString, history::ComplexSamples> live;
     auto timed = basis->currentIndex() == 1;
+    info->setToolTip({});
+    QSet<int> selectedSteps;
+    for (int k = 0; k < selection->count(); ++k)
+      if (selection->item(k)->checkState() == Qt::Checked)
+        selectedSteps.insert(selection->item(k)->data(Qt::UserRole).toInt());
+    if (selectedSteps.isEmpty()) {
+      info->setText("请至少选择一个分析步");
+      return;
+    }
+    QStringList missing;
     QMap<QString, xy::Series> draft;
     QStringList order;
     for (auto name : names) {
@@ -777,10 +790,12 @@ void CaeViewports::historyOutput() {
                                              : reader.error);
         return;
       }
-      for (int k = 0; k < selection->count(); ++k) {
-        if (selection->item(k)->checkState() != Qt::Checked)
+      bool found = false;
+      for (const auto &step : frames->steps) {
+        const auto &r = step.range;
+        if (!selectedSteps.contains(r.ordinal))
           continue;
-        const auto &r = frames->steps[k].range;
+        found = true;
         auto key = timed ? name + " / " + r.name : name;
         if (!draft.contains(key))
           order << key;
@@ -805,16 +820,25 @@ void CaeViewports::historyOutput() {
           }
         }
       }
+      if (!found)
+        missing << name;
     }
+    info->setToolTip(missing.join("\n"));
     if (draft.isEmpty()) {
-      info->setText("请至少选择一个分析步");
+      info->setText("选中的变量在所选分析步内无样本");
       return;
     }
-    if (saveAs)
+    const auto skipped = missing.isEmpty() ? QString()
+        : QString("%1 个变量在所选步无样本").arg(missing.size());
+    if (saveAs) {
+      info->setText(skipped);
       repo->saveXY(d, draft, order, true);
-    else {
+    } else {
       repo->preview(draft, order, live);
-      info->setText(QString("已绘制 %1 条临时曲线").arg(order.size()));
+      auto message = QString("已绘制 %1 条临时曲线").arg(order.size());
+      if (!skipped.isEmpty())
+        message += " · " + skipped;
+      info->setText(message);
     }
   };
   connect(plot, &QPushButton::clicked, d, [=] { read(false); });

@@ -1,4 +1,4 @@
-"""E05BD and E05BE. Compare serial, distributed and resumed MOOSE contact outputs."""
+"""Compare serial, distributed and resumed MOOSE contact outputs, including partial histories."""
 import json
 import sys
 from pathlib import Path
@@ -59,13 +59,31 @@ def check_repeated(folder, runs, history):
     print("E05BE PASS t=6,9 CSV prefixes")
 
 
+def check_ranges(folder, runs, history, normal):
+    for name, column, bound, mask in [
+        ("early", "FixedA_reaction_x", "end_time=7.5", TIMES <= 7.5),
+        ("late", "FixedB_reaction_x", "start_time=9", TIMES >= 9),
+    ]:
+        for stage in ("normal", "half", "middle", "resumed") if runs else ():
+            for option in ("type=CSV", "show=" + column, bound):
+                assert f"Outputs/{name}/{option}" in runs[stage]["args"]
+        for prefix, reference in [("", history), ("normal-", normal)]:
+            data = np.genfromtxt(folder / (prefix + name + ".csv"), delimiter=",", names=True)
+            assert data.dtype.names == ("time", column)
+            np.testing.assert_array_equal(data["time"], TIMES[mask])
+            np.testing.assert_array_equal(data[column], reference[column][mask])
+            close(data[column], normal[column][mask])
+        print(f"E06BG PASS {name} {column}, {mask.sum()} samples, normal and resumed")
+
+
 def check(folder):
     receipt = folder / "runs.json"
     runs = json.loads(receipt.read_text()) if receipt.exists() else {}
     repeated = "middle" in runs or folder.name == "p0-e05be" or (folder / "second.csv").exists()
-    if folder.name == "p0-e05be":
+    ranges = folder.name == "p0-e06bg" or (folder / "early.csv").exists()
+    if folder.name in ("p0-e05be", "p0-e06bg"):
         assert "middle" in runs, "Missing intermediate recovery receipt"
-    batch = "E05BE" if repeated else "E05BD"
+    batch = "E06BG" if ranges else "E05BE" if repeated else "E05BD"
     deck = (folder / "model.i").read_text()
     for line in ("type = GmpContactUnion", "pressure_snapshots = '4 8'",
                  "sync_times = '4 8 11'", "(now-4)/4", "(now-8)/3"):
@@ -75,6 +93,8 @@ def check(folder):
         check_repeated(folder, runs, history)
     for stem in ("serial", "normal"):
         points, baseline, ref = read(folder, stem)
+        if ranges and stem == "normal":
+            check_ranges(folder, runs, history, ref)
         np.testing.assert_array_equal(points, coords)
         assert baseline.keys() == fields.keys() and ref.dtype.names == history.dtype.names
         for key, array in fields.items():

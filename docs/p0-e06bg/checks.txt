@@ -1,0 +1,56 @@
+cae_ui_e06_history_ranges
+MCP 只读自测通过 · 握手、工具清单、会话和 37 个对象一致 · 版本 30
+E06BG PASS multi-step partial histories, stride, missing samples and MCP
+cae_ui_e06_history_ranges PASS
+E06BG PASS stdio 2025-03-26 54 tools
+E06BG PASS axis on draw, edit and revolve
+E06BG PASS construction_line on draw and axis_entity_id on revolve
+E06BG PASS keep_changes_for advertises failure details and exact IDs
+E06BG PASS machining parent IDs advertised
+E06BG PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E06BG PASS pitch, flip_pitch, normal_to_path optional
+E06BG PASS optional shape Solid/Shell
+E06BG PASS cae_part_machine supports revolve, shell and 6 optional controls
+E06BG PASS mixed face groups and shell area advertised
+E06BG PASS optional allow_shell_split and shell_face_count
+E06BG PASS stdio face identity, effective section and change map advertised
+E06BG PASS stdio regeneration shell region list and migration map advertised
+E06BG PASS shell conflict rule advertised
+E06BG PASS reference axis, additional rotation and linked feature advertised
+E06BG PASS pure shell query, normal and projected directions advertised
+E06BG PASS curved shell reference samples, local axes and material_error advertised
+E06BG PASS cell orientation, datum, rotation and material diagnostics advertised
+E06BG PASS three datum system types and defining axes advertised
+E06BG PASS optional material_probe accepts 1 to 32 triples on read only
+E06BG PASS shell datum link, system and varying reference axes advertised
+E06BG PASS face-level polar contacts and segment endpoints advertised
+E06BG PASS effective shell normal and original geometry advertised
+E06BG PASS orphan shell metadata advertised
+E06BG PASS M3D membrane metadata advertised
+E06BG PASS mixed surfaces and solids metadata advertised
+E06BG PASS section fields and source units advertised
+E06BG PASS composite shell metadata advertised
+E06BG PASS preintegration metadata advertised
+E06BG PASS nodal thickness metadata advertised
+E06BG PASS element thickness metadata advertised
+E06BG PASS ply-specific thickness metadata advertised
+E06BG PASS ply rotation metadata advertised
+E06BG PASS named orientation metadata advertised
+E06BG PASS polar orientation metadata advertised
+E06BG PASS shared contact properties and reference metadata advertised
+E06BG PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    0.89 sec
+E05BD PASS consecutive pressure snapshots, distributed union and instantaneous reset
+E05BE PASS 0006 and 0010 checkpoint hashes
+E05BE PASS t=6,9 CSV prefixes
+E06BG PASS serial vs resumed, 14 times, 32 nodes, 10 fields, max delta 7.5e-09
+E06BG PASS early FixedA_reaction_x, 9 samples, normal and resumed
+E06BG PASS late FixedB_reaction_x, 4 samples, normal and resumed
+E06BG PASS normal vs resumed, 14 times, 32 nodes, 10 fields, max delta 5.79e-09
+E06BG PASS t=6 checkpoint, max force imbalance 2.38e-11
+E06BG PASS A saved pressure at 4 and 8, two ramps, reversal and release
+E06BG PASS B saved pressure at 4 and 8, two ramps, reversal and release
+E06BG PASS History Push/Reverse/Restore/Release, stable IDs, history, merged surfaces and local mesh
+E06BG PASS Balance Push/Reverse/Restore/Release, stable IDs, history, merged surfaces and local mesh

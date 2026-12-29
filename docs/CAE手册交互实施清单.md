@@ -177,6 +177,7 @@
 | A171 | P1 [改变摩擦属性](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm) · [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-t-anajobeditortype.htm) | 连续换表并恢复作业。Abaqus 的 Recover 限 Explicit，Standard 走 Restart。 | [E05BD](p0-e05bd/verification.md) 已验 MOOSE 双进程同分区中断续算，双端待验 |
 | A172 | P1 [作业类型与恢复](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) | 第二次恢复时核对最新进度。GMP 增加历次日志供回看，Standard 另走 Restart。 | [E05BE](p0-e05be/verification.md) 已验 MOOSE 双进程同分区两次续算，双端待验 |
 | A173 | P1 [作业类型](https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-anaconcunjobtype.htm) · [X–Y 绘图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-c-xypproduce.htm) | 监控与连续恢复后多选历史变量，逐条核对采样点。 | [E06BF](p0-e06bf/verification.md) 已验 MOOSE 同机双进程，真实 ODB 与双端待验 |
+| A174 | P1 [历史输出绘图](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-xypreadhistory.htm) | 多选不同时段的请求，选择分析步、时间基准和帧增量。检查无样本反馈。 | [E06BG](p0-e06bg/verification.md) 已验 MOOSE 续算，真实 ODB 与双端待验 |
 
 ## 后续核验范围
 

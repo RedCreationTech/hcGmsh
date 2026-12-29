@@ -220,7 +220,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "friction_steps",
                               "friction_ramp",
                               "pressure_ramp", "pressure_start", "pressure_cycle",
-                              "pressure_recovery", "repeat_checkpoint"}[scenario],
+                              "pressure_recovery", "repeat_checkpoint",
+                              "history_ranges"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -252,7 +253,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (repeatMesh        ? "E06BF"
+      qInfo().noquote() << (scenario == 150   ? "E06BG"
+                          : repeatMesh        ? "E06BF"
                           : scenario == 148   ? "E05BE"
                           : scenario == 147   ? "E05BD"
                             : scenario == 146 ? "E05BC"
@@ -497,7 +499,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
   const bool pressureRamp = scenario == 145;
-  const bool pressureRecovery = scenario == 148;
+  const bool historyRanges = scenario == 150;
+  const bool pressureRecovery = scenario == 148 || historyRanges;
   const bool pressureCycle = scenario == 147 || pressureRecovery;
   const bool pressureStart = scenario == 146 || pressureCycle;
   const bool frictionRamp = scenario == 144 || pressureRamp || pressureStart;
@@ -23588,7 +23591,14 @@ $EndElements
         wait(1300);
       }
       input("caeExec", solver);
-      const QString mpiArgs = "Outputs/checkpoint=true Mesh/parallel_type=DISTRIBUTED";
+      QString mpiArgs = "Outputs/checkpoint=true Mesh/parallel_type=DISTRIBUTED";
+      if (historyRanges) {
+        mark("主输出保留全程，左支座到七点五秒，右支座从第九秒开始");
+        mpiArgs += " Outputs/early/sync_times=4 Outputs/late/sync_times=11"
+                   " Outputs/early/type=CSV Outputs/early/show=FixedA_reaction_x"
+                   " Outputs/early/end_time=7.5 Outputs/late/type=CSV"
+                   " Outputs/late/show=FixedB_reaction_x Outputs/late/start_time=9";
+      }
       if (pressureCycle) {
         mark("设置每步检查点，在并行化页选择两个进程");
         input("caeArgs", mpiArgs);
@@ -23625,6 +23635,18 @@ $EndElements
         check(QFile::copy(job["csv"].toString(), dir + "/normal.csv") &&
                   QFile::copy(job["exodus"].toString(), dir + "/normal.e") &&
                   QFile::copy(job["log"].toString(), dir + "/normal.log"), "normal files");
+        auto saveRanges = [&](const QVariantMap &run, const QString &prefix) {
+          if (!historyRanges)
+            return;
+          const auto paths = history::additionalOutputs(run);
+          check(paths.size() == 3 &&
+                    QJsonDocument::fromJson(run["step_times"].toByteArray()).array().size() == 4,
+                "three requests, four saved steps " + run["step_times"].toString());
+          for (auto part : QStringList{"early", "late"})
+            check(QFile::copy(paths.value("model_" + part + ".csv"),
+                              dir + "/" + prefix + part + ".csv"), part);
+        };
+        saveRanges(job, "normal-");
         mark("重新提交同一作业，在第七个增量开始时中断一个进程");
         button("caeBack");
         button("caeEdit");
@@ -23710,6 +23732,7 @@ $EndElements
                                           job["log"].toString().endsWith("recover-2.log"))) &&
                   !resumed.contains("Time Step 1,"),
               "resume " + resumed.right(360));
+        saveRanges(job, "");
         verifyMPI(job);
       }
       for (auto key : QStringList{"csv", "exodus", "input", "log"}) {
@@ -23893,6 +23916,98 @@ $EndElements
             wait(1900);
           }
         }
+        if (historyRanges) {
+          mark("第十二秒已超出左支座请求，核对当前帧无样本");
+          choose("caeHistoryRequest", "model_early.csv");
+          check(get("caeHistoryCurve")->property("samples").toInt() == 9 &&
+                    qobject_cast<QLabel *>(get("caeCurveValue"))->text().contains("没有匹配"),
+                "no extrapolated early value");
+          wait(900);
+          mark("右支座从第九秒开始，核对四个实际采样点");
+          choose("caeHistoryRequest", "model_late.csv");
+          check(get("caeHistoryCurve")->property("samples").toInt() == 4 &&
+                    qobject_cast<QLabel *>(get("caeCurveValue"))->text().contains("time = 12"),
+                "valid late value");
+          wait(900);
+          mark("历史输出中多选早段和晚段，绘制各自的总时间曲线");
+          auto action = findChild<QAction *>("resultHistoryAction");
+          check(action && action->isEnabled(), "history command");
+          action->trigger();
+          wait(740);
+          auto list = qobject_cast<QListWidget *>(get("historyVariables"));
+          check(list->count() == 8, "three histories");
+          const QString early = "FixedA_reaction_x · model_early.csv";
+          const QString late = "FixedB_reaction_x · model_late.csv";
+          auto selectVariable = [&](QString name, bool selected) {
+            const auto found = list->findItems(name, Qt::MatchExactly);
+            check(found.size() == 1, name);
+            list->scrollToItem(found.first());
+            found.first()->setSelected(selected);
+            wait(570);
+          };
+          list->clearSelection();
+          selectVariable(early, true);
+          selectVariable(late, true);
+          button("historyPlot");
+          auto verifyX = [&](const QList<QList<double>> &expected) {
+            const auto plots = cae_xy_->plotted();
+            check(plots.size() == expected.size(), "curve count " + plots.join(","));
+            for (int i = 0; i < expected.size(); ++i) {
+              const auto curve = cae_xy_->data().value(plots[i]);
+              check(curve.points.size() == expected[i].size(), curve.yLabel);
+              for (int j = 0; j < curve.points.size(); ++j)
+                check(curve.points[j].x() == expected[i][j], curve.yLabel + " time");
+              qInfo().noquote() << "E06BG curve" << curve.yLabel << expected[i];
+            }
+          };
+          verifyX({{0,1,2,3,4,5,6,6.5,7.5}, {9,10,11,12}});
+          auto tabs = qobject_cast<QTabWidget *>(get("historyTabs"));
+          mark("步与帧列出四步，单选反向步，只显示早段结果");
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+          auto steps = qobject_cast<QListWidget *>(get("historySteps"));
+          check(steps->count() == 4 && steps->item(1)->text() == "Reverse" &&
+                    steps->item(2)->text() == "Restore", "history step order");
+          auto use = [&](int row, bool on) {
+            auto item = steps->item(row);
+            const auto state = on ? Qt::Checked : Qt::Unchecked;
+            if (item->checkState() != state) {
+              steps->setCurrentItem(item);
+              steps->setFocus();
+              QKeyEvent space(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+              QApplication::sendEvent(steps, &space);
+              wait(360);
+            }
+            check(item->checkState() == state, "toggle step " + item->text());
+          };
+          use(0,false);
+          use(2,false);
+          use(3,false);
+          button("historyPlot");
+          verifyX({{4,5,6,6.5,7.5}});
+          check(qobject_cast<QLabel *>(get("historyMessage"))->text().contains("无样本"),
+                "missing late request feedback");
+          mark("再选恢复步，改为步时间，晚段首点保留一秒偏移");
+          use(2,true);
+          select("historyBasis",1);
+          button("historyPlot");
+          verifyX({{0,1,2,2.5,3.5},{1,2,3}});
+          mark("帧增量设为二，各请求从所在步的首个样本开始抽取");
+          qobject_cast<QSpinBox *>(get("historyStride"))->setValue(2);
+          button("historyPlot");
+          verifyX({{0,2,3.5},{1,3}});
+          mark("只选不含早段数据的步，提示无样本并保留当前图");
+          const auto prior = cae_xy_->plotted();
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(0).center());
+          selectVariable(late,false);
+          click(tabs->tabBar(), tabs->tabBar()->tabRect(1).center());
+          use(1,false);
+          button("historyPlot");
+          check(qobject_cast<QLabel *>(get("historyMessage"))->text().contains("无样本") &&
+                    cae_xy_->plotted() == prior, "empty step selection keeps plot");
+          verifyX({{0,2,3.5},{1,3}});
+          wait(1300);
+          button("historyClose");
+        }
         button("caeBack");
         button("caeClose");
         module(10);
@@ -23955,6 +24070,15 @@ $EndElements
                             steps[2].toObject()["params"].toObject()["_cae_force_ramp"].toVariant().toBool() &&
                             run["recoveries"].toVariant().toInt() == (pressureRecovery ? 2 : 1) &&
                             run["mpi_ranks"].toVariant().toInt() == 2, "MCP cycle and recovery");
+                  if (historyRanges) {
+                    const auto params = run.toVariantMap();
+                    check(history::additionalOutputs(params).size() == 3 &&
+                              QJsonDocument::fromJson(params["step_times"].toByteArray()).array().size() == 4,
+                          "MCP ranges and requests");
+                    qInfo("E06BG PASS multi-step partial histories, stride, missing samples and MCP");
+                    qInfo("cae_ui_e06_history_ranges PASS");
+                    return;
+                  }
                   if (pressureRecovery) {
                     qInfo("E05BE PASS two interruptions, two distributed recoveries, logs, 14 frames and MCP");
                     qInfo("cae_ui_e05_pressure_recovery PASS");
