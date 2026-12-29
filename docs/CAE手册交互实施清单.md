@@ -155,6 +155,7 @@
 | A149 | P1 [折面部分覆盖与斜边投影](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 复测折面上三维最近点、共边、容差筛选和未绑定节点。 | [E05AH](p0-e05ah/verification.md) 斜边两组实算通过。带间隙折面及双端待验 |
 | A150 | P1 [带间隙折面绑定与初始调整](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 复测折线和坡面最近点、距离阈值、初始调整和保留间隙。 | [E05AI](p0-e05ai/verification.md) 两组实算通过。折回面及双端待验 |
 | A151 | P1 [带间隙马鞍面的最近点与传力](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对照面内、有限边和角点投影，检查容差等号和初始调整。 | [E05AJ](p0-e05aj/verification.md) 固定容差两组实算通过。任意裁剪及双端待验 |
+| A152 | P1 [斜向分区曲面的间隙检查与传力](https://docs.software.vt.edu/abaqusv2025/English/SIMACAECSTRefMap/simacst-c-tiedconstraint.htm) | 对照斜分区的最近点，检查局部交叉和初始调整。 | [E05AK](p0-e05ak/verification.md) 固定容差两组实算通过。任意裁剪及双端待验 |
 
 ## 后续核验范围
 

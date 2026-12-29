@@ -13,8 +13,10 @@ GAP = 1/64
 SLOPE = .4
 
 
-def check(folder, keep, saddle=None):
+def check(folder, keep, saddle=None, panels=None):
     mesh = "saddle-gap-pressure.msh" if saddle else "ridge-gap-pressure.msh"
+    if panels:
+        mesh = "skew-gap-pressure.msh"
     fixture = ROOT / "tests/fixtures/cae" / mesh
     if (folder / "bar.msh").read_bytes() != fixture.read_bytes():
         raise ValueError("Unexpected mesh")
@@ -24,7 +26,7 @@ def check(folder, keep, saddle=None):
     cells = [list(map(int, line.split())) for line in
              source.split("$Elements\n")[1].splitlines()[1:19]]
     deck = (folder / "model.i").read_text()
-    label = ("E05AJ" if saddle else "E05AI") + (" retained" if keep else " adjusted")
+    label = ("E05AK" if panels else "E05AJ" if saddle else "E05AI") + (" retained" if keep else " adjusted")
     with (folder / "history.csv").open() as f:
         rows = list(csv.DictReader(f))
     with Dataset(folder / "field.e") as ds:
@@ -49,8 +51,11 @@ def check(folder, keep, saddle=None):
         if np.intersect1d(main, secondary).size or len(main) != 9 or len(base) != 9:
             raise ValueError("Unexpected shared nodes")
         initial = points[tags-1]
-        if saddle:
-            foot = saddle(initial)
+        if saddle or panels:
+            if panels:
+                foot, panel_weights = panels(initial, main, lower[:, 4:8], xyz)
+            else:
+                foot = saddle(initial)
             active = np.linalg.norm(foot-initial, axis=1) <= .0154
             np.testing.assert_array_equal(tags[~active], [1,12,22])
         else:
@@ -77,17 +82,20 @@ def check(folder, keep, saddle=None):
                 deck.count("type = LinearNodalConstraint") != 3*len(tied) or
                 deck.count("type = Terminator") != len(main)+len(tied)):
             raise ValueError("Unexpected adjustment, equation or guard count")
-        x, y, _ = foot[active].T
-        xm, ym = xyz[main, :2].T
-        hats = {0.: np.maximum(0, 1-y/.375), 1.: np.maximum(0, (y-.375)/.625)}
-        hats[.375] = 1-hats[0.]-hats[1.]
-        if saddle:
-            xh = {0.: np.maximum(0, 1-x/.375), 1.: np.maximum(0, (x-.375)/.625)}
-            xh[.375] = 1-xh[0.]-xh[1.]
-            bx = np.column_stack([xh[v] for v in xm])
+        if panels:
+            weights = panel_weights[active]
         else:
-            bx = np.maximum(0, 1-2*abs(x[:, None]-xm))
-        weights = np.column_stack([hats[v] for v in ym])*bx
+            x, y, _ = foot[active].T
+            xm, ym = xyz[main, :2].T
+            hats = {0.: np.maximum(0, 1-y/.375), 1.: np.maximum(0, (y-.375)/.625)}
+            hats[.375] = 1-hats[0.]-hats[1.]
+            if saddle:
+                xh = {0.: np.maximum(0, 1-x/.375), 1.: np.maximum(0, (x-.375)/.625)}
+                xh[.375] = 1-xh[0.]-xh[1.]
+                bx = np.column_stack([xh[v] for v in xm])
+            else:
+                bx = np.maximum(0, 1-2*abs(x[:, None]-xm))
+            weights = np.column_stack([hats[v] for v in ym])*bx
         np.testing.assert_allclose(weights @ xyz[main], foot[active], atol=1.e-12, rtol=0)
         for i, node in enumerate(tied):
             for k in "xyz":
@@ -136,7 +144,7 @@ def check(folder, keep, saddle=None):
             if frame and (abs(work) < 1.e-12 or (keep and abs(moments).max() < 1.e-6)):
                 raise ValueError("Missing interface work or local offset moment")
         center = by_tag[12]
-        if keep and not saddle and abs(r[2, center, 2]) < 1.e-6:
+        if keep and not (saddle or panels) and abs(r[2, center, 2]) < 1.e-6:
             raise ValueError("No load on retained ridge")
         print(f"{label} PASS {len(tied)} tied, {len(free)} free, all 50 source positions, "
               f"3 frames, weights, work and moments, Rz {reaction[2]:.10g} N, "

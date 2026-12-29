@@ -196,7 +196,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "trimmed_tie",
                               "bevel_tie",
                               "ridge_gap_tie",
-                              "saddle_gap_tie"}[scenario],
+                              "saddle_gap_tie",
+                              "skew_gap_tie"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -228,7 +229,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 127   ? "E05AJ"
+      qInfo().noquote() << (scenario == 128   ? "E05AK"
+                            : scenario == 127 ? "E05AJ"
                             : scenario == 126 ? "E05AI"
                             : scenario == 125 ? "E05AH"
                             : scenario == 124 ? "E05AG"
@@ -411,7 +413,10 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool midsideTie = scenario == 119;
   const bool fullTie = scenario == 120;
   const bool trimmedTie = scenario == 124;
-  const bool saddleGap = scenario == 127;
+  const bool skewGap = scenario == 128;
+  std::vector<std::array<double, 3>> skewFeet;
+  const bool saddleGap = scenario == 127 || skewGap;
+  const double upperLimit = skewGap ? .019 : .015625;
   const bool variableGap = scenario == 126 || saddleGap;
   const double gapLimit = saddleGap ? .0154 : .015;
   const bool bevelTie = scenario == 125;
@@ -435,8 +440,9 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool mixed = scenario == 110 || tied;
   if (variableGap) {
     mesh = dir + "/bar.msh";
-    check(QFile::copy(src + (saddleGap ? "saddle-gap-pressure.msh"
-                                       : "ridge-gap-pressure.msh"),
+    check(QFile::copy(src + (skewGap     ? "skew-gap-pressure.msh"
+                             : saddleGap ? "saddle-gap-pressure.msh"
+                                         : "ridge-gap-pressure.msh"),
                       mesh),
           "ridge gap fixture");
     auto examine = [&](QString path, double limit, bool adjust) {
@@ -448,8 +454,41 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                             {{"tolerance", limit}, {"adjust", adjust}});
     };
     const double gap = .015625;
-    auto all = examine(mesh, gap, false);
-    if (saddleGap) {
+
+    auto all = examine(mesh, upperLimit, false);
+    if (skewGap) {
+      check(all.error.isEmpty() && all.tie_variable_gap &&
+                all.tie_bilinear == 4 && all.tie_offset_nodes == 13 &&
+                all.tie_free.isEmpty() && all.tie_transform.isEmpty() &&
+                std::abs(all.tie_max_distance - .018666925487711112) < 1.e-12 &&
+                std::abs(all.tie_weights.value(12).value(43) -
+                         .73100305368393026) < 1.e-12,
+            "skew threshold " + all.error);
+      auto exact = examine(mesh, gap, false);
+      check(exact.error.isEmpty() && exact.tie_free == QSet<quint64>{12} &&
+                exact.tie_max_distance == gap,
+            "skew exact " + exact.error);
+      auto partial = examine(mesh, gapLimit, true);
+      check(partial.error.isEmpty() && partial.tie_adjust_error.isEmpty() &&
+                partial.tie_bound ==
+                    QSet<quint64>{2, 3, 4, 9, 10, 14, 21, 25, 26, 28} &&
+                partial.tie_free == QSet<quint64>{1, 12, 22} &&
+                partial.tie_offset_nodes == 10 &&
+                partial.tie_nearest_free == gap &&
+                partial.tie_transform.size() == 3 &&
+                std::abs(partial.tie_weights.value(2).value(43) -
+                         .00058856044645932081) < 1.e-12,
+            "skew partial " + partial.error + partial.tie_adjust_error);
+      for (auto id : partial.tie_bound) {
+        auto v = partial.tie_points.value(id).split(' ');
+        check(v.size() == 3, "skew foot");
+        skewFeet.push_back({v[0].toDouble(), v[1].toDouble(), v[2].toDouble()});
+      }
+      auto interior = examine(mesh, .015, false);
+      check(interior.error.isEmpty() &&
+                interior.tie_bound == QSet<quint64>{4, 21},
+            "skew two feet " + interior.error);
+    } else if (saddleGap) {
       auto center = all.tie_weights.value(12);
       check(all.error.isEmpty() && all.tie_variable_gap &&
                 all.tie_bilinear == 4 && all.tie_offset_nodes == 13 &&
@@ -510,7 +549,7 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       check(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
             "ridge variant");
       file.close();
-      return examine(file.fileName(), gap, false);
+      return examine(file.fileName(), upperLimit, false);
     };
     auto reversed = bytes;
     if (saddleGap) {
@@ -539,8 +578,30 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
       check(wrong.error.contains("穿透"), "saddle penetration " + wrong.error);
       auto crossed = variant("crossing", shiftMain(true));
       check(crossed.error.contains("交叉"), "saddle crossing " + crossed.error);
-      qInfo("E05AJ PASS reordered saddle, interior and edge feet, exact "
-            "threshold, crossing and penetration");
+      if (skewGap) {
+        auto translated = bytes.split('\n');
+        const int first = translated.indexOf("$Nodes") + 2;
+        for (int i = first; i < first + 50; ++i) {
+          auto row = translated[i].split(' ');
+          row[1] = QByteArray::number(row[1].toDouble() + 10, 'g', 17);
+          translated[i] = row.join(' ');
+        }
+        auto shifted = variant("translated", translated.join('\n'));
+        check(shifted.error.isEmpty() && shifted.tie_bound == all.tie_bound &&
+                  std::abs(shifted.tie_max_distance - all.tie_max_distance) <
+                      1.e-12,
+              "translated skew panels " + shifted.error);
+        auto intrusion = bytes;
+        intrusion.replace("43 0.4375 0.40625 -0.0126953125",
+                          "43 0.4375 0.40625 0.005");
+        auto collision = variant("local-crossing", intrusion);
+        check(collision.error.contains("交叉"),
+              "skew interior crossing " + collision.error);
+        qInfo("E05AK PASS panel order, distances, local crossing and "
+              "penetration");
+      } else
+        qInfo("E05AJ PASS reordered saddle, interior and edge feet, exact "
+              "threshold, crossing and penetration");
     } else {
       auto invaded = bytes;
       invaded.replace("-0.015625", "0.015625").replace("0.184375", "0.215625");
@@ -20712,7 +20773,8 @@ $EndElements
           button("caeContinue");
           check(message().contains("交换"), "wrong order " + message());
           wait(1300);
-          mark(saddleGap     ? "交换主从面，选择下部马鞍面"
+          mark(skewGap       ? "交换主从面，选择下部斜分区曲面"
+               : saddleGap   ? "交换主从面，选择下部马鞍面"
                : variableGap ? "交换主从面，选择下部带间隙折面"
                : bevelTie    ? "交换主从面，选择斜边截短的下部折面"
                : trimmedTie  ? "交换主从面，选择带缺口的马鞍面作主面"
@@ -20760,10 +20822,12 @@ $EndElements
             input("caeTolerance", "0.014");
             check(message().contains("超出位置容差"), message());
             wait(1900);
-            mark(saddleGap ? "容差等于最大距离，十三点均绑定"
-                           : "容差等于折线间隙，十三点均绑定");
-            input("caeTolerance", "0.015625");
-            check(message().contains("最大绑定距离 0.015625") &&
+            mark(skewGap     ? "容差增至零点零一九，十三点均绑定"
+                 : saddleGap ? "容差等于最大距离，十三点均绑定"
+                             : "容差等于折线间隙，十三点均绑定");
+            input("caeTolerance", QString::number(upperLimit));
+            check(message().contains(skewGap ? "最大绑定距离 0.01866"
+                                             : "最大绑定距离 0.015625") &&
                       message().contains("调整 13 个"),
                   message());
             wait(1950);
@@ -21207,7 +21271,9 @@ $EndElements
                     output.open(QIODevice::WriteOnly) &&
                     output.write(payload) == payload.size(),
                 "trimmed offset deck " + kept.errors.join(","));
-          if (saddleGap)
+          if (skewGap)
+            qInfo("E05AK PASS same tolerance retained-gap input, 30 equations");
+          else if (saddleGap)
             qInfo("E05AJ PASS same tolerance retained-gap input, 30 equations");
           else if (variableGap)
             qInfo("E05AI PASS retained-gap input, 39 equations");
@@ -21480,7 +21546,8 @@ $EndElements
               check(std::abs(u->GetComponent(i, 2) - expected) < 1e-15,
                     "mixed Z displacement");
             }
-            const double qRef = saddleGap     ? 4.04911903655e-9
+            const double qRef = skewGap       ? 4.0475749058041e-9
+                                : saddleGap   ? 4.04911903655e-9
                                 : variableGap ? 4.05885179056e-9
                                 : bevelTie    ? 6.62547044265e-9
                                 : trimmedTie  ? 4.87610946080e-9
@@ -21494,7 +21561,8 @@ $EndElements
                                 : nodeTie     ? 9.64530468782e-9
                                 : partialTie  ? 1.48289341523e-8
                                               : 3.059263e-9;
-            const double fRef = saddleGap     ? 1.67659166357e-9
+            const double fRef = skewGap       ? 1.6883133461228e-9
+                                : saddleGap   ? 1.67659166357e-9
                                 : variableGap ? 1.81541564615e-9
                                 : bevelTie    ? 2.75506440775e-9
                                 : trimmedTie  ? 2.81157650290e-9
@@ -21517,7 +21585,8 @@ $EndElements
           }
           qInfo("%s PASS displacement from both blocks at all three frames, "
                 "multiplier excluded",
-                saddleGap     ? "E05AJ"
+                skewGap       ? "E05AK"
+                : saddleGap   ? "E05AJ"
                 : variableGap ? "E05AI"
                 : bevelTie    ? "E05AH"
                 : trimmedTie  ? "E05AG"
@@ -21612,8 +21681,16 @@ $EndElements
                     x[0] == x[1] && (x[0] == 0 || x[0] == .5 || x[0] == 1);
                 const double height =
                     .5 * (x[0] - .5) * (x[1] - .5) - (free ? 0 : .015625);
-                check(std::abs(x[2] - height) < 1.e-7 &&
-                          (expected == 13 || (expected == 3) == free),
+                const bool onPanel =
+                    skewGap && !free
+                        ? std::any_of(skewFeet.begin(), skewFeet.end(),
+                                      [&](const auto &pt) {
+                                        return std::hypot(pt[0] - x[0],
+                                                          pt[1] - x[1],
+                                                          pt[2] - x[2]) < 1.e-7;
+                                      })
+                        : std::abs(x[2] - height) < 1.e-7;
+                check(onPanel && (expected == 13 || (expected == 3) == free),
                       name + " saddle gap points");
               } else if (variableGap) {
                 bool ridge = x[0] == .5;
@@ -21804,7 +21881,10 @@ $EndElements
           check(viewer_->geom_->GetOutput()->GetNumberOfPolys() > 0,
                 "restore all");
           button("resultGroupDismiss");
-          if (saddleGap)
+          if (skewGap)
+            qInfo("E05AK PASS disp_z, 10 adjusted, 3 free, union and half load "
+                  "recall");
+          else if (saddleGap)
             qInfo("E05AJ PASS disp_z, 10 adjusted, 3 free, union and half load "
                   "recall");
           else if (variableGap)
@@ -21864,6 +21944,12 @@ $EndElements
           if (variableGap) {
             check(bond["tolerance"].toVariant().toDouble() == gapLimit,
                   "MCP nonplanar tolerance");
+            if (skewGap) {
+              qInfo("E05AK PASS 30 equations, 19 guards, adjustment, reload "
+                    "and MCP");
+              qInfo("cae_ui_e05_skew_gap_tie PASS");
+              return;
+            }
             if (saddleGap) {
               qInfo("E05AJ PASS 30 equations, 19 guards, adjustment, reload "
                     "and MCP");

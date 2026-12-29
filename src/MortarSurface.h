@@ -898,6 +898,147 @@ inline bool matchFolded(const Patch &main, const Patch &secondary,
   return true;
 }
 
+// A straight-edged QUAD8 with centred midsides has a bilinear geometry
+// map, just like QUAD4. On a convex footprint, the tangent plane at the
+// centre bounds its height to within |mixed term|/4 along the chart axis.
+// Subdivide only for the separation proof. Projection and interpolation
+// always use the original elements.
+inline bool separatedQuads(const Polygon &lower, const Polygon &upper,
+                           const Point &axis, double eps, int depth,
+                           int &budget) {
+  const auto common = intersection(lower, upper, axis, 0.);
+  if (common.empty())
+    return true;
+  struct Bound {
+    Point centre, slope;
+    double error;
+    Bound(const Polygon &p, const Point &axis) {
+      centre = .25 * (p[0] + p[1] + p[2] + p[3]);
+      slope = (p[2] - p[0]).cross(p[3] - p[1]);
+      slope /= slope.dot(axis);
+      error = .25 * std::abs(slope.dot((p[0] - p[1]) + (p[2] - p[3])));
+    }
+  };
+  const Bound lo(lower, axis), hi(upper, axis);
+  double minimum = std::numeric_limits<double>::infinity();
+  for (const auto &v : common) {
+    double gap = hi.slope.dot(hi.centre - v) - lo.slope.dot(lo.centre - v);
+    if (!std::isfinite(gap))
+      return false;
+    minimum = std::min(minimum, gap);
+  }
+  if (minimum > lo.error + hi.error + eps)
+    return true;
+  if (minimum + lo.error + hi.error <= eps || !depth || --budget < 0)
+    return false;
+  bool splitLower = lo.error >= hi.error;
+  const auto &p = splitLower ? lower : upper;
+  for (int i = 0; i < 4; ++i) {
+    Polygon child{p[i], .5 * (p[i] + p[(i + 1) % 4]),
+                  splitLower ? lo.centre : hi.centre,
+                  .5 * (p[i] + p[(i + 3) % 4])};
+    if (!separatedQuads(splitLower ? child : lower, splitLower ? upper : child,
+                        axis, eps, depth - 1, budget))
+      return false;
+  }
+  return true;
+}
+
+// Allow independent warped panels only if both patches are graphs in
+// one chart and have a certified positive gap over their entire overlap.
+inline bool
+matchSeparatedPanels(const Patch &main, const Patch &secondary,
+                     const std::map<size_t, Point> &xyz,
+                     const std::set<size_t> &surface,
+                     const std::map<size_t, int> &owner, double eps,
+                     MooseInputGenerator::Input::MixedOrder &layout) {
+  if (!layout.tie_shared.isEmpty())
+    return false;
+  Point axis = Point::Zero();
+  for (const auto &face : main.faces) {
+    const auto &c = face.corners;
+    if (c.size() != 4)
+      return false;
+    const Point n =
+        (xyz.at(c[2]) - xyz.at(c[0])).cross(xyz.at(c[3]) - xyz.at(c[1]));
+    axis += axis.dot(n) < 0 ? -n : n;
+  }
+  if (!(axis.norm() > eps * eps))
+    return false;
+  axis.normalize();
+  const Point origin = xyz.at(main.faces.front().corners.front());
+  double low = 0, high = 0;
+  std::map<size_t, Point> chart;
+  for (auto id : surface) {
+    const Point v = xyz.at(id) - origin;
+    double h = axis.dot(v);
+    chart.emplace(id, v - h * axis);
+    low = std::min(low, h);
+    high = std::max(high, h);
+  }
+  int sign = 0;
+  for (const auto &[id, order] : owner) {
+    if (surface.count(id))
+      continue;
+    double h = axis.dot(xyz.at(id) - origin);
+    int direction = (h > high + eps  ? 1
+                     : h < low - eps ? -1
+                                     : 0) *
+                    (order == 2 ? 1 : -1);
+    if (!direction || (sign && sign != direction))
+      return false;
+    sign = direction;
+  }
+  if (!sign)
+    return false;
+  axis *= sign;
+  std::vector<Polygon> primary;
+  bool covered = false;
+  for (const Patch *patch : {&main, &secondary}) {
+    if (!patch->validPerimeter(chart, eps))
+      return false;
+    std::vector<Polygon> footprints;
+    for (const auto &face : patch->faces) {
+      auto outline = polygon(face, chart, axis, eps);
+      if (outline.size() != 4)
+        return false;
+      for (const auto &prior : footprints)
+        if (overlap(outline, prior, axis, eps) >
+            std::min(polygonArea(outline), polygonArea(prior)) * 1.e-9)
+          return false;
+      footprints.push_back(outline);
+      auto panel = polygon(face, xyz, axis, eps);
+      if (panel.size() != 4)
+        return false;
+      for (auto &v : panel)
+        v -= origin;
+      if (patch == &main) {
+        primary.push_back(panel);
+        continue;
+      }
+      for (const auto &other : primary) {
+        int budget = 8192;
+        if (!separatedQuads(other, panel, axis, eps, 16, budget)) {
+          layout.error =
+              QString(
+                  "节点 %1 附近无法确认曲面正间隙，请检查穿透、交叉或过小间隙")
+                  .arg(face.corners.front());
+          return false;
+        }
+        if (!covered && overlap(outline, other, axis, 0.) > eps * eps)
+          covered = true;
+      }
+    }
+  }
+  if (!covered)
+    return false;
+  layout.tie_folds = 0;
+  layout.tie_bilinear = int(main.faces.size());
+  layout.tie_variable_gap = true;
+  layout.error.clear();
+  return true;
+}
+
 inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
                         const QVariantMap &options,
                         const std::map<size_t, int> &owner,
@@ -996,12 +1137,15 @@ inline bool matchPlanes(int mainTag, int secondaryTag, double area, bool nodal,
     if (!(normal.norm() > eps * eps))
       return false;
     normal.normalize();
-    if (first.size() == 4 &&
-        std::abs(normal.dot(xyz.at(first[3]) - xyz.at(first[0]))) > eps) {
-      if (!matchBilinear(main, secondary, xyz, surface, owner, eps, layout))
-        return false;
-    } else if (!matchFolded(main, secondary, normal, xyz, surface, owner, eps,
-                            layout))
+    const bool warped =
+        first.size() == 4 &&
+        std::abs(normal.dot(xyz.at(first[3]) - xyz.at(first[0]))) > eps;
+    const bool matched = warped ? matchBilinear(main, secondary, xyz, surface,
+                                                owner, eps, layout)
+                                : matchFolded(main, secondary, normal, xyz,
+                                              surface, owner, eps, layout);
+    if (!matched && !matchSeparatedPanels(main, secondary, xyz, surface, owner,
+                                          eps, layout))
       return false;
     gap = 0;
   } else {

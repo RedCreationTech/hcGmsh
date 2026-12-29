@@ -251,6 +251,7 @@ VOLUMES = [
     ("p0-e05ah", "E05AH", "折面部分覆盖与斜边投影传力", "核对斜边投影距离、容差切换、共享与未绑定节点、三帧传力和显示组。"),
     ("p0-e05ai", "E05AI", "带间隙折面绑定与初始调整", "核对坡面与折线的最近距离、初始调整、保留间隙、三帧传力和显示组。"),
     ("p0-e05aj", "E05AJ", "带间隙马鞍面的最近点与传力", "核对面内、边、角点投影及相同容差下的初始调整、三帧传力和显示组。"),
+    ("p0-e05ak", "E05AK", "斜向分区曲面的间隙检查与传力", "核对斜向分区的最近点、容差和初始调整、三帧传力和显示组。"),
 ]
 STYLE = """
 *{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#132c41;font:16px/1.65 system-ui,sans-serif}
@@ -435,10 +436,12 @@ def build():
                   ROOT / "tests/verify_bevel_tie.py", ROOT / "tests/fixtures/cae/bevel-pressure.msh",
                   ROOT / "tests/verify_ridge_gap_tie.py", ROOT / "tests/fixtures/cae/ridge-gap-pressure.msh",
                   ROOT / "tests/verify_saddle_gap_tie.py", ROOT / "tests/fixtures/cae/saddle-gap-pressure.msh",
+                  ROOT / "tests/verify_skew_gap_tie.py", ROOT / "tests/fixtures/cae/skew-gap-pressure.msh",
                   *(DOCS / "p0-e05ag/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ah/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05ai/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05aj/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
+                  *(DOCS / "p0-e05ak/offset" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   *(DOCS / "p0-e05z/keep" / name for name in ("model.i", "bar.msh", "history.csv", "field.e", "solver.txt")),
                   ROOT / "tests/verify_tied_pressure.py", ROOT / "tests/fixtures/cae/tied-pressure.msh",
                   ROOT / "tests/verify_linked_fields.py", DOCS / "p0-e06d/linked.gmp.yaml",
