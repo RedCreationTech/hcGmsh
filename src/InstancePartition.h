@@ -6,11 +6,13 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_List.hxx>
 #include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
+#include <TopoDS_Shape.hxx>
 #include <cmath>
 #include <gp_Pln.hxx>
 #include <stdexcept>
@@ -67,7 +69,7 @@ inline TopoDS_Shape partitionInstance(TopoDS_Shape shape,
         throw std::runtime_error("切面法向不能为零");
       normal = gp_Dir(v);
     }
-    TopTools_ListOfShape args, tools;
+    NCollection_List<TopoDS_Shape> args, tools;
     args.Append(shape);
     tools.Append(
         BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(normal.XYZ() * distance), normal))

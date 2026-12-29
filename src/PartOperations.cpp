@@ -48,6 +48,7 @@
 #include <BRep_Tool.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_List.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <QScopeGuard>
@@ -57,7 +58,7 @@
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
+#include <TopoDS_Shape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <exception>
@@ -1954,7 +1955,7 @@ class PartOperations final : public QWidget {
         if (pieces.byGroup.contains(group)) {
           BRepAlgoAPI_Common common;
           common.SetNonDestructive(true);
-          TopTools_ListOfShape arguments, tools;
+          NCollection_List<TopoDS_Shape> arguments, tools;
           arguments.Append(old[i]);
           tools.Append(next[j]);
           common.SetArguments(arguments);
@@ -2870,7 +2871,7 @@ class PartOperations final : public QWidget {
     }
     TopoDS_Shape volume = result;
     if (attached.contains(true)) {
-      TopTools_ListOfShape objects;
+      NCollection_List<TopoDS_Shape> objects;
       objects.Append(result);
       objects.Append(compound(faces));
       BRepAlgoAPI_Splitter join;
@@ -2899,7 +2900,7 @@ class PartOperations final : public QWidget {
   // the side containing the start cap, never extend an infinite plane.
   TopoDS_Shape clipped(const TopoDS_Shape &prism, const TopoDS_Shape &cap,
                        const TopoDS_Face &end) const {
-    TopTools_ListOfShape args, tools;
+    NCollection_List<TopoDS_Shape> args, tools;
     args.Append(prism);
     tools.Append(end);
     BRepAlgoAPI_Splitter split;
@@ -3229,7 +3230,7 @@ class PartOperations final : public QWidget {
               "多体加料请关闭保留内部边界");
       // Work on each selected cell, then imprint touching neighbours without
       // removing material from them. Check lineage before accepting the result.
-      TopTools_ListOfShape args;
+      NCollection_List<TopoDS_Shape> args;
       for (int i = 1; i <= solids.Extent(); ++i) {
         auto body = solids(i);
         if (active.contains(i)) {
@@ -3264,7 +3265,7 @@ class PartOperations final : public QWidget {
       shellArea = area(prism);
       require(shellArea > 1e-8, "曲面面积为零");
       if (rotating && keepInternal) {
-        TopTools_ListOfShape parts;
+        NCollection_List<TopoDS_Shape> parts;
         parts.Append(shape);
         parts.Append(prism);
         BRepAlgoAPI_Splitter imprint;
@@ -3285,7 +3286,7 @@ class PartOperations final : public QWidget {
       TopExp::MapShapes(result, TopAbs_SOLID, bodies);
       require(bodies.Extent() == 1, "加料轮廓未全部连接至目标实体");
       if (keepInternal) {
-        TopTools_ListOfShape parts;
+        NCollection_List<TopoDS_Shape> parts;
         parts.Append(shape);
         parts.Append(prism);
         BRepAlgoAPI_Splitter split;
@@ -3348,7 +3349,7 @@ class PartOperations final : public QWidget {
   }
   void imprint() {
     const bool path = partitionMethod == "ShortestPath";
-    TopTools_ListOfShape objects, tools;
+    NCollection_List<TopoDS_Shape> objects, tools;
     for (int i = 1; i <= solids.Extent(); ++i)
       objects.Append(solids(i));
     if (path) {
@@ -3398,7 +3399,7 @@ class PartOperations final : public QWidget {
       return imprint();
     require(!selected.isEmpty(), "请至少选择一个区域");
     gp_Pln plane(planePoint, planeNormal);
-    TopTools_ListOfShape objects, tools;
+    NCollection_List<TopoDS_Shape> objects, tools;
     TopoDS_Shape splitter;
     if (curvedPartition())
       splitter = extendedSurface();
@@ -3415,7 +3416,7 @@ class PartOperations final : public QWidget {
     require(op.IsDone(), "切分失败，请重选切面");
     auto result = op.Shape();
     if (selected.size() < solids.Extent()) {
-      TopTools_ListOfShape all;
+      NCollection_List<TopoDS_Shape> all;
       all.Append(result);
       for (int i = 1; i <= solids.Extent(); ++i)
         if (!selected.contains(i))
@@ -8109,7 +8110,7 @@ class PartOperations final : public QWidget {
     const auto edge = BRepBuilderAPI_MakeEdge(along(t - radius), along(t + radius)).Edge();
     BRepAlgoAPI_Common overlap;
     overlap.SetNonDestructive(true);
-    TopTools_ListOfShape arguments, tools;
+    NCollection_List<TopoDS_Shape> arguments, tools;
     arguments.Append(edge);
     tools.Append(face);
     overlap.SetArguments(arguments);

@@ -5,6 +5,7 @@
 #include "SketchSpline.h"
 #include <Geom_BSplineCurve.hxx>
 #include <NCollection_Array1.hxx>
+#include <NCollection_List.hxx>
 #include <stdexcept>
 
 #include <GCS.h>
@@ -859,7 +860,7 @@ QStringList profile_cell_keys(const SketchDocument& doc, const QString& operatio
   // Boolean preparation may add p-curves to the input solids. Preserve
   // the imported BREP for subsequent feature identity checks.
   auto commonVolume = [&](const TopoDS_Shape& a, const TopoDS_Shape& b) {
-    TopTools_ListOfShape left, right;
+    NCollection_List<TopoDS_Shape> left, right;
     left.Append(a);
     right.Append(b);
     BRepAlgoAPI_Common op;
