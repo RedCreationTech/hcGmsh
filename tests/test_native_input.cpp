@@ -296,6 +296,49 @@ int main(int argc, char** argv) {
   QList<QPair<QString, QVariantMap>> timeline;
   for (auto &step : stages.entries)
     timeline.append({step.name, step.params});
+  {
+    auto entries = stages.entries;
+    entries[0].params["end_time"] = "4";
+    entries[2].params["end_time"] = "3";
+    entries << ProjectModelEntry{"Steel", {}, "Steel", "InteractionProperties", {},
+                                 {{"type", "ContactProperty"}, {"formulation", "mortar"},
+                                  {"model", "coulomb"}, {"friction_pressures", "0 1000 2000"},
+                                  {"friction_coefficients", "0.1 0.18 0.3"}}}
+            << ProjectModelEntry{"Glide", {}, "Glide", "InteractionProperties", {},
+                                 {{"type", "ContactProperty"}, {"formulation", "mortar"},
+                                  {"model", "coulomb"}, {"friction_coefficient", "0.08"}}}
+            << ProjectModelEntry{"Pair", {}, "Pair", "Interactions", {},
+                                 {{"type", "Contact"}, {"primary", "Base"}, {"secondary", "Left"},
+                                  {"_cae_start", "A"}, {"contact_property_id", "Steel"}}};
+    auto &pair = entries.last().params;
+    const QVariantMap reverse{{"contact_property_id", "Glide"}};
+    step_view::FrictionSchedules laws;
+    QStringList errors;
+    auto project = [&](QVariantMap change) {
+      errors.clear();
+      step_view::setChanges(pair, {{"B", change}, {"C", QVariantMap{{"contact_property_id", "Steel"}}}});
+      step_view::project(entries, &errors, nullptr, nullptr, nullptr, {}, &laws);
+    };
+    project(reverse);
+    const auto cycle = laws.value("Pair");
+    CHECK(errors.empty() && cycle.size() == 3 && cycle.value(0).contains("x-") &&
+          cycle.value(4).toDouble() == 0.08 && cycle.value(6) == cycle.value(0));
+    project({{"contact_property_id", "Steel"}});
+    CHECK(errors.empty() && laws.empty());
+    for (auto change : QList<QVariantMap>{{{"_active", false}}, {{"secondary", "Right"}},
+                                         {{"contact_property_id", "Missing"}}}) {
+      project(change);
+      CHECK(!errors.empty() && laws.empty());
+    }
+    entries[0].params["_cae_switch"] = false;
+    project(reverse);
+    CHECK(!errors.empty() && laws.empty());
+    entries[0].params["_cae_disabled"] = true;
+    entries[2].params["_cae_disabled"] = true;
+    project(reverse);
+    CHECK(errors.empty() && laws.empty());
+    qInfo("E05AZ PASS pressure to constant and back, inactive, geometry, missing property, opt-out and single step");
+  }
   auto frozen = history::stepTimes(timeline);
   auto ranges = history::fieldSteps(frozen.toUtf8(), {0, 1, 2, 3, 4, 5, 6});
   CHECK(ranges.size() == 3 && ranges[0].has(2) && ranges[1].has(2) &&

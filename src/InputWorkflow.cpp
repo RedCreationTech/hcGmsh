@@ -194,7 +194,7 @@ QString InputWorkflow::assemble(const Generator::Input& model,
   // Mortar contact creates multiple top-level child blocks across roots.
   // Remove just our reserved children, including on switch back to penalty.
   static const QRegularExpression mortarContact(
-      R"((?m)^\[(?:Mesh|Functions|Variables|Constraints|UserObjects)/gmp_mortar_[0-9]+_[A-Za-z0-9]+\]\r?\n(?:  [^\r\n]*\r?\n)+\[\]\r?(?:\n|$))");
+      R"((?m)^\[(?:Mesh|Functions|Variables|Constraints|UserObjects|Postprocessors)/gmp_mortar_[0-9]+_[A-Za-z0-9]+\]\r?\n(?:  [^\r\n]*\r?\n)+\[\]\r?(?:\n|$))");
   input.remove(mortarContact);
   if (!model.mesh_path.isEmpty()) input = inject_mesh_block(input, model.mesh_path);
   // Suppressing or reselecting the tie must not leave any old multipliers.

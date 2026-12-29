@@ -214,7 +214,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
                               "merge_pairs",
                               "angle_pairs",
                               "manual_pairs",
-                              "step_pairs"}[scenario],
+                              "step_pairs",
+                              "friction_steps"}[scenario],
           clip = dir + "/" + stage;
   bool recording = qEnvironmentVariableIsSet("GMP_PART_RECORD");
   auto check = [&](bool x, QString why) {
@@ -246,7 +247,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   };
   auto mark = [&](QString title) {
     if (scenario >= 6)
-      qInfo().noquote() << (scenario == 142   ? "E05AY"
+      qInfo().noquote() << (scenario == 143   ? "E05AZ"
+                         : scenario == 142   ? "E05AY"
                             : scenario == 141 ? "E05AX"
                             : scenario == 140 ? "E05AW"
                             : scenario == 139 ? "E05AV"
@@ -483,7 +485,8 @@ void MainWindow::run_cae_contract(const QString &dir, int scenario) {
   const bool bulkPairs = scenario == 137;
   const bool editPairs = scenario == 136 || bulkPairs;
   const bool gapPairs = scenario == 138;
-  const bool stepPairs = scenario == 142;
+  const bool frictionSteps = scenario == 143;
+  const bool stepPairs = scenario == 142 || frictionSteps;
   const bool mergePairs = scenario == 139 || stepPairs;
   const bool anglePairs = scenario == 140;
   const bool manualPairs = scenario == 141;
@@ -21138,17 +21141,46 @@ $EndElements
           wait(1200);
           button("caePreviewBack");
           button("caeClose");
-          mark("恢复传递并激活卸载步，全程使用 Steel");
+          mark(frictionSteps ? "激活卸载步，保留反向步的 Glide"
+                             : "恢复传递并激活卸载步，全程使用 Steel");
           module(7);
           button("caeInteractions");
-          cell(0,4);
-          button("caeReset");
+          if (!frictionSteps) {
+            cell(0,4);
+            button("caeReset");
+          }
           cell(0,5);
           button("caeActivate");
-          check(text(0,3)=="已创建" && text(0,4)=="已传递" && text(0,5)=="已传递",
-                "reactivated and inherited");
+          check(text(0,3)=="已创建" && text(0,4)==(frictionSteps ? "已修改" : "已传递") &&
+                    text(0,5)=="已传递", "reactivated and inherited");
           wait(1100);
           button("caeClose");
+          if (frictionSteps) {
+            mark("开启按步切换，核对第四秒的同步时刻");
+            module(6);
+            button("caeSteps");
+            toggle("caeSwitchSteps");
+            wait(950);
+            button("caePreviewSteps");
+            toggle("caePreviewCombined");
+            tabs = qobject_cast<QTabWidget *>(get("caePreviewTabs"));
+            tabs->setCurrentIndex(1);
+            page = qobject_cast<QPlainTextEdit *>(get("caePreview1"));
+            check(page->toPlainText().contains("sync_times = '4'"), "boundary " + message());
+            page->find("sync_times");
+            wait(1500);
+            mark("检查反向步开始后摩擦系数切到 0.08");
+            tabs->setCurrentIndex(2);
+            page = qobject_cast<QPlainTextEdit *>(get("caePreview2"));
+            check(page->toPlainText().contains("TimePostprocessor") &&
+                      page->find("if(clock>=4,") &&
+                      page->toPlainText().section("if(clock>=4,", 1).section(',', 0, 0).toDouble() == 0.08,
+                  "clock law " + message() + page->toPlainText());
+            wait(1550);
+            button("caePreviewBack");
+            button("caeClose");
+            module(7);
+          }
         } else if (manualPairs) {
           const auto initial = model_session_.revision();
           auto message = [&] { return qobject_cast<QLabel *>(get("caeMessage"))->text(); };
@@ -22398,6 +22430,18 @@ $EndElements
           auto again = InputWorkflow::preview(model, deck.text, {});
           check(again.errors.empty() && again.text.count("type = ParsedGenerateSideset") == 1,
                 "repeat merged deck");
+          if (frictionSteps) {
+            check(again.text.count("type = TimePostprocessor") == 1 &&
+                      again.text.count("sync_times = '4'") == 1, "unique clock");
+            auto reverted = model;
+            for (auto &entry : reverted.entries)
+              if (entry.kind == "Interactions")
+                entry.params.remove("_cae_updates");
+            const auto plain = InputWorkflow::preview(reverted, again.text, {});
+            check(plain.errors.empty() && !plain.text.contains("gmp_mortar_1_clock") &&
+                      !plain.text.contains("sync_times") && !plain.text.contains("if(clock"),
+                  "remove clock on reset");
+          }
           for (auto &entry : model.entries)
             if (entry.kind == "Interactions")
               entry.params["secondary"] = "SecondaryA";
@@ -23208,6 +23252,8 @@ $EndElements
              : frictionSlide  ? "核对两组摩擦系数和罚刚度"
                               : "核对主从面、罚刚度与两种归一化设置");
         auto summary = qobject_cast<QLabel *>(get("caeContactPairs"))->text();
+        if (frictionSteps)
+          check(summary.contains("Reverse · Glide · μ = 0.08"), summary);
         if (mergePairs)
           check(summary.count("Steel") == 1 &&
                     summary.contains("Base → SecondaryA SecondaryB"), summary);
@@ -23339,8 +23385,12 @@ $EndElements
           choose("caeCurve", "FixedA_reaction_x");
           select("caeFrame", 2);
           wait(1500);
-          for (int frame : {3, 4, 7, 8}) {
-            mark(mergePairs && frame == 3 ? "第三秒，合并从面两处仍粘着"
+          for (int frame : {3, 4, 5, 6, 7, 8}) {
+            if (!frictionSteps && (frame == 5 || frame == 6))
+              continue;
+            mark(frame == 5 ? "第五秒，左侧率先达到新摩擦极限"
+                 : frame == 6 ? "第六秒，查看右侧支座反力"
+                 : mergePairs && frame == 3 ? "第三秒，合并从面两处仍粘着"
                  : mergePairs && frame == 8 ? "第八秒，两处均反向滑移"
                  : detectPairs && frame == 7 ? "第七秒，连续底座两处均反向达到摩擦极限"
                  : frame == 3   ? "第三秒，两对接触仍粘着"
@@ -23350,9 +23400,8 @@ $EndElements
                                    : "第八秒，两对均反向滑移")
                  : frame == 7 ? "第七秒，FixedB 切向反力先反向"
                               : "第八秒，FixedA 切向反力也反向");
-            if (frame == 7 || frame == 8)
-              choose("caeCurve",
-                     frame == 7 ? "FixedB_reaction_x" : "FixedA_reaction_x");
+            if (frame >= 6)
+              choose("caeCurve", frame == 8 ? "FixedA_reaction_x" : "FixedB_reaction_x");
             select("caeFrame", frame);
             wait(1750);
             check(field->currentData() == "P:disp_" &&
@@ -23363,7 +23412,10 @@ $EndElements
             const auto value =
                 qobject_cast<QLabel *>(get("caeCurveValue"))->text();
             const double expected =
-                detectPairs ? (frame == 3 ? -298.260999
+                frictionSteps && frame >= 5 ? (frame == 5 ? -186.815157
+                                               : frame == 6 ? 106.669469
+                                               : frame == 7 ? 120.352781 : 31.625184)
+                : detectPairs ? (frame == 3 ? -298.260999
                                : frame == 4 ? -454.960233
                                : frame == 7 ? 201.675548 : 190.241983)
                 : pressureFriction ? (frame == 3   ? -56.25
@@ -23447,6 +23499,15 @@ $EndElements
                     p["contact_property_id"].toString() == sharedId &&
                     p["formulation"] == "mortar" && p["contact_property_name"] == "Steel",
                 "MCP union and stable identity");
+          if (frictionSteps) {
+            const auto updates = QJsonDocument::fromJson(p["_cae_updates"].toString().toUtf8()).object();
+            check(p["_cae_start"].toString() == objectKey("Steps", 0) && updates.size() == 1 &&
+                      updates[objectKey("Steps", 1)].toObject()["contact_property_id"] ==
+                          objectKey("InteractionProperties", 1), "MCP friction schedule");
+            qInfo("E05AZ PASS retained Glide, clock preview, deck cleanup, 10 frames and MCP");
+            qInfo("cae_ui_e05_friction_steps PASS");
+            return;
+          }
           if (stepPairs) {
             check(p["_cae_start"].toString()==objectKey("Steps",0) &&
                       p["_cae_updates"].toString()=="{}", "MCP final step references");

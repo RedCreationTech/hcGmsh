@@ -132,6 +132,51 @@ def compare_conversion(folder, direct, label="E05AT", *, merged=False):
           f"{len(actual.dtype.names)-1} reactions, 10 frames, max difference {peak:.3g}")
 
 
+def check_switch(folder, baseline):
+    """E05AZ switches only the friction law after the converged Push period."""
+    deck = (folder / 'model.i').read_text()
+    assert deck.count('type = TimePostprocessor') == 1
+    assert "sync_times = '4'" in deck and float(deck.split("if(clock>=4,")[1].split(",")[0]) == .08
+    history, fields, x, z = read(folder)
+    reference, old, ox, oz = read(baseline)
+    np.testing.assert_array_equal(x, ox)
+    np.testing.assert_array_equal(z, oz)
+    assert fields.keys() == old.keys() and history.dtype.names == reference.dtype.names
+
+    def close(actual, expected, tol=2e-6):
+        np.testing.assert_allclose(actual, expected, atol=tol, rtol=0, equal_nan=False)
+
+    for name, values in fields.items():
+        close(values[:5], old[name][:5], 1e-9 if name.startswith('disp_') else 2e-6)
+    for name in history.dtype.names:
+        close(history[name][:5], reference[name][:5])
+    print(f"E05AZ PASS t=0..4 unchanged vs E05AY, {len(fields)} fields, {len(history.dtype.names)-1} reactions")
+    residual = np.stack([fields["resid_" + a] for a in "xyz"], axis=-1)
+    fixed, roof = np.isclose(z, 0), z > 2
+    assert fixed.sum() == roof.sum() == 8
+    balance = residual[:, fixed | roof].sum(axis=1)
+    close(balance, 0)
+    print(f"E05AZ PASS 10 frames, maximum imbalance {abs(balance).max():.3g}")
+    for key, gap, side, slip in [('A', .001, x < 2, 5), ('B', .003, x > 2, 6)]:
+        reaction = np.stack([history[f"Fixed{key}_reaction_{a}"] for a in "xyz"], axis=-1)
+        close(reaction, residual[:, fixed & side].sum(axis=1))
+        close(reaction[[0, 9]], 0)
+        nodes = np.isclose(z, 1 + gap)
+        assert nodes.sum() == 4
+        n, t1, t2 = (fields[f"gmp_mortar_1_{k}"][:, nodes] for k in ('n', 't1', 't2'))
+        for component in (n, t1, t2):
+            close(component[[0, 9]], 0)
+        assert np.all(n[1:9] > 0)
+        ratio = np.hypot(t1, t2) / np.where(n > 1e-6, n, 1)
+        close(ratio[4], np.interp(n[4], [0, 1000, 2000], [.1, .18, .3]), 2e-7)
+        assert np.all(ratio[5:9] <= .08 + 2e-7)
+        close(ratio[[slip, 7, 8]], .08, 2e-7)
+        assert np.all(t2[4] * t2[7:9] < 0)
+        before = reference[f"Fixed{key}_reaction_x"][5]
+        assert abs(before - reaction[5, 0]) > 100
+        print(f"E05AZ PASS {key}, mu=0.08 at t={slip},7,8, Fx(5) {before:.6f} -> {reaction[5, 0]:.6f}")
+
+
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
     check(docs / "p0-e05ar", docs / "p0-e05aq")

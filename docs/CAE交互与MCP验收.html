@@ -18,12 +18,12 @@ th{background:#eef4f6}td:first-child{white-space:nowrap}footer{padding:18px 0 36
 </style>
 <header><div><small>GMP-ISE　 /　用户验收</small><h1>CAE 交互与 MCP 实测</h1>
 解压后按操作编号定位视频。全部录像配有微软晓晓中文讲解和可开关的中文字幕。语速为 1.2 倍，画面保持原速。</div></header>
-<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05ay/E05AY.mp4">E05AY　设置接触创建步并合并跨步记录</a><small><a href="p0-e05ay/index.html" aria-label="E05AY 分章播放">分章播放</a></small></span><span><a href="p0-e05ax/E05AX.mp4">E05AX　在视口补选和删除接触候选</a><small><a href="p0-e05ax/index.html" aria-label="E05AX 分章播放">分章播放</a></small></span><span><a href="p0-e05aw/E05AW.mp4">E05AW　按角度延伸表面与自动合并接触对</a><small><a href="p0-e05aw/index.html" aria-label="E05AW 分章播放">分章播放</a></small></span></nav>
+<main><nav aria-label="最近三期实录"><strong>最近实录</strong><span><a href="p0-e05az/E05AZ.mp4">E05AZ　跨步切换接触摩擦并核对连续传力</a><small><a href="p0-e05az/index.html" aria-label="E05AZ 分章播放">分章播放</a></small></span><span><a href="p0-e05ay/E05AY.mp4">E05AY　设置接触创建步并合并跨步记录</a><small><a href="p0-e05ay/index.html" aria-label="E05AY 分章播放">分章播放</a></small></span><span><a href="p0-e05ax/E05AX.mp4">E05AX　在视口补选和删除接触候选</a><small><a href="p0-e05ax/index.html" aria-label="E05AX 分章播放">分章播放</a></small></span></nav>
 <div id="progress"><h2>开发与验收进度</h2>
 <p>客户需求共 25 项，<strong>25 项待完整验收</strong>。
-E02～E07 共 247 批实录。下列链接直达各模块最近一批。</p>
-<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05ay/index.html">E05 分析与载荷 · 51 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
-<p>对照表中有 838 行本机通过、待双端复核和签收。E01 手册按操作整理了 241 项复测。
+E02～E07 共 248 批实录。下列链接直达各模块最近一批。</p>
+<nav aria-label="分模块最新实录"><a href="p0-e02k/index.html">E02 草图与特征 · 11 批</a><a href="p0-e03o/index.html">E03 属性与装配 · 15 批</a><a href="p0-e04af/index.html">E04 网格 · 32 批</a><a href="p0-e05az/index.html">E05 分析与载荷 · 52 批</a><a href="p0-e06be/index.html">E06 作业与结果 · 57 批</a><a href="p0-e07cc/index.html">E07 工程与自动化 · 81 批</a></nav>
+<p>对照表中有 846 行本机通过、待双端复核和签收。E01 手册按操作整理了 242 项复测。
 一次操作可能覆盖多行，不能据此推算整体完成率。</p>
 <h2>下一步优先验证</h2>
 <ol><li>使用本次 Windows 打包的两个程序，在中文路径和不同显示缩放下打开客户旧工程，核对 MCP 与手工编辑交接。</li>
@@ -1269,6 +1269,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ay/verification.md">E05AY 复测</a> · <a href="p0-e05ay/History.gmp.yaml">含历史工程</a> · <a href="p0-e05ay/index.html#E05AY-01">00:00.00～02:14.35</a></td>
 <td>两端建立 Push、Reverse、Release。显示创建步列，将两对接触同时指定在 Push 创建。Reverse 改 Glide，Release 停用。比较不同启停与同步后合并的行为，记录首行名称、两个从面、反向步属性、停用和恢复。只在恢复 Steel 后核对九秒实算。</td>
 </tr>
+<tr>
+<td>242</td>
+<td><a href="p0-e05az/verification.md">E05AZ 复测</a> · <a href="p0-e05az/Balance.gmp.yaml">实算工程</a> · <a href="p0-e05az/index.html#E05AZ-01">00:00.00～02:27.55</a></td>
+<td>在两端定义压力表 Steel 和常数 0.08 的 Glide，编辑 Reverse 单元格并更换属性，Release 传递。选择步首立即改变，核对第 4 秒仍用原表，第 5 秒起使用新极限，第 9 秒卸载。分别记录菜单路径、步状态及支座反力，区分求解器差异。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="3-交付记录">3　交付记录</h2>
@@ -1285,7 +1290,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </thead>
 <tbody>
 <tr>
-<td>01～241 逐行复制</td>
+<td>01～242 逐行复制</td>
 <td></td>
 <td></td>
 <td></td>
@@ -2045,7 +2050,10 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
         <small><a href="p0-e05ax/E05AX.mp4">整片播放</a>　<a href="p0-e05ax/timeline.json">时间索引</a></small></article><article><span>E05AY</span><h2>设置接触创建步并合并跨步记录</h2>
         <small>1 章　·　28 段　·　约 02:14</small>
         <p>批量设置创建步，处理不同步停用和属性修改。检查合并后的逐步输入，恢复传递后连续计算九秒。</p><a href="p0-e05ay/index.html">打开逐项手册 →</a>
-        <small><a href="p0-e05ay/E05AY.mp4">整片播放</a>　<a href="p0-e05ay/timeline.json">时间索引</a></small></article></section>
+        <small><a href="p0-e05ay/E05AY.mp4">整片播放</a>　<a href="p0-e05ay/timeline.json">时间索引</a></small></article><article><span>E05AZ</span><h2>跨步切换接触摩擦并核对连续传力</h2>
+        <small>1 章　·　32 段　·　约 02:28</small>
+        <p>反向步将压力相关摩擦换成常数 0.08。核对切换时刻和支座反力，最后卸载。</p><a href="p0-e05az/index.html">打开逐项手册 →</a>
+        <small><a href="p0-e05az/E05AZ.mp4">整片播放</a>　<a href="p0-e05az/timeline.json">时间索引</a></small></article></section>
 <h2>建议复验顺序</h2>
 <ol><li>第一卷搜索客户场景，例如 <a href="p0-r14-r24/index.html#R21-01">网格播种</a>。展开“记录双端差异”，填写版本、默认值、初始焦点、按键和取消落点。保留未核空项。</li>
 <li>第二卷检查 <a href="p0-r26/index.html#MAC-12">宏管理器</a>、
@@ -3403,6 +3411,11 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td><a href="p0-e05ay/index.html">E05AY 实录</a> · <a href="p0-e05ay/verification.md">复测</a> · <a href="p0-e05ay/History.gmp.yaml">含修改工程</a> · <a href="p0-e05ay/Balance.gmp.yaml">实算工程</a></td>
 <td>候选表批量选创建步。合并后保留修改和停用，恢复传递再连续计算三步。含属性变化的记录已验预览和拦截。</td>
 </tr>
+<tr>
+<td>E05</td>
+<td><a href="p0-e05az/index.html">E05AZ 实录</a> · <a href="p0-e05az/verification.md">复测</a> · <a href="p0-e05az/Balance.gmp.yaml">实算工程</a></td>
+<td>同一合并接触对在反向步改用常数摩擦。九秒计算核对切换前后压力、滑移及支座反力。</td>
+</tr>
 </tbody>
 </table>
 <h2 id="138-节点实算复核">138 节点实算复核</h2>
@@ -3466,7 +3479,7 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 </tr>
 <tr>
 <td>E05</td>
-<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、换面与异步启停的接触合并、动态切换属性实算、非共形接缝、过闭合调整、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
+<td>不同分析过程切换、非线性历史变量、局部坐标、曲边、混阶和其他高阶网格的内外筛选、边界容差、多视口与多实例重绑、自由手绘的客户需求确认、多节点变幅载荷及非线性响应、三次及以上曲面、折回面和多分支共边、部分吻合的斜分区与任意裁剪曲面、弯曲单元边和自由曲面绑定、面到面跨单元部分覆盖与多对绑定、复杂边缘的节点到面绑定、二维厚度、轴对称权重、其他压力分布与大变形实算、转角与随动载荷、接触属性的法向与热电选项、压力相关罚函数、速率和温度依赖与各向异性摩擦、曲面与高阶面检测、跨步类型转换、局部裁剪面间隙、换面与异步启停的接触合并、摩擦渐变、任意幅值和接触类型切换实算、非共形接缝、过闭合调整、合并绑定实算、共享从面、通用接触和其他约束求解映射</td>
 <td>非线性收敛、步间内部状态、平衡反力和接触场时程</td>
 </tr>
 <tr>
@@ -4488,6 +4501,12 @@ Start-Process -FilePath (Join-Path $bin &#39;gmp_ise.exe&#39;) -WorkingDirectory
 <td>P1 <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionmodifications.htm">修改接触对</a> · <a href="https://docs.software.vt.edu/abaqusv2025/English/SIMACAECAERefMap/simacae-t-itndetectionsurfaces.htm">合并</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnmanagemanager.htm">相互作用管理器</a></td>
 <td>显示创建步列 → 批量指定 → 管理器修改和停用 → 合并 → 逐步检查。</td>
 <td><a href="p0-e05ay/verification.md">E05AY</a> 已验相容历史、合并面与恢复后的连续实算。动态切换实算与双端待验</td>
+</tr>
+<tr>
+<td>A167</td>
+<td>P1 <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-friction.htm">分析过程中修改摩擦属性</a> · <a href="https://docs.software.vt.edu/abaqusv2026/English/SIMACAECAERefMap/simacae-c-itnmanagemanager.htm">相互作用管理器</a></td>
+<td>定义另一属性 → 编辑后续步单元格 → 更换属性 → 连续计算并核对反力。</td>
+<td><a href="p0-e05az/verification.md">E05AZ</a> 已验立即切换。渐变、指定幅值与双端待验</td>
 </tr>
 </tbody>
 </table>

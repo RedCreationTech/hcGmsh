@@ -1,0 +1,52 @@
+cae_ui_e05_friction_steps
+E05AY PASS MCP history contains Glide and Release off, no stale face overrides
+MCP 只读自测通过 · 握手、工具清单、会话和 29 个对象一致 · 版本 31
+E05AZ PASS retained Glide, clock preview, deck cleanup, 10 frames and MCP
+cae_ui_e05_friction_steps PASS
+E05AZ PASS stdio 2025-03-26 54 tools
+E05AZ PASS axis on draw, edit and revolve
+E05AZ PASS construction_line on draw and axis_entity_id on revolve
+E05AZ PASS keep_changes_for advertises failure details and exact IDs
+E05AZ PASS machining parent IDs advertised
+E05AZ PASS cell_volumes advertised on query, machine and regeneration
+cae_part_revolve ['angle_deg', 'expected_revision', 'name', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+cae_part_sweep ['expected_revision', 'name', 'path_id', 'project_uuid', 'request_id', 'session_id', 'sketch_id'] GUI_REQUIRED
+E05AZ PASS pitch, flip_pitch, normal_to_path optional
+E05AZ PASS optional shape Solid/Shell
+E05AZ PASS cae_part_machine supports revolve, shell and 6 optional controls
+E05AZ PASS mixed face groups and shell area advertised
+E05AZ PASS optional allow_shell_split and shell_face_count
+E05AZ PASS stdio face identity, effective section and change map advertised
+E05AZ PASS stdio regeneration shell region list and migration map advertised
+E05AZ PASS shell conflict rule advertised
+E05AZ PASS reference axis, additional rotation and linked feature advertised
+E05AZ PASS pure shell query, normal and projected directions advertised
+E05AZ PASS curved shell reference samples, local axes and material_error advertised
+E05AZ PASS cell orientation, datum, rotation and material diagnostics advertised
+E05AZ PASS three datum system types and defining axes advertised
+E05AZ PASS optional material_probe accepts 1 to 32 triples on read only
+E05AZ PASS shell datum link, system and varying reference axes advertised
+E05AZ PASS face-level polar contacts and segment endpoints advertised
+E05AZ PASS effective shell normal and original geometry advertised
+E05AZ PASS orphan shell metadata advertised
+E05AZ PASS M3D membrane metadata advertised
+E05AZ PASS mixed surfaces and solids metadata advertised
+E05AZ PASS section fields and source units advertised
+E05AZ PASS composite shell metadata advertised
+E05AZ PASS preintegration metadata advertised
+E05AZ PASS nodal thickness metadata advertised
+E05AZ PASS element thickness metadata advertised
+E05AZ PASS ply-specific thickness metadata advertised
+E05AZ PASS ply rotation metadata advertised
+E05AZ PASS named orientation metadata advertised
+E05AZ PASS polar orientation metadata advertised
+E05AZ PASS shared contact properties and reference metadata advertised
+E05AZ PASS paired pressure and friction columns advertised
+1/1 Test #3: gmp_native_input .................   Passed    1.65 sec
+E05AZ PASS pressure to constant and back, inactive, geometry, missing property, opt-out and single step
+E05AZ PASS t=0..4 unchanged vs E05AY, 10 fields, 6 reactions
+E05AZ PASS 10 frames, maximum imbalance 5.85e-12
+E05AZ PASS A, mu=0.08 at t=5,7,8, Fx(5) -406.720161 -> -186.815157
+E05AZ PASS B, mu=0.08 at t=6,7,8, Fx(5) -114.043664 -> 2.567319
+E05AZ PASS History Push/Reverse/Release, stable IDs, history, merged surfaces and local mesh
+E05AZ PASS Balance Push/Reverse/Release, stable IDs, history, merged surfaces and local mesh

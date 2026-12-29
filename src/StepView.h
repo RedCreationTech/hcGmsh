@@ -748,12 +748,62 @@ inline bool forceRamp(QVariantMap &target, const QVariantMap &prior,
 struct StepRange {
   double start, end;
 };
+// Generated only from resolved numeric Coulomb laws. Never take a function
+// expression or a clock name from project fields.
+using FrictionSchedules = QMap<QString, QMap<double, QString>>;
+
+inline bool compileFriction(ProjectModelEntry &pair, const QStringList &all,
+                            const QStringList &live, const QList<double> &time,
+                            const contact::Properties &properties,
+                            FrictionSchedules &schedules) {
+  const auto &source = pair.params;
+  if (pair.id.isEmpty() || source.value("_cae_disabled").toBool() ||
+      source.value("type") != "Contact" || !source.contains("_cae_start") ||
+      changes(source).isEmpty() || !all.contains(source.value("_cae_start").toString()))
+    return false;
+  const auto updates = changes(source);
+  for (auto it = updates.cbegin(); it != updates.cend(); ++it)
+    if (!all.contains(it.key()) || all.indexOf(it.key()) <= all.indexOf(source.value("_cae_start").toString()))
+      return false;
+  QVariantMap geometry, first;
+  QMap<double, QString> laws;
+  for (qsizetype i = 0; i < live.size(); ++i) {
+    auto current = at(source, all, live[i]);
+    if (current.value("type") != "Contact" || !contact::resolve(current, properties) ||
+        current.value("formulation") != "mortar" || current.value("sliding") == "small" ||
+        !std::isfinite(time[i + 1]) || time[i + 1] <= time[i])
+      return false;
+    const auto mu = contact::frictionExpression(current);
+    if (mu.isEmpty())
+      return false;
+    if (!i)
+      first = current;
+    for (auto field : {"friction_coefficient", "friction_coefficients", "friction_pressures"})
+      current.remove(field);
+    if (!i)
+      geometry = current;
+    else if (current != geometry)
+      return false;
+    if (!i || laws.last() != mu)
+      laws.insert(time[i], mu);
+  }
+  // The same multiplier variables remain live across all periods. An
+  // inactive period or a different interface must never take this path.
+  if (laws.size() > 1)
+    schedules.insert(pair.id, laws);
+  first["_cae_start"] = live.first();
+  pair.params = first;
+  return true;
+}
+
 inline QList<ProjectModelEntry>
 project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
         QMap<qsizetype, ProjectModelEntry> *sources = nullptr,
         QString *controls = nullptr,
         const PhysicalGroupManifest *mesh = nullptr,
-        const QStringList &verifiedTie = {}) {
+        const QStringList &verifiedTie = {}, FrictionSchedules *friction = nullptr) {
+  if (friction)
+    friction->clear();
   if (controls)
     controls->clear();
   QStringList all{"Initial"}, live;
@@ -1018,7 +1068,11 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
                          " · 多步集中力或力矩斜坡需要开启连续求解与按步切换";
     return projectSingle(prepared, issues, sources, mesh, verifiedTie);
   }
+  const auto definitions = contact::index(entries);
+  FrictionSchedules schedules;
   for (auto e : prepared) {
+    if (e.kind == "Interactions")
+      compileFriction(e, all, live, time, definitions, schedules);
     if ((e.kind != "Loads" && e.kind != "BC") ||
         !e.params.contains("_cae_start") ||
         !all.contains(e.params.value("_cae_start").toString())) {
@@ -1080,6 +1134,8 @@ project(const QList<ProjectModelEntry> &entries, QStringList *issues = nullptr,
     }
   }
   auto result = projectSingle(expanded, issues, sources, mesh, verifiedTie);
+  if (friction)
+    *friction = schedules;
   if (controls && (!issues || issues->empty())) {
     int index = 0;
     QMap<QString, int> names;

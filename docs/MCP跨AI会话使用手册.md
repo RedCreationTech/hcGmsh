@@ -1,6 +1,6 @@
 # GMP-ISE MCP 跨 AI 会话使用手册
 
-2026-12-29 · E05AY · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
+2026-12-29 · E05AZ · 54 项工具。适用于 GMP-ISE 桌面程序及同版 `gmp_mcp`。适合换一个 AI 客户端、新开聊天、接手同事工程或从自然语言建立试样。与 UI 改造计划分开维护，见 [CAE 下一阶段优化清单](CAE下一阶段Abaqus交互优化清单.md)。
 
 [新会话速查](#start) · [连接配置](#connect) · [工具选择](#choose) · [材料与截面](#material) · [双销孔试样](#ct) · [热膨胀算例](#heat) · [远端作业查询](#job) · [跨会话交接](#handoff) · [工具速查](#tools) · [故障排查](#help)
 
@@ -639,6 +639,13 @@ Windows PowerShell，以下命令使用一个独立的本机 HTTP 端口，保�
 > 对当前工程只用 cae_session_get 和 cae_model_read。读 Steps、Interactions、InteractionProperties，按 object_id 映射步和属性。PairA 的 _cae_start 应指向 Push，主面为 Base，从面包含 SecondaryA 和 SecondaryB。按 JSON 解析 _cae_updates。若当前为 History.gmp.yaml，请确认 Reverse 引用 Glide，且没有把从面缩回单个成员，Release 的 _active 为 false。若当前为 Balance.gmp.yaml，请确认修改表为空，三个步均传递 Steel。缺少引用时列出原标识，不改写工程。
 
 contact_property_name 展开的是创建步引用。后续引用需按分析步顺序解析，不能把创建步的 Steel 当成每步属性。切换工程后重新获取会话。[第 28 步](p0-e05ay/index.html#E05AY-28) · [复测](p0-e05ay/verification.md)。
+
+**核对连续摩擦切换（E05AZ）**
+
+> 打开本轮 Balance.gmp.yaml 后，只用 cae_session_get 和 cae_model_read。确认 Push 开启 _cae_join 和 _cae_switch。按 object_id 关联 Steps、Interactions、InteractionProperties。PairA 的创建属性为 Steel，解析 _cae_updates 应仅在 Reverse 找到 Glide 的标识，Release 延用该值。列出压力表及常数 0.08，若引用无效则报告缺失标识。
+
+以上示例只读模型定义。用[实算记录](p0-e05az/verification.md)独立核对十帧传力。[第 32 步](p0-e05az/index.html#E05AZ-32)。
+
 
 
 

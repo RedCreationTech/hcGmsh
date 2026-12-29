@@ -851,7 +851,9 @@ class CaeWorkspace : public QObject {
       pages[3]->setPlainText(out.executioner);
       notice(out.errors.empty()
                  ? combined->isChecked()
-                       ? "连续输入 · 在分析过程页核对步边界和对象启停时间。"
+                       ? (out.mortar_contact.contains("TimePostprocessor")
+                              ? "连续输入 · 摩擦在换步后首个增量立即切换，在输出请求页核对同步时刻。"
+                              : "连续输入 · 在分析过程页核对步边界和对象启停时间。")
                        : "按单步生成输入片段 · "
                          "不改变抑制状态，未执行求解或传递结果。"
                  : "不可生成完整输入 · " + out.errors.join(" / "));
@@ -1125,8 +1127,9 @@ class CaeWorkspace : public QObject {
         join->setChecked(data(first).value("_cae_join").toBool());
         l->addWidget(join);
         auto change =
-            new QCheckBox("按管理器切换载荷与边界条件，使用幅值的时间跨度");
+            new QCheckBox("按步切换载荷、边界条件与接触摩擦");
         change->setObjectName("caeSwitchSteps");
+        change->setToolTip("载荷与边界条件按幅值时间跨度切换。连续有效的同一拉格朗日接触对可在新步开始时立即切换摩擦属性。");
         change->setEnabled(join->isChecked());
         change->setChecked(data(first).value("_cae_switch").toBool());
         l->addWidget(change);
@@ -4652,6 +4655,32 @@ class CaeWorkspace : public QObject {
         method += " · μ = " + active.value("friction_coefficient").toString();
       if (!ref.isEmpty())
         method = properties.value(ref).name + " · " + method;
+      if (active.value("formulation") == "mortar" && !steps.empty()) {
+        QString previous = contact::frictionExpression(active);
+        bool switching = false;
+        for (auto step : steps) {
+          const auto params = data(step);
+          if (params.value("_cae_disabled").toBool())
+            continue;
+          if (id(step) == firstStep)
+            switching = params.value("_cae_join").toBool() && params.value("_cae_switch").toBool();
+          if (!switching)
+            break;
+          auto next = step_view::at(data(r), keys, id(step));
+          const auto prop = next.value("contact_property_id").toString();
+          if (!contact::resolve(next, properties) || next.value("formulation") != "mortar")
+            break;
+          const auto law = contact::frictionExpression(next);
+          if (!law.isEmpty() && law != previous) {
+            method += " → " + step->text(0) + " · ";
+            if (!prop.isEmpty())
+              method += properties.value(prop).name + " · ";
+            method += contact::hasTable(next) ? propertyBehavior(next).label()
+                                             : "μ = " + next.value("friction_coefficient").toString();
+          }
+          previous = law;
+        }
+      }
       pairs << QString("%1 · %2 → %3 · %4")
                    .arg(r->text(0), active.value("primary").toString(),
                         active.value("secondary").toString(), method);

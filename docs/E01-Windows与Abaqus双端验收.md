@@ -280,6 +280,7 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 | 239 | [E05AW 复测](p0-e05aw/verification.md) · [折面网格](../tests/fixtures/cae/contact-ramp.msh) · [00:00.00～02:02.45](p0-e05aw/index.html#E05AW-01) | 两端建立相邻折角各 15° 的 B、C、D 和对面 X。容差 0.02，对比默认延伸、仅合并、14° 与 16°。检查相交红零和横向错位。用三段底座样例核对两个从面独立，记录双端差异。 |
 | 240 | [E05AX 复测](p0-e05ax/verification.md) · [网格](p0-e05ax/bar.msh) · [00:00.00～01:40.90](p0-e05ax/index.html#E05AX-01) | 两端建立共用底座、左右间隙 0.001 和 0.003。用 0.002 查找，右键添加，从视口依次确认主面与右侧从面。复查高亮、删除、取消、重算与放宽到 0.0032 后的重搜结果。记录保留行与双端差异。 |
 | 241 | [E05AY 复测](p0-e05ay/verification.md) · [含历史工程](p0-e05ay/History.gmp.yaml) · [00:00.00～02:14.35](p0-e05ay/index.html#E05AY-01) | 两端建立 Push、Reverse、Release。显示创建步列，将两对接触同时指定在 Push 创建。Reverse 改 Glide，Release 停用。比较不同启停与同步后合并的行为，记录首行名称、两个从面、反向步属性、停用和恢复。只在恢复 Steel 后核对九秒实算。 |
+| 242 | [E05AZ 复测](p0-e05az/verification.md) · [实算工程](p0-e05az/Balance.gmp.yaml) · [00:00.00～02:27.55](p0-e05az/index.html#E05AZ-01) | 在两端定义压力表 Steel 和常数 0.08 的 Glide，编辑 Reverse 单元格并更换属性，Release 传递。选择步首立即改变，核对第 4 秒仍用原表，第 5 秒起使用新极限，第 9 秒卸载。分别记录菜单路径、步状态及支座反力，区分求解器差异。 |
 
 ## 3　交付记录
 
@@ -287,4 +288,4 @@ python tools/e01_verify_runs.py --lims http://127.0.0.1:8200 --agent http://192.
 
 | 编号 | SHA / Windows / Abaqus / 缩放 | 预期与实测差异 | 证据路径与秒数 | 结果 |
 |---|---|---|---|---|
-| 01～241 逐行复制 | | | | 待验 |
+| 01～242 逐行复制 | | | | 待验 |

@@ -350,7 +350,9 @@ QString projectContactSurfaces(const MooseInputGenerator::Input &input,
 // objects evaluate the friction function at the current contact pressure.
 void buildMortarContact(const MooseInputGenerator::Input &input,
                         const EntryView &items, QString previous,
+                        const step_view::FrictionSchedules &friction,
                         MooseInputGenerator::Output &out) {
+  QMap<double, QString> boundaries;
   int serial = 0;
   QMap<QString, QString> mainBlocks;
   QSet<QString> secondarySides;
@@ -368,7 +370,7 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
                     "三维实体和三向位移，不能混用其他接触、绑定或混阶。";
       return;
     }
-    const auto mu = contact::frictionExpression(p);
+    auto mu = contact::frictionExpression(p);
     if (mu.isEmpty()) {
       out.errors << pair->name + " · 摩擦系数或压力表无效";
       return;
@@ -400,9 +402,32 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
               .arg(block, previous, side);
       previous = block;
     }
-    out.mortar_contact += QString("[Functions/%1mu]\n  type = ParsedFunction\n "
-                                  " expression = '%2'\n[]\n")
-                              .arg(prefix, mu);
+    QString symbols;
+    const auto laws = friction.value(pair->id);
+    if (!laws.empty()) {
+      const auto clock = prefix + "clock";
+      for (const auto &entry : input.entries)
+        if (entry.name == clock) {
+          out.errors << pair->name + " · 分析时间名称已使用 " + clock;
+          return;
+        }
+      // The contact kernel passes pressure in x and zero in t. Keep the
+      // last converged time through retries and switch after the boundary.
+      out.mortar_contact +=
+          QString("[Postprocessors/%1]\n  type = TimePostprocessor\n"
+                  "  execute_on = 'INITIAL TIMESTEP_END'\n  outputs = none\n[]\n").arg(clock);
+      symbols = QString("  symbol_names = 'clock'\n  symbol_values = '%1'\n").arg(clock);
+      for (auto it = laws.cbegin(); it != laws.cend(); ++it) {
+        if (it.key() == 0.)
+          continue;
+        const auto boundary = QString::number(it.key(), 'g', 17);
+        boundaries.insert(it.key(), boundary);
+        mu = QString("if(clock>=%1,%2,%3)").arg(boundary, it.value(), mu);
+      }
+    }
+    out.mortar_contact += QString("[Functions/%1mu]\n  type = ParsedFunction\n"
+                                  "%2  expression = '%3'\n[]\n")
+                              .arg(prefix, symbols, mu);
     const QString common =
         QString("  primary_boundary = %1\n  secondary_boundary = %2\n"
                 "  primary_subdomain = %4\n  secondary_subdomain = "
@@ -449,6 +474,15 @@ void buildMortarContact(const MooseInputGenerator::Input &input,
     out.generation_report += pair->name + " · 接触压力 " + prefix +
                              "n · 切向乘子 " + prefix + "t1 / " + prefix +
                              "t2\n";
+  }
+  if (!boundaries.empty()) {
+    if (!out.outputs.startsWith("[Outputs]\n") || out.outputs.contains("sync_times")) {
+      out.errors << "按步切换摩擦需要启用输出，且不能同时指定其他同步时刻";
+      return;
+    }
+    const auto times = boundaries.values().join(' ');
+    out.outputs.insert(QStringLiteral("[Outputs]\n").size(), "  sync_times = '" + times + "'\n");
+    out.generation_report += "接触摩擦 · 以下时刻收敛后，新步首增量切换属性 · " + times + "\n";
   }
   if (serial && !out.executioner.contains("[Preconditioning/"))
     out.executioner +=
@@ -1959,8 +1993,9 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
   Output out;
   Input input = source;
   QString controls;
+  step_view::FrictionSchedules friction;
   input.entries = step_view::project(source.entries, &out.errors, nullptr,
-                                     &controls, &source.mesh_snapshot, source.mixed_order.tie);
+                                     &controls, &source.mesh_snapshot, source.mixed_order.tie, &friction);
   // Check projected definitions too, including step overrides and inherited
   // surfaces.
   const auto beforeSideChecks = out.errors.size();
@@ -2286,7 +2321,7 @@ MooseInputGenerator::Output MooseInputGenerator::generate(const Input& source) {
       vector_postprocessors, "VectorPostprocessors", "LineValueSampler", {});
   out.times = build_times_block(outputs_cfg, &out.times_header);
   out.generation_report = build_generation_report(input);
-  buildMortarContact(input, interactions, contactMesh, out);
+  buildMortarContact(input, interactions, contactMesh, friction, out);
   if (!effectiveSteps.empty() && effectiveSteps.first() == &pivoted)
     out.generation_report += "共用主面 · 完整 SMP 和 MUMPS 直接求解。\n";
   if (split)
