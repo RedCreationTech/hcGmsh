@@ -1,0 +1,8 @@
+C1230 PASS 01 both orders 135/225 cancel commit undo redo MCP round trip
+MCP 只读自测通过 · 握手、工具清单、会话和 1 个对象一致 · 版本 1
+part_ui_1230_angle PASS
+C1230 PASS 02 orbit roll marker pose unchanged
+C1230 PASS 03 drag before and after vertex pick, reprojection, X +20
+C1230 PASS 04 toolbar cancel, viewport and tree Delete, undo/redo MCP identity
+MCP 只读自测通过 · 握手、工具清单、会话和 4 个对象一致 · 版本 9
+part_ui_1230_instances PASS
