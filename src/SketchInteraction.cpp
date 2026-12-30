@@ -33,6 +33,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <cmath>
+#include <optional>
 #ifdef GMP_ENABLE_VTK_VIEWER
 #include <QVTKOpenGLNativeWidget.h>
 #include <vtkCamera.h>
@@ -47,6 +48,54 @@ namespace {
 QPointF xy(SketchPoint2d p) { return {p.x, p.y}; }
 SketchPoint2d world(QPointF p) { return {p.x(), p.y()}; }
 QLineF segment(const SketchEntity &e) { return {xy(e.p1), xy(e.p2)}; }
+
+// Use the two rays leaving the intersection. Choose the counterclockwise
+// sweep containing the label, independent of selection and drawing order.
+struct AngleSector {
+  SketchConstraint constraint;
+  QPointF center;
+  double start;
+};
+std::optional<AngleSector> sector(const SketchDocument &doc, QList<int> ids,
+                                  QPointF label) {
+  if (ids.size() != 2)
+    return {};
+  if (ids[0] > ids[1])
+    std::swap(ids[0], ids[1]);
+  const auto *a = doc.entity(ids[0]), *b = doc.entity(ids[1]);
+  if (!a || !b || a->type != SketchEntityType::Line ||
+      b->type != SketchEntityType::Line)
+    return {};
+  QPointF joint;
+  if (segment(*a).intersects(segment(*b), &joint) == QLineF::NoIntersection ||
+      QLineF(joint, label).length() < sketch_geometry::eps)
+    return {};
+  auto ray = [&](const SketchEntity &line, SketchPointRole &role) {
+    const auto p = xy(line.p1) - joint, q = xy(line.p2) - joint;
+    const auto d = QPointF::dotProduct(p, p) - QPointF::dotProduct(q, q);
+    bool reverse = d > 0 || (d == 0 && (p.x() > 0 || (p.x() == 0 && p.y() > 0)));
+    role = reverse ? SketchPointRole::End : SketchPointRole::Start;
+    auto dir = reverse ? p : q;
+    return std::atan2(dir.y(), dir.x());
+  };
+  AngleSector result{};
+  auto &c = result.constraint;
+  c.type = SketchConstraintType::Angle;
+  c.entity1 = a->id;
+  c.entity2 = b->id;
+  result.center = joint;
+  result.start = ray(*a, c.role1);
+  double end = ray(*b, c.role2);
+  c.value = sketch_geometry::positive(end - result.start);
+  auto delta = label - joint;
+  if (sketch_geometry::positive(std::atan2(delta.y(), delta.x()) - result.start) > c.value) {
+    std::swap(c.entity1, c.entity2);
+    std::swap(c.role1, c.role2);
+    result.start = end;
+    c.value = sketch_geometry::tau - c.value;
+  }
+  return result;
+}
 
 // Use the same finite intersections and parameter interval for preview and
 // commit.
@@ -781,6 +830,20 @@ class SketchInteraction final : public QWidget {
                  issue.degree == 1 ? QString("开口")
                                    : QString("分支 ×%1").arg(issue.degree));
     }
+    if (sizing && !amount->isVisible() && hover) {
+      auto angle = sector(*v->sketch_doc_, v->sketch_selection(), toWorld(cursor));
+      if (angle) {
+        auto center = screen(world(angle->center));
+        auto radius = QLineF(center, cursor).length();
+        auto degrees = 360 / sketch_geometry::tau;
+        p.setPen(QPen(QColor("#ffdf61"), 2));
+        p.drawArc(QRectF(center - QPointF(radius, radius), QSizeF(2 * radius, 2 * radius)),
+                  qRound(angle->start * degrees * 16),
+                  qRound(angle->constraint.value * degrees * 16));
+        p.drawText(cursor + QPointF(9, -9),
+                   QString::number(angle->constraint.value * degrees, 'g', 6) + "°");
+      }
+    }
     if (sizing && previewOK) {
       p.setPen(QPen(QColor("#6bf7f4"), 2.5, Qt::DashLine));
       for (auto &e : preview.entities())
@@ -1029,9 +1092,7 @@ class SketchInteraction final : public QWidget {
       hint->setText(angle ? "请输入 0 到 360 之间的角度" : "请输入正数");
       return;
     }
-    dimension.value = angle ? (alternate->isChecked() ? 360 - value : value) *
-                                  sketch_geometry::tau / 360
-                            : value;
+    dimension.value = angle ? value * sketch_geometry::tau / 360 : value;
     preview = *v->sketch_doc_;
     if (dimension.id) {
       auto c = preview.constraint(dimension.id);
@@ -1085,7 +1146,7 @@ class SketchInteraction final : public QWidget {
         ids.clear();
       ids << target;
       v->set_sketch_selection(ids);
-      hint->setText(ids.size() == 2 ? "单击放置角度尺寸"
+      hint->setText(ids.size() == 2 ? "移动鼠标选内角或外角，单击放置"
                                     : "单击放置尺寸，或选择第二条直线");
       return;
     }
@@ -1105,12 +1166,13 @@ class SketchInteraction final : public QWidget {
         hint->setText("角度尺寸需要两条直线");
         return;
       }
-      dimension.entity2 = b->id;
-      dimension.type = C::Angle;
-      value = sketch_geometry::positive(
-                  std::atan2(segment(*b).dy(), segment(*b).dx()) -
-                  std::atan2(segment(*e).dy(), segment(*e).dx())) *
-              360 / sketch_geometry::tau;
+      auto angle = sector(*doc, ids, xy(point));
+      if (!angle) {
+        hint->setText("请选择不平行的直线，并在交点以外放置角度");
+        return;
+      }
+      dimension = angle->constraint;
+      value = dimension.value * 360 / sketch_geometry::tau;
     }
     for (auto c : doc->constraints()) {
       if (c.type != dimension.type)
@@ -1122,15 +1184,17 @@ class SketchInteraction final : public QWidget {
           hint->setText("参考尺寸只读 · 请用修改尺寸切换为驱动尺寸");
           return;
         }
-        dimension = c;
-        value =
-            c.type == C::Angle ? c.value * 360 / sketch_geometry::tau : c.value;
+        if (c.type == C::Angle)
+          dimension.id = c.id;
+        else {
+          dimension = c;
+          value = c.value;
+        }
         break;
       }
     }
     dimension.placed = true;
     dimension.label = point;
-    alternate->setChecked(false);
     alternate->setVisible(dimension.type == C::Angle);
     amount->show();
     amount->setText(QString::number(value, 'g', 10));
@@ -1932,11 +1996,20 @@ public:
     amount->installEventFilter(this);
     layout->addWidget(amount);
     alternate = button("sketchAlternate", "切换方向");
-    alternate->setCheckable(true);
+    alternate->setToolTip("切换内角与外角，保持两条直线的位置");
     amount->hide();
     alternate->hide();
-    connect(alternate, &QPushButton::clicked, this,
-            [this] { previewDimension(); });
+    connect(alternate, &QPushButton::clicked, this, [this] {
+      bool ok;
+      double degrees = amount->text().toDouble(&ok);
+      if (!ok || !(degrees > 0 && degrees < 360))
+        return;
+      std::swap(dimension.entity1, dimension.entity2);
+      std::swap(dimension.role1, dimension.role2);
+      amount->setText(QString::number(360 - degrees, 'g', 10));
+      amount->selectAll();
+      amount->setFocus();
+    });
     connect(amount, &QLineEdit::textChanged, this,
             [this] { previewDimension(); });
     connect(amount, &QLineEdit::returnPressed, this,

@@ -9,6 +9,12 @@ inline bool isDimension(SketchConstraintType type) {
   return type == C::Distance || type == C::Radius || type == C::Angle;
 }
 
+// For a placed angle End means that the ray starts at p2 and points to p1.
+// Older constraints have None on both sides and use the drawn line directions.
+inline bool supplementary(const SketchConstraint &c) {
+  return (c.role1 == SketchPointRole::End) != (c.role2 == SketchPointRole::End);
+}
+
 // Use native units (mm, radians). Reference values follow the solved
 // geometry, including changes made after moving from MCP to the editor.
 inline std::optional<double> measure(const SketchDocument &doc,
@@ -25,6 +31,8 @@ inline std::optional<double> measure(const SketchDocument &doc,
       return std::atan2(e.p2.y - e.p1.y, e.p2.x - e.p1.x);
     };
     double value = angle(*b) - angle(*a);
+    if (supplementary(c))
+      value = std::fmod(value + std::acos(-1.), 2 * std::acos(-1.));
     return value < 0 ? value + 2 * std::acos(-1.) : value;
   }
   if (c.type != C::Distance)

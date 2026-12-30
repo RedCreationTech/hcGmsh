@@ -69,6 +69,7 @@
 #include <vtkActor.h>
 #include <vtkActorCollection.h>
 #include <vtkCamera.h>
+#include <vtkOrientationMarkerWidget.h>
 #include <vtkCellData.h>
 #include <vtkDataArray.h>
 #include <vtkDataSetMapper.h>
@@ -138,7 +139,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
   const bool recut = batchB == 39 || missingMixed || shellHistory || shellMerge || shellSupport;
   // E07AY already covers preparation. Record E07AZ from its reopened project.
   bool record = !shellNormal && !beamQuery && !recut && qEnvironmentVariableIsSet("GMP_PART_RECORD");
-  QString clip = dir + (batchB == 80 ? "/assembly" : batchB == 81 ? "/guides" : batchB == 82 ? "/units" : plyField ? "/weight" : byElement ? "/gauge" : nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
+  QString clip = dir + (batchB == 83 ? "/sector" : batchB == 84 ? "/position" : batchB == 80 ? "/assembly" : batchB == 81 ? "/guides" : batchB == 82 ? "/units" : plyField ? "/weight" : byElement ? "/gauge" : nodalShell ? "/taper" : beforeShell ? "/before" : laminate ? "/plies" : mixedProps ? "/assigned" : narrowPick ? "/near" : equalDepth ? "/depth" : layerPick ? "/pick" : layerDrag ? "/drag" : quadraticShell ? "/quadratic" : membrane ? "/membrane" : orphanAngle ? "/angle" : orphanSet ? "/elset" : sides ? "/shellsides" : arrows ? "/wirearrows" : missingWire ? "/missingwire" : missingMixed ? "/missingmixed" : beamQuery ? "/beamquery" : axisLabels ? "/axislabels" : conePoles ? "/conepoles" : trimPoles ? "/trimpoles" : shellDatum ? "/datumcone" : pieceDatum ? "/datumpieces" : polarAxes ? "/polar" : datumPick ? "/datumpick" : solidAxes ? "/solidaxes" : shellCone ? "/cone" : shellCurved ? "/curved" : shellNormal ? "/normal" : shellFrame ? "/frame" : shellSupport ? "/support" : shellMerge ? "/merge" : shellHistory ? "/history" : recut ? "/recut" : batchB == 38 ? "/sections" : batchB == 37 ? "/shellpieces" : batchB == 36 ? "/shellgroups" : batchB == 35 ? "/split" : batchB == 34 ? "/combined" : batchB == 33 ? "/turn" : batchB == 32   ? "/partitiontypes"
                         : batchB == 31 ? "/interiorcycle"
                         : batchB == 30 ? "/mixedsides"
                         : batchB == 29 ? "/mirrorsides"
@@ -186,10 +187,11 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     loop.exec();
   };
   auto mouse = [&](QWidget *widget, QPoint pos, QEvent::Type type,
-                   Qt::MouseButton button, Qt::MouseButtons down) {
+                   Qt::MouseButton button, Qt::MouseButtons down,
+                   Qt::KeyboardModifiers mods = Qt::NoModifier) {
     auto global = widget->mapToGlobal(pos);
     pointer = mapFromGlobal(global);
-    QMouseEvent ev(type, pos, global, button, down, Qt::NoModifier);
+    QMouseEvent ev(type, pos, global, button, down, mods);
     QApplication::sendEvent(widget, &ev);
   };
   auto click = [&](QWidget *w, QPoint p, Qt::MouseButton b = Qt::LeftButton) {
@@ -324,7 +326,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
     if (batchB == 4 || batchB == 5)
       qInfo().noquote() << "R16" << label;
     if (batchB >= 6)
-      qInfo().noquote() << (batchB >= 80 && batchB <= 82 ? "CLIENT" : rotationField                 ? "E07BZ"
+      qInfo().noquote() << (batchB >= 80 && batchB <= 84 ? "CLIENT" : rotationField                 ? "E07BZ"
                             : plyField                    ? "E07BY"
                             : byElement                   ? "E07BX"
                             : nodalShell                  ? "E07BW"
@@ -586,7 +588,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
           "reread");
   };
   if (batchB == 6 || batchB == 7 || batchB == 18 || batchB == 19 ||
-      batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27 || batchB == 81) {
+      batchB == 20 || batchB == 21 || batchB == 26 || batchB == 27 || batchB == 81 || batchB == 83) {
     auto pressReturn = [&](QWidget *w) {
       QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
       QApplication::sendEvent(w, &enter);
@@ -669,6 +671,79 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
                 findChild<QLabel *>("sketchHint")->text());
       return field;
     };
+    if (batchB == 83) {
+      start();
+      auto doc = active_sketch_doc_;
+      mark("01 · 绘制一条水平线和一条斜线，公共端点在原点");
+      tool("line");
+      coord(-60, 0);
+      coord(0, 0);
+      coord(45, 45);
+      doneTool();
+      doneTool();
+      check(count() == 2, "angle sample");
+      auto original = data();
+      auto place = [&](bool reverse, bool outside, bool commit) {
+        tool("select");
+        drawAt(70, -40);
+        button("sketchDimension");
+        for (bool slant : {reverse, !reverse})
+          drawAt(slant ? 25 : -35, slant ? 25 : 0);
+        drawAt(-20, outside ? -38 : 38);
+        auto field = valueInput();
+        double expected = outside ? 225 : 135;
+        check(std::abs(field->text().toDouble() - expected) < .001,
+              "sector " + field->text());
+        wait(1500);
+        if (commit) {
+          pressReturn(field);
+          check(!field->isVisible() && doc->constraints().back().type == SketchConstraintType::Angle &&
+                    std::abs(doc->constraints().back().value - expected * M_PI / 180) < 1.e-7,
+                "angle commit");
+          const auto end = doc->entities().back().p2;
+          check(std::hypot(end.x - 45, end.y - 45) < 1.e-5, "unexpected line flip");
+        } else {
+          if (!reverse && !outside) {
+            button("sketchAlternate");
+            check(std::abs(field->text().toDouble() - 225) < .001, "reverse sweep");
+            wait(680);
+          }
+          QKeyEvent cancel(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+          QApplication::sendEvent(field, &cancel);
+          check(data() == original, "cancel leaked");
+        }
+      };
+      mark("01 · 先选水平线，内侧放置，读数 135°");
+      place(false, false, false);
+      mark("01 · 交换选线顺序，内侧仍为 135°");
+      place(true, false, false);
+      mark("01 · 鼠标移到外侧，读数 225°");
+      place(false, true, false);
+      mark("01 · 反选后确认外角，撤销并重做");
+      place(true, true, true);
+      auto saved = data();
+      undo();
+      check(data() == original, "angle undo");
+      redo();
+      check(data() == saved, "angle redo");
+      mark("01 · 保存草图并通过 MCP 核对角度约束");
+      tool("save");
+      auto name = findChild<QLineEdit *>("sketchSaveName");
+      check(name && name->isVisible(), "missing sketch name");
+      name->setText("Corner");
+      wait(850);
+      pressReturn(name);
+      button("sketchCancel");
+      refreshRoots();
+      SketchDocument copy;
+      check(sketches->childCount() == 1 &&
+            copy.from_yaml_string(rpcFields("Sketches", key(sketches->child(0)))["data"].toString()) &&
+            copy.to_yaml_string() == saved, "MCP angle round trip");
+      qInfo("C1230 PASS 01 both orders 135/225 cancel commit undo redo MCP round trip");
+      mcpCheck();
+      qInfo("part_ui_1230_angle PASS");
+      return;
+    }
     if (batchB == 81) {
       start();
       auto doc = active_sketch_doc_;
@@ -6884,7 +6959,7 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
       }
       throw std::runtime_error("missing assembly viewport");
     };
-    if (batchB == 80 || batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
+    if (batchB == 84 || batchB == 80 || batchB == 14 || batchB == 15 || batchB == 17 || batchB == 22 ||
         batchB == 23 || batchB == 24 || batchB == 25 || batchB == 28 ||
         batchB == 29 || batchB == 30 || batchB == 31) {
       check(!findChild<QWidget *>("assemblyPageScroll"),
@@ -9218,6 +9293,129 @@ void MainWindow::run_part_ui_contract(bool beam, const QString &dir,
               "14400 centre 0 20 66, reopen MCP");
         mcpCheck();
         qInfo("part_ui_r18_assembly PASS");
+        return;
+      }
+      if (batchB == 84) {
+        mark("02 · 创建装配实例，切换到轴测视图");
+        beginInstance();
+        button("instanceOk");
+        button("stageTool_iso");
+        button("stageTool_rotate");
+        auto camera = viewer_->assembly_renderer_->GetActiveCamera();
+        auto marker = viewer_->axes_marker_->GetRenderer()->GetActiveCamera();
+        auto direction = [](vtkCamera *cam) {
+          auto d = cam->GetDirectionOfProjection();
+          return QVector3D(d[0],d[1],d[2]);
+        };
+        auto up = [](vtkCamera *cam) {
+          auto d = cam->GetViewUp();
+          return QVector3D(d[0],d[1],d[2]).normalized();
+        };
+        auto synced = [&] {
+          return (direction(camera)-direction(marker)).length()<.001 &&
+                 (up(camera)-up(marker)).length()<.001;
+        };
+        const auto pose = data(0);
+        const auto first = key(item(0));
+        QPoint center = surface->rect().center();
+        mark("02 · 左键拖动改变视角，核对左下角全局坐标轴");
+        auto initial = direction(camera);
+        drag(center - QPoint(65, 38), center + QPoint(60, 40));
+        wait(1350);
+        check((direction(camera)-initial).length()>.04 && synced() && data(0)==pose,
+              "orbit axes sync");
+        mark("02 · 按住 Alt 横向拖动，在屏幕平面内旋转");
+        initial = direction(camera);
+        auto vertical = up(camera);
+        for (int i=0; i<=9; i++) {
+          mouse(surface, center+QPoint(20*i-90, -65),
+                !i ? QEvent::MouseButtonPress : i==9 ? QEvent::MouseButtonRelease : QEvent::MouseMove,
+                !i || i==9 ? Qt::LeftButton : Qt::NoButton,
+                i==9 ? Qt::NoButton : Qt::LeftButton, Qt::AltModifier);
+          wait(135);
+        }
+        check((direction(camera)-initial).length()<.001 && (up(camera)-vertical).length()>.05 &&
+              synced() && data(0)==pose, "roll axes sync");
+        wait(2000);
+        qInfo("C1230 PASS 02 orbit roll marker pose unchanged");
+        mark("03 · 选择实例并开始平移，先拖动视口再捕捉顶点");
+        button("stageTool_iso");
+        button("instanceTranslate");
+        pick(20,0,48);
+        button("instanceDone");
+        initial = direction(camera);
+        drag(QPoint(65,95),QPoint(108,136));
+        auto anchor = [&] {return viewer_->property("assemblyAnchor");};
+        check((direction(camera)-initial).length()>.02 && !anchor().isValid(), "drag captured point");
+        button("stageTool_iso");
+        pick(40,15,48);
+        check(anchor().isValid() && (anchor().toPointF()-assemblyPoint(40,15,48)).manhattanLength()<2,
+              "vertex marker " + hint());
+        wait(1500);
+        mark("03 · 保留起点转动视角，确认高亮标记跟随同一顶点");
+        auto old = anchor().toPointF();
+        drag(QPoint(85,100),QPoint(185,153));
+        check(anchor().isValid() && (anchor().toPointF()-old).manhattanLength()>4 &&
+              (anchor().toPointF()-assemblyPoint(40,15,48)).manhattanLength()<2 &&
+              synced() && data(0)==pose, "marker reprojection");
+        wait(1500);
+        mark("03 · 输入终点，确认沿全局 X 轴平移 20 毫米");
+        input("60,15,48");
+        check(data(0)==pose, "premature move");
+        button("assemblyAccept");
+        wait(1350);
+        check(!anchor().isValid() && std::abs(data(0)["translate_x"].toDouble()-20)<.001,
+              "move or marker cleanup " + hint());
+        qInfo("C1230 PASS 03 drag before and after vertex pick, reprojection, X +20");
+        auto confirmDelete = [&](QWidget *target, bool yes) {
+          bool seen = false;
+          QTimer timer;
+          timer.setSingleShot(true);
+          connect(&timer, &QTimer::timeout, this, [&] {
+            if (auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+              seen = box->text().contains(item(0)->text(0));
+              box->button(yes ? QMessageBox::Yes : QMessageBox::No)->click();
+            }
+          });
+          timer.start(record ? 1250 : 130);
+          if (!target) button("instanceDelete");
+          else {
+            QKeyEvent key(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+            QApplication::sendEvent(target,&key);
+          }
+          wait(800);
+          check(seen && count()==(yes?0:1) && displayCount()==count() &&
+                find_root_item("Parts")->childCount()==1, "delete confirmation " + hint());
+        };
+        mark("04 · 视口选中实例，点删除实例，取消后保留");
+        button("stageTool_iso");
+        pick(40,0,48);
+        check(selected()==1,"select for delete");
+        confirmDelete(nullptr,false);
+        mark("04 · 在视口按 Delete 确认删除，撤销恢复");
+        confirmDelete(surface,true);
+        undo();
+        check(count()==1 && first==key(item(0)), "restore identity");
+        mark("04 · 在模型树选择实例，按 Delete 删除，再撤销和重做");
+        QTreeWidgetItem *r = nullptr;
+        for (QTreeWidgetItemIterator it(part_tree_); *it; ++it)
+          if ((*it)->data(0, Qt::UserRole).toString()==first) r=*it;
+        check(r,"missing tree instance");
+        part_tree_->scrollToItem(r);
+        wait(520);
+        click(part_tree_->viewport(),part_tree_->visualItemRect(r).center());
+        wait(850);
+        confirmDelete(part_tree_,true);
+        undo();
+        redo();
+        check(!count(), "redo deletion");
+        undo();
+        check(count()==1 && first==key(item(0)) &&
+              rpcFields("Assembly",first)["translate_x"].toDouble()==20,
+              "MCP restored pose");
+        qInfo("C1230 PASS 04 toolbar cancel, viewport and tree Delete, undo/redo MCP identity");
+        mcpCheck();
+        qInfo("part_ui_1230_instances PASS");
         return;
       }
       if (batchB == 80) {

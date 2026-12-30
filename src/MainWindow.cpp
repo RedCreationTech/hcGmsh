@@ -22729,6 +22729,10 @@ void MainWindow::run_screenshot_tour(const QString& dir) {
   steps.append({"mesh_ui_p1a_verify", [this, dir] { run_mesh_verification_contract(dir, false); }, this});
   steps.append({"mesh_ui_p1a_repair", [this, dir] { run_mesh_verification_contract(dir, true); }, this});
   steps.append({"part_ui_c_instances", [this,dir]{run_part_ui_contract(false,dir,3);}, this});
+  steps.append({"part_ui_1230_angle",
+                [this, dir] { run_part_ui_contract(false, dir, 83); }, this});
+  steps.append({"part_ui_1230_instances",
+                [this, dir] { run_part_ui_contract(false, dir, 84); }, this});
   steps.append({"part_ui_client_assembly",
                 [this, dir] { run_part_ui_contract(false, dir, 80); }, this});
   steps.append({"part_ui_client_sketch",

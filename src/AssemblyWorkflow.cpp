@@ -39,6 +39,7 @@
 #include <vtkGenericOpenGLRenderWindow.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
+#include <vtkOrientationMarkerWidget.h>
 #include <vtkPoints.h>
 #include <vtkPolyDataMapper.h>
 #include <vtkProp3DCollection.h>
@@ -267,6 +268,7 @@ struct Handles : QWidget {
     ambiguity = at;
     update();
   }
+  std::optional<QPointF> anchor;
   std::optional<QLineF> arrow;
   explicit Handles(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -297,6 +299,20 @@ struct Handles : QWidget {
       p.rotate(-arrow->angle());
       p.drawLine(0, 0, -13, 6);
       p.drawLine(0, 0, -13, -6);
+      p.restore();
+    }
+    if (anchor) {
+      p.save();
+      p.translate(*anchor);
+      p.setBrush(Qt::NoBrush);
+      for (int pass : {0, 1}) {
+        p.setPen(QPen(pass ? QColor("#ffe453") : QColor("#162439"), pass ? 2 : 5));
+        p.drawEllipse(QPointF(), 9, 9);
+        p.drawLine(-14, 0, 14, 0);
+        p.drawLine(0, -14, 0, 14);
+      }
+      p.fillRect(QRect(14, -30, 44, 21), QColor("#162439"));
+      p.drawText(QRect(14, -30, 44, 21), Qt::AlignCenter, "起点");
       p.restore();
     }
     if (!shown)
@@ -636,7 +652,7 @@ class AssemblyWorkflow final : public QObject {
   }
 
   Handles *overlay;
-  enum Mode { None, Linear, Radial, InstanceSet, Translate, Rotate, Mirror };
+  enum Mode { None, Linear, Radial, InstanceSet, DeleteInstances, Translate, Rotate, Mirror };
   Mode mode = None;
   QLineEdit *entry, *filter;
   QComboBox *colors;
@@ -648,6 +664,8 @@ class AssemblyWorkflow final : public QObject {
   Vec pivot = Vec::Zero();
   qint64 baseline = 0;
   bool navigating = false;
+  bool movedView = false;
+  std::optional<QPointF> rolling;
   QPushButton *submitPoint = nullptr;
   struct Change {
     QList<ModelEdit> backward, forward;
@@ -1056,6 +1074,7 @@ class AssemblyWorkflow final : public QObject {
       form = nullptr;
     }
     mode = None;
+    rolling.reset();
     navigating = false;
     drag = -1;
     points.clear();
@@ -1072,7 +1091,7 @@ class AssemblyWorkflow final : public QObject {
   }
   void idle() {
     closeForm();
-    QString message = QString("装配 · %1 个实例 · 拖动调整视图，拾取框选，双击编辑位置")
+    QString message = QString("装配 · %1 个实例 · 拖动旋转视角，Alt + 横拖平面内旋转，拾取框选")
                           .arg(root() ? root()->childCount() : 0);
     for (int i = 0; root() && i < root()->childCount(); i++) {
       auto status =
@@ -1084,6 +1103,21 @@ class AssemblyWorkflow final : public QObject {
     }
     say(isolated.isEmpty() ? message : "已隔离选中实例 · 再次点击隔离恢复全部");
     safe([&] { render(); });
+  }
+  // The orientation widget observes the renderer it was enabled on.
+  // Rebind it when switching between the regular and assembly cameras.
+  void bindAxes(vtkRenderer *renderer) {
+    auto marker = v->axes_marker_;
+    if (!marker)
+      return;
+    const bool enabled = marker->GetEnabled();
+    if (enabled)
+      marker->SetEnabled(0);
+    marker->SetCurrentRenderer(renderer);
+    if (enabled) {
+      marker->SetEnabled(1);
+      marker->InteractiveOff();
+    }
   }
   void change(int tab) {
     bool on = tab == 5;
@@ -1111,11 +1145,13 @@ class AssemblyWorkflow final : public QObject {
       v->renderer_->InteractiveOff();
       v->render_window_->AddRenderer(scene);
       v->assembly_renderer_ = scene;
+      bindAxes(scene);
       emit v->stage_picking_changed(false);
       idle();
     } else {
       v->set_stage_picking(false);
       v->assembly_renderer_ = nullptr;
+      bindAxes(v->renderer_);
       v->render_window_->RemoveRenderer(scene);
       scene->RemoveAllViewProps();
       hits.clear();
@@ -1205,13 +1241,8 @@ class AssemblyWorkflow final : public QObject {
         edits[i].action = ModelEdit::RestoreAssembly;
         edits[i].id = inverse.id;
       }
-    if (historyVersion != baseline)
-      history.clear();
-    future.clear();
-    history.append(Change{undo, edits});
-    if (history.size() > 32)
-      history.removeFirst();
-    historyVersion = baseline = w->model_session_.revision();
+    remember(Change{undo, edits}, baseline);
+    baseline = historyVersion;
     syncUndo();
     auto target = draft.back();
     auto item = target.id.isEmpty() ? root()->child(root()->childCount() - 1)
@@ -1228,6 +1259,15 @@ class AssemblyWorkflow final : public QObject {
     draft.clear();
     selected.clear();
     render();
+  }
+  void remember(const Change &change, qint64 prior) {
+    if (historyVersion != prior)
+      history.clear();
+    future.clear();
+    history.append(change);
+    if (history.size() > 32)
+      history.removeFirst();
+    historyVersion = w->model_session_.revision();
   }
   void syncUndo() {
     if (w->active_sketch_doc_)
@@ -1641,6 +1681,10 @@ class AssemblyWorkflow final : public QObject {
   }
   void handles() {
     overlay->shown = false;
+    overlay->anchor.reset();
+    if (!choosing && (mode == Translate || mode == Rotate) && !points.isEmpty())
+      overlay->anchor = projectPoint(points.first());
+    v->setProperty("assemblyAnchor", overlay->anchor ? QVariant(*overlay->anchor) : QVariant());
     overlay->arrow.reset();
     if (!choosing && mode >= Translate && points.size() == 2)
       overlay->arrow = QLineF(projectPoint(points[0]), projectPoint(points[1]));
@@ -1770,6 +1814,12 @@ class AssemblyWorkflow final : public QObject {
             ? (mode == Rotate ? "选旋转轴、直边或输入轴起点"
                               : "选直边或输入平移起点")
             : (mode == Rotate ? "选择或输入轴终点" : "选择或输入平移终点"));
+    if (points.size() == 1) {
+      auto a = points.first();
+      say(QString("起点 (%1, %2, %3) · %4 · 拖动旋转视角")
+              .arg(a.x(), 0, 'g', 7).arg(a.y(), 0, 'g', 7).arg(a.z(), 0, 'g', 7)
+              .arg(hint->text()));
+    }
     handles();
     entry->setFocus();
   }
@@ -2278,7 +2328,65 @@ class AssemblyWorkflow final : public QObject {
     name->setFocus();
     say("输入表面名称，继续选择几何面");
   }
+  void deleteInstances(const QSet<QString> &ids) {
+    check(!form && !group && (mode == None || mode == DeleteInstances) &&
+              !press && !rolling && !busy, "请先结束当前操作");
+    Change change;
+    QStringList names;
+    for (const auto &m : instances()) {
+      if (!ids.contains(m.id))
+        continue;
+      auto item = row(m.id);
+      names << m.name;
+      ModelEdit remove;
+      remove.action = ModelEdit::Remove;
+      remove.id = core::ObjectId(m.id);
+      change.forward << remove;
+      ModelEdit restore;
+      restore.action = ModelEdit::RestoreAssembly;
+      restore.kind = "Assembly";
+      restore.id = remove.id;
+      restore.index = root()->indexOfChild(item);
+      restore.name = m.name;
+      restore.params = m.fields;
+      restore.status = item->data(0, PropertyEditor::kStatusRole).toString();
+      change.backward << restore;
+    }
+    check(!names.isEmpty() && names.size() == ids.size(), "请选择待删除的实例");
+    auto selections = w->find_root_item("Selections");
+    for (int i = 0; selections && i < selections->childCount(); ++i) {
+      auto item = selections->child(i);
+      for (const auto &id : params(item)["instance_ids"].toStringList())
+        check(!ids.contains(id), item->text(0) + " 正在引用实例，请先调整集合或表面");
+    }
+    const auto revision = w->model_session_.revision();
+    QMessageBox box(QMessageBox::Question, "删除实例",
+                    QString("从装配中删除 %1 个实例？\n%2\n保留源部件。")
+                        .arg(names.size()).arg(names.join("、")),
+                    QMessageBox::Yes | QMessageBox::No, w);
+    box.setTextFormat(Qt::PlainText);
+    box.button(QMessageBox::Yes)->setText("删除");
+    box.button(QMessageBox::No)->setText("取消");
+    box.setDefaultButton(QMessageBox::No);
+    if (box.exec() != QMessageBox::Yes)
+      return;
+    check(active && project == w->model_session_.session_id() &&
+              revision == w->model_session_.revision(), "装配已改变，请重新选择");
+    QScopedValueRollback<bool> guard(busy, true);
+    auto result = w->apply_model_edits(change.forward, ModelSession::Draft);
+    check(result.ok, result.error);
+    remember(change, revision);
+    w->property_editor_->set_item(nullptr);
+    w->model_tree_adapter_->project_document(w->model_tree_adapter_->id_for_item(root()));
+    w->refresh_module_pages();
+    w->refresh_part_tree();
+    isolated.clear();
+    idle();
+    say(QString("已删除 %1 个实例 · 可撤销").arg(names.size()));
+  }
   void complete() {
+    if (mode == DeleteInstances)
+      return deleteInstances(selected);
     if (mode == InstanceSet) {
       auto chosen = selection();
       QStringList members, labels;
@@ -3212,8 +3320,9 @@ class AssemblyWorkflow final : public QObject {
       return id.isEmpty() ||
              (p - front).dot(view) < cam->GetParallelScale() * .003;
     };
+    const QSet<QString> visibleIds(hits.cbegin(), hits.cend());
     for (auto m : instances()) {
-      if (!matches(m) || !m.fields.value("visible", true).toBool())
+      if (!visibleIds.contains(m.id))
         continue;
       auto source = surface(m.fields);
       if (!pickDirection)
@@ -3284,6 +3393,29 @@ class AssemblyWorkflow final : public QObject {
     say("保留原方向");
   }
   bool eventFilter(QObject *obj, QEvent *event) override {
+    if (active && !form && !group && mode == None &&
+        (obj == v->vtk_widget_ || obj == w->part_tree_ || obj == w->model_tree_) &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+      auto key = static_cast<QKeyEvent *>(event);
+      if (key->key() == Qt::Key_Delete && key->modifiers() == Qt::NoModifier) {
+        QSet<QString> ids;
+        if (auto tree = qobject_cast<QTreeWidget *>(obj)) {
+          for (auto item : tree->selectedItems()) {
+            auto id = tree == w->model_tree_ ? uid(item) : item->data(0, Qt::UserRole).toString();
+            if (!row(id))
+              return false;
+            ids.insert(id);
+          }
+        } else
+          ids = selected;
+        if (ids.isEmpty())
+          return false;
+        event->accept();
+        if (event->type() == QEvent::KeyPress && !key->isAutoRepeat())
+          safe([&] { deleteInstances(ids); });
+        return true;
+      }
+    }
     // Return is also the main window's Edit Properties shortcut. Reserve
     // both Enter keys locally before Qt dispatches that global action.
     if (active && (obj == entry || obj == accept) &&
@@ -3301,7 +3433,7 @@ class AssemblyWorkflow final : public QObject {
     }
     if (!active || obj != v->vtk_widget_)
       return false;
-    if (event->type() == QEvent::Resize) {
+    if (event->type() == QEvent::Wheel || event->type() == QEvent::Resize) {
       overlay->setGeometry(v->vtk_widget_->rect());
       QTimer::singleShot(0, this, [this] {
         if (active)
@@ -3336,6 +3468,22 @@ class AssemblyWorkflow final : public QObject {
     auto e = dynamic_cast<QMouseEvent *>(event);
     if (!e)
       return false;
+    if (e->type() == QEvent::MouseButtonPress && e->button() == Qt::LeftButton)
+      v->vtk_widget_->setFocus(Qt::MouseFocusReason);
+    if (rolling || (e->type() == QEvent::MouseButtonPress &&
+                    e->button() == Qt::LeftButton && !press &&
+                    e->modifiers() == Qt::AltModifier)) {
+      if (rolling && e->type() == QEvent::MouseMove) {
+        scene->GetActiveCamera()->Roll((e->position().x() - rolling->x()) * 180. /
+                                       qMax(1, v->vtk_widget_->width()));
+        v->render_window_->Render();
+        handles();
+      }
+      rolling = e->position();
+      if (e->type() == QEvent::MouseButtonRelease && e->button() == Qt::LeftButton)
+        rolling.reset();
+      return true;
+    }
     if (pickingSide() && !(e->modifiers() & Qt::AltModifier)) {
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::LeftButton && flipSide->isChecked()) {
@@ -3408,9 +3556,21 @@ class AssemblyWorkflow final : public QObject {
       }
     }
     if (pickDirection || (!choosing && mode >= Translate)) {
-      if (e->type() == QEvent::MouseButtonPress &&
-          e->button() == Qt::LeftButton && (pickDirection || draft.empty()))
-        safe([&] { pickLine(e->position()); });
+      // Pass the complete drag to VTK. Only a short click selects a point.
+      if (e->type() == QEvent::MouseButtonPress && e->button() == Qt::LeftButton) {
+        press = e->position();
+        movedView = false;
+      }
+      if (press) {
+        movedView |= QLineF(*press, e->position()).length() > 4;
+        if (e->type() == QEvent::MouseButtonRelease && e->button() == Qt::LeftButton) {
+          press.reset();
+          if (!movedView && (pickDirection || draft.empty()))
+            safe([&] { pickLine(e->position()); });
+        }
+        QTimer::singleShot(0, this, [this] { if (active) handles(); });
+        return false;
+      }
       if (e->type() == QEvent::MouseButtonPress &&
           e->button() == Qt::MiddleButton && !pickDirection && !draft.empty())
         accept->click();
@@ -3559,6 +3719,8 @@ public:
     overlay = new Handles(v->vtk_widget_);
     overlay->hide();
     v->vtk_widget_->installEventFilter(this);
+    w->part_tree_->installEventFilter(this);
+    w->model_tree_->installEventFilter(this);
     prompt = new QWidget;
     auto line = new QHBoxLayout(prompt);
     filter = new QLineEdit;
@@ -3682,6 +3844,14 @@ public:
       });
     }
     tool("instanceCreate", "创建实例…", "创建", [this] { create(); });
+    tool("instanceDelete", "删除实例…", "删除", [this] {
+      if (!selected.isEmpty())
+        deleteInstances(selected);
+      else {
+        begin(DeleteInstances);
+        say("选择要删除的实例 · 中键完成，Esc 取消");
+      }
+    });
     tool("instanceTranslate", "平移…", "平移", [this] { begin(Translate); });
     tool("instanceRotate", "旋转…", "旋转", [this] { begin(Rotate); });
     tool("instanceMirror", "镜像…", "镜像", [this] { begin(Mirror); });

@@ -310,6 +310,7 @@ const QHash<QString, QString>& pngOverrides() {
       {"stage_materialOrientation", "icoR_assignMaterialOrientation.png"},
       {"stage_beamOrientation", "icoR_assignBeamOrientation.png"},
       {"stage_previewInput", "icoR_annotationText.png"},
+      {"stage_instanceDelete", "icoR_delete.png"},
       {"stage_instanceCreate", "icoR_partInstance.png"},
       {"stage_instanceTranslate", "icoR_instanceTranslate.png"},
       {"stage_instanceRotate", "icoR_instanceRotate.png"},

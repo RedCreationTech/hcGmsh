@@ -460,7 +460,10 @@ struct SolveContext {
         GCS::Line* l1 = line_of(c.entity1);
         GCS::Line* l2 = line_of(c.entity2);
         if (!l1 || !l2) return false;
-        sys.addConstraintL2LAngle(*l1, *l2, alloc_fixed(c.value), tag);  // 弧度
+        const double target = sketch_dimensions::supplementary(c)
+            ? std::remainder(c.value + std::acos(-1.), 2 * std::acos(-1.))
+            : c.value;
+        sys.addConstraintL2LAngle(*l1, *l2, alloc_fixed(target), tag);
         return true;
       }
     }
